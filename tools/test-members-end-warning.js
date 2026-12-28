@@ -161,8 +161,8 @@ if (env) {
 }
 var drawWait = /var gen=G\.endGen\|0;[^\n]*\n\s*G\.busy=true; G\.tvWait=true;[^\n]*\n\s*TVC\.whenShowing\(function\(\)\{ if\(\(G\.endGen\|0\)!==gen\) return; G\.tvWait=false; G\.busy=false;/.test(H);
 show('startDraw: the TV wait reads endGen first, and its callback does nothing once End game has run (the draw never runs)', drawWait);
-var cdWaitRe = /var gen=G\.endGen\|0;[^\n]*\n\s*if\(typeof TVC!=="undefined"\)\{ G\.cdWait=true; TVC\.whenShowing\(function\(\)\{ G\.cdWait=false; if\(\(G\.endGen\|0\)!==gen\) return; CD\.start\(secs\);/.test(H);
-show('countdown start: the TV wait reads endGen first, and its callback does not start the clock once End game has run', cdWaitRe);
+var cdWaitRe = /var gen=G\.endGen\|0;[^\n]*\n\s*if\(typeof TVC!=="undefined"\)\{ G\.cdWait=true; TVC\.whenShowing\(function\(\)\{ if\(\(G\.endGen\|0\)!==gen\) return; G\.cdWait=false; CD\.start\(secs\);/.test(H);
+show('countdown start: the TV wait reads endGen first, and its callback checks it before touching cdWait or starting the clock', cdWaitRe);
 
 print('\na draw spinning (server side): End game does NOT offer to end, it says wait (review S1 b)');
 reset();
@@ -231,6 +231,143 @@ if (env) {
   answerLast(false);
   var e5 = click('vpAskGo', 100100);
   show('once the End game question is closed, another question\'s button is never touched', e5.stopped === 0, e5);
+}
+
+/* THE GATE (review 28 Dec delta, S1): a Draw tap, and the countdown at 0:00 (cdStartDraw clicks Draw), goes through
+   VPGaming.gateFor, which re-reads the venue over the network before startDraw runs. RUNS the shipped gatedDraw with a
+   fake gate the test answers by hand (or never answers, or throws), a fake startDraw and a fake clock. */
+var gdSrc = lift('gatedDraw'), gwm = /var GATE_WAIT_MS=(\d+);/.exec(H);
+show('the page has gatedDraw (the Draw tap through the rules gate) and GATE_WAIT_MS', !!gdSrc && !!gwm, [!!gdSrc, gwm && gwm[0]]);
+var gates, draws, tmrs;
+function buildG(G, CD, gateMode) {
+  if (missing.length || !bm || !gdSrc || !gwm) return null;
+  gates = []; draws = 0; tmrs = [];
+  var win = { VPGaming: { gateFor: function (fmt, go, opts) { if (gateMode === 'throw') throw new Error('gate broke'); gates.push({ fmt: fmt, go: go, opts: opts }); } } };
+  var f = new Function('G', 'CD', '$', 'send', 'TVC', 'vpAsk', 'vpTell', 'renderCd', 'drawBtnIdle', 'setTimeout', 'clearTimeout', 'Date', 'nice', 'document', 'window', 'VPGaming', 'startDraw',
+    bm[0] + '\nvar _endAskAt=0, _endAsking=false;\n' + gwm[0] + '\n' + SRC + gdSrc +
+    'return { endPending:endPending, endGameTap:endGameTap, endGameNow:endGameNow, gatedDraw:gatedDraw };');
+  return f(G, CD, $, function (m) { sent.push(m.t); }, { release: function () { released++; } }, fakeAsk, fakeTell,
+    function () { rendered++; }, function () { idled++; },
+    function (fn, ms) { var t = { fn: fn, ms: ms, off: false }; tmrs.push(t); return tmrs.length; },
+    function (id) { if (id && tmrs[id - 1]) tmrs[id - 1].off = true; }, { now: function () { return now; } },
+    function (n) { return String(n || ''); }, { getElementById: $ }, win, win.VPGaming, function () { draws++; });
+}
+function fireTimers() { tmrs.forEach(function (t) { if (!t.off) { t.off = true; t.fn(); } }); }
+
+print('\nthe Draw tap while the venue is re-read (review delta S1)');
+reset();
+var Gg = { round: null, busy: false, endGen: 0 };
+env = buildG(Gg, noCD());
+if (env) {
+  env.gatedDraw({ waitRecord: true, freeEntry: true });
+  show('CONTROL: the tap goes to the members gate with the same options as before (waitRecord, freeEntry)', gates.length === 1 && gates[0].fmt === 'members' && gates[0].opts.waitRecord === true && gates[0].opts.freeEntry === true, gates);
+  show('while the gate is out the draw is "about to start" (G.gateWait)', Gg.gateWait === true && /^A draw is about to start\./.test(env.endPending()), [Gg.gateWait, env.endPending()]);
+  env.endGameTap();
+  show('End game in that gap asks "A draw is about to start. End the game anyway?", nothing sent', asked.length === 1 && asked[0].msg.split('\n\n')[0] === 'A draw is about to start. End the game anyway?' && !sent.length, [asked.length, sent]);
+  now += 700; answerLast(true);
+  show('End anyway ends and clears the flag', ended() && Gg.gateWait === false, [sent, Gg.gateWait]);
+  gates[0].go();
+  show('the gate then comes back: startDraw does NOT run (the draw is called off)', draws === 0, draws);
+}
+reset();
+Gg = { round: null, busy: false, endGen: 0 };
+env = buildG(Gg, noCD());
+if (env) {
+  env.gatedDraw({ waitRecord: true, freeEntry: true }); gates[0].go();
+  show('CONTROL: with no End game the gate coming back runs startDraw once, and the flag is cleared', draws === 1 && Gg.gateWait === false, [draws, Gg.gateWait]);
+  show('and its timeout timer is cancelled', tmrs.length === 1 && tmrs[0].off === true, tmrs);
+}
+reset();
+Gg = { round: null, busy: false, endGen: 0 };
+env = buildG(Gg, noCD());
+if (env) {
+  env.gatedDraw({ waitRecord: true, freeEntry: true });
+  show('the gate that never calls back (venue switched off, rules closed) has a timer, at most 30 s', tmrs.length === 1 && tmrs[0].ms > 0 && tmrs[0].ms <= 30000, tmrs[0] && tmrs[0].ms);
+  fireTimers();
+  show('when it fires the flag is cleared, never stuck', Gg.gateWait === false, Gg.gateWait);
+  env.endGameTap();
+  show('so End game then ends with one tap again (no stuck "about to start" question)', ended() && asked.length === 0, [sent, asked.length]);
+}
+reset();
+Gg = { round: null, busy: false, endGen: 0 };
+env = buildG(Gg, noCD(), 'throw');
+if (env) {
+  var threw = null; try { env.gatedDraw({ waitRecord: true, freeEntry: true }); } catch (e) { threw = e; }
+  show('a gate that throws: the error still comes out (as before) and the flag is cleared, the timer cancelled', !!threw && Gg.gateWait === false && tmrs.every(function (t) { return t.off; }), [String(threw), Gg.gateWait]);
+}
+reset();
+Gg = { round: null, busy: false, endGen: 0 };
+env = buildG(Gg, noCD());
+if (env) {
+  env.gatedDraw({}); env.gatedDraw({});
+  tmrs[0].off = true; tmrs[0].fn();
+  show('a second tap owns the flag: the first tap\'s timer does not clear it', Gg.gateWait === true, Gg.gateWait);
+  gates[0].go();
+  show('nor does the first tap\'s gate coming back', Gg.gateWait === true, Gg.gateWait);
+  gates[1].go();
+  show('the second tap\'s gate clears it', Gg.gateWait === false, Gg.gateWait);
+}
+reset();
+var G5 = { round: null, busy: false, endGen: 0 }, on5 = true;
+env = buildG(G5, { running: function () { return on5; }, cancel: function () { on5 = false; } });
+if (env) {
+  env.endGameTap();
+  show('CONTROL: the countdown question is open (scenario A)', asked.length === 1 && /^The draw countdown/.test(asked[0].msg));
+  on5 = false; env.gatedDraw({ waitRecord: true, freeEntry: true });   // 0:00 behind the question: cdStartDraw clicks Draw
+  now += 700; answerLast(true);
+  show('End anyway after 0:00, venue still being re-read: asks again, about the draw, ends nothing yet', asked.length === 2 && asked[1].msg.split('\n\n')[0] === 'A draw is about to start. End the game anyway?' && !ended(), [asked.length, asked[1] && asked[1].msg, sent]);
+  now += 700; answerLast(true);
+  gates[0].go();
+  show('End anyway to that ends, and the draw does not run when the gate comes back', ended() && draws === 0, [sent, draws]);
+}
+show('the Draw button runs gatedDraw, and the countdown at 0:00 clicks the Draw button', /\$\("drawBtn"\)\.addEventListener\("click", function\(\)\{ gatedDraw\(\{ waitRecord:true, freeEntry:true \}\); \}\);/.test(H) && /function cdStartDraw\(\)\{[^}]*\$\("drawBtn"\)\.click\(\)/.test(H));
+show('the 428 rules-again path goes through gatedDraw too', /function rulesAgain\(e\)\{[^}]*gatedDraw\(\{ force:true, waitRecord:true, freeEntry:true \}\)/.test(H));
+
+/* A DIFFERENT DRAW PICKED WHILE ONE WAITS (review delta S2): RUNS the page's own Which draw change handler. */
+var dsi = H.indexOf('$("drawSel").addEventListener("change", function(){'), dsSrc = null;
+if (dsi >= 0) { var dk = H.indexOf('{', dsi), dd = 0; do { if (H[dk] === '{') dd++; else if (H[dk] === '}') dd--; dk++; } while (dd > 0 && dk < H.length); dsSrc = H.slice(H.indexOf('function', dsi), dk); }
+show('the page has the Which draw change handler', !!dsSrc);
+function runSel(G) {
+  var c = { hostError: 0, cleared: 0, idle: 0, rcd: 0 };
+  var f = new Function('G', 'hostError', 'clearTimers', 'hideWinnerCard', 'drawBtnIdle', 'renderStats', 'renderMembers', 'renderSettings', 'renderDrawChips', 'sendIdle', 'queueMembersPrefs', 'renderCd',
+    'return (' + dsSrc + ');')(G, function () { c.hostError++; }, function () { c.cleared++; }, function () {}, function () { c.idle++; },
+    function () {}, function () {}, function () {}, function () {}, function () {}, function () {}, function () { c.rcd++; });
+  f.call({ value: 'D2' }); return c;
+}
+print('\npicking a different draw while one waits (review delta S2)');
+if (dsSrc) {
+  var Gd = { round: null, busy: true, tvWait: true, endGen: 3, currentDrawId: 'D1' };
+  runSel(Gd);
+  show('draw waiting for the TV, new draw picked: the waiting draw is called off (endGen 3 -> 4), tvWait and busy cleared', Gd.endGen === 4 && Gd.tvWait === false && Gd.busy === false && Gd.currentDrawId === 'D2', Gd);
+  var Gc2 = { round: null, busy: false, cdWait: true, endGen: 0, currentDrawId: 'D1' }, c2 = runSel(Gc2);
+  show('countdown waiting for the TV, new draw picked: it is called off (endGen goes up, cdWait cleared, the countdown line repainted)', Gc2.endGen === 1 && Gc2.cdWait === false && c2.rcd === 1, [Gc2, c2]);
+  var Gq = { round: null, busy: false, gateWait: true, endGen: 7, currentDrawId: 'D1' };
+  runSel(Gq);
+  show('draw in the rules gate, new draw picked: called off too (endGen 7 -> 8, gateWait cleared)', Gq.endGen === 8 && Gq.gateWait === false, Gq);
+  var Gn = { round: null, busy: false, endGen: 2, currentDrawId: 'D1' };
+  runSel(Gn);
+  show('CONTROL: nothing waiting, a new draw is just picked (endGen unchanged)', Gn.endGen === 2 && Gn.currentDrawId === 'D2', Gn);
+}
+
+/* NIT 1: an old countdown wait's TV answer must not clear a NEW countdown wait's flag. RUNS the page's #cdMins handler. */
+var cmi = H.indexOf('$("cdMins").addEventListener("click", function(e){'), cmSrc = null;
+if (cmi >= 0) { var ck = H.indexOf('{', cmi), cdd = 0; do { if (H[ck] === '{') cdd++; else if (H[ck] === '}') cdd--; ck++; } while (cdd > 0 && ck < H.length); cmSrc = H.slice(H.indexOf('function', cmi), ck); }
+show('the page has the countdown start handler (#cdMins)', !!cmSrc);
+print('\nan old countdown wait never clears a new one (review delta NIT 1)');
+if (cmSrc) {
+  var waits = [], starts = [], Gm = { round: null, busy: false, endGen: 0 };
+  var fakeCD = { start: function (s) { starts.push(s); }, running: function () { return false; } };
+  var hnd = new Function('G', 'CD', 'TVC', 'renderCd', 'return (' + cmSrc + ');')(Gm, fakeCD, { whenShowing: function (fn) { waits.push(fn); } }, function () {});
+  var tap = { target: { closest: function () { return { getAttribute: function () { return '120'; } }; } } };
+  hnd(tap);
+  show('CONTROL: a countdown tap waits for the TV (cdWait)', Gm.cdWait === true && waits.length === 1);
+  Gm.endGen++; Gm.cdWait = false;   // End anyway (endGameNow)
+  hnd(tap);
+  show('CONTROL: a new countdown tap waits again', Gm.cdWait === true && waits.length === 2);
+  waits[0]();
+  show('the OLD wait coming back leaves the new wait\'s flag on (End game still asks), and does not start the clock', Gm.cdWait === true && starts.length === 0, [Gm.cdWait, starts]);
+  waits[1]();
+  show('the new wait coming back starts the clock and clears the flag', Gm.cdWait === false && starts.length === 1 && starts[0] === 120, [Gm.cdWait, starts]);
 }
 
 print('\nthe wiring');

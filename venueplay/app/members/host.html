@@ -558,7 +558,7 @@
     draws:[], members:[], currentDrawId:"",
     drawStyle:"flip", drawTime:"normal", styleOnce:null, winBig:false, cdOn:false, momentsSet:false,   // the TV draw look ("flip" or "race") and time, a venue choice saved with game_prefs (10 Nov 2026)
     round:null, busy:false, drawTimer:null, idleTimer:null, claimTimer:null,
-    tvWait:false, cdWait:false, endGen:0,   // a draw / a countdown waiting for the TV to come over; endGen goes up on every End game (see endGameNow)
+    tvWait:false, cdWait:false, gateWait:false, gateTok:0, endGen:0,   // a draw / a countdown waiting for the TV to come over; endGen goes up on every End game (see endGameNow)
     lastResult:null   // the draw just paid or rolled over ({ won, name, amountCents, nextCents, capped }): step 3 until the host moves on
   };
   function mmss(s){ s=Math.max(0,s|0); var m=Math.floor(s/60), ss=s%60; return m+":"+(ss<10?"0":"")+ss; }
@@ -909,7 +909,7 @@
      draw whose only record tonight is the silent kind. */
   function rulesAgain(e){
     if(!e || e.status!==428 || !window.VPGaming) return;
-    VPGaming.gateFor("members", startDraw, { force:true, waitRecord:true, freeEntry:true });
+    gatedDraw({ force:true, waitRecord:true, freeEntry:true });   // the same End game rules as a Draw tap (gatedDraw)
   }
   /* DRAWN TONIGHT, DRAW AGAIN? Asked on the page, never with window.confirm() (live audit,
      16 Oct 2026): a native dialog on a kiosk tablet behind its lock screen blocks the console, and
@@ -1419,6 +1419,10 @@
 
   $("drawSel").addEventListener("change", function(){
     if(G.round){ this.value=G.currentDrawId; hostError("Finish this draw first: tap \u201cThey\u2019re here\u201d, or \u201cNot here\u201d."); return; }
+    /* A NEW DRAW CALLS OFF THE WAITING ONE (review 28 Dec, S2): a draw or countdown still waiting for the TV (or for the
+       rules gate) was picked on the OLD draw; it ran on the new one when the TV answered, and a Draw tap in the same
+       window sent a second draw call. Changing the draw calls it off, the same way End game does. */
+    if(G.tvWait || G.cdWait || G.gateWait){ G.endGen=(G.endGen|0)+1; G.tvWait=false; G.cdWait=false; G.gateWait=false; try{ renderCd(); }catch(e){} }
     if(G.busy){ clearTimers(); G.round=null; G.busy=false; hideWinnerCard(); drawBtnIdle(); }
     G.currentDrawId=this.value; G.lastResult=null; renderStats(); renderMembers(); renderSettings(); renderDrawChips(); sendIdle();
     queueMembersPrefs();
@@ -1485,7 +1489,7 @@
     var b=e.target.closest("button[data-cdm]"); if(!b || !CD || G.busy || G.round) return;
     var secs=parseInt(b.getAttribute("data-cdm"),10);
     var gen=G.endGen|0;   // End game while the TV comes over calls the countdown off before it starts
-    if(typeof TVC!=="undefined"){ G.cdWait=true; TVC.whenShowing(function(){ G.cdWait=false; if((G.endGen|0)!==gen) return; CD.start(secs); renderCd(); }); } else { CD.start(secs); renderCd(); }   // taking the TV is a real action
+    if(typeof TVC!=="undefined"){ G.cdWait=true; TVC.whenShowing(function(){ if((G.endGen|0)!==gen) return; G.cdWait=false; CD.start(secs); renderCd(); }); } else { CD.start(secs); renderCd(); }   // taking the TV is a real action
   });
   $("cdCancel").addEventListener("click", function(){ if(CD) CD.cancel(); renderCd(); });
   renderMoments();
@@ -1516,7 +1520,22 @@
   if(window.VP && VP.advanced) VP.advanced($("membersAdv"), "members");   // closed unless this browser left it open
   /* State gaming rules, once a night, before the first draw. */
   /* waitRecord: the draw is refused by the Worker until tonight's acceptance is on the record (14 Oct 2026). */
-  $("drawBtn").addEventListener("click", function(){ if(window.VPGaming) VPGaming.gateFor("members", startDraw, { waitRecord:true, freeEntry:true }); else startDraw(); });
+  /* THE GATE IS "ABOUT TO START" TOO (review 28 Dec, S1). The gate re-reads the venue over the network (VP.endedFirst) and
+     may show the rules first, so startDraw runs a round trip later. In that gap nothing was pending: End game ended at
+     once and the draw still ran after, taking the TV back. Now the tap records endGen and the draw is skipped if End game
+     (or a new draw) ran meanwhile, and G.gateWait makes End game ask "A draw is about to start". The flag is cleared on
+     every way out: the gate going on, the gate throwing, and a gate that never calls back (venue switched off, rules
+     closed) by GATE_WAIT_MS; a later tap owns the flag (gateTok), so an old tap's timer never clears a new one's. */
+  var GATE_WAIT_MS=20000;
+  function gatedDraw(opts){
+    var gen=G.endGen|0, tok=G.gateTok=(G.gateTok|0)+1, t=null;
+    function done(){ if(t!==null){ clearTimeout(t); t=null; } if(G.gateTok===tok) G.gateWait=false; }
+    function go(){ done(); if((G.endGen|0)!==gen) return; startDraw(); }
+    if(!window.VPGaming){ startDraw(); return; }
+    G.gateWait=true; t=setTimeout(done, GATE_WAIT_MS);
+    try{ VPGaming.gateFor("members", go, opts); }catch(e){ done(); throw e; }
+  }
+  $("drawBtn").addEventListener("click", function(){ gatedDraw({ waitRecord:true, freeEntry:true }); });
   (function(){
     var y=$("drawAgainYes"), no=$("drawAgainNo"), a=$("drawAgainAsk");
     if(y) y.addEventListener("click", drawAgainYes);
@@ -1628,14 +1647,14 @@
   }
   function endPending(){
     if(G.round) return "A winner has not been paid yet. End the game anyway?\n\n#"+G.round.number+" "+nice(G.round.name)+" is still waiting. They stay on this page: you can still pay them or roll over. End anyway puts the venue ads back on the TV.";
-    if(G.busy && G.tvWait) return "A draw is about to start. End the game anyway?\n\nEnd anyway calls the draw off and puts the venue ads back on the TV.";
+    if((G.busy && G.tvWait) || G.gateWait) return "A draw is about to start. End the game anyway?\n\nEnd anyway calls the draw off and puts the venue ads back on the TV.";
     if(G.cdWait || (CD && CD.running && CD.running())) return "The draw countdown is still on. End the game anyway?\n\nEnd anyway stops the countdown, so no draw runs, and puts the venue ads back on the TV.";
     return "";
   }
   function endGameNow(b){
     G.endGen=(G.endGen|0)+1;   // a draw or countdown still waiting for the TV sees this and does not run
     try{ if(CD && CD.running && CD.running()) CD.cancel(true); }catch(e){}   // quiet: to_ads follows
-    G.cdWait=false;
+    G.cdWait=false; G.gateWait=false;
     if(G.tvWait){ G.tvWait=false; G.busy=false; try{ drawBtnIdle(); }catch(e){} }
     try{ renderCd(); }catch(e){}
     try{ send({ t:"idle" }); }catch(e){}

@@ -1396,7 +1396,7 @@
   "counted_by": "lines"
  },
  "tools/test-members-end-warning.js": {
-  "checks": 52,
+  "checks": 82,
   "counted_by": "lines"
  },
  "tools/test-members-owner-manager-only.js": {
@@ -3272,7 +3272,7 @@
   "counted_by": "lines"
  },
  "tools/members-end-warning-in-chrome.test.py": {
-  "checks": 82,
+  "checks": 96,
   "counted_by": "lines"
  },
  "tools/members-name-console-in-chrome.test.py": {

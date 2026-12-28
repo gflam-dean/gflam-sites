@@ -19,6 +19,9 @@ REAL touch taps (CDP Input.dispatchTouchEvent, touch emulation on), at a phone (
      End anyway calls it off: past the wait no "drawing", no /host/members/draw call, the Draw button is idle again
   8. a draw spinning (the server draw already called): End game only tells "A draw is running." with one OK button, sends
      no to_ads; the draw finishes and the winner card comes up to pay
+  Delta review 28 Dec (S1):
+  9. a Draw tap held in the venue re-read (VP.endedFirst held by the test): End game asks "A draw is about to start.";
+     End anyway ends; when the re-read comes back nothing runs (no draw-again box, no draw call, no winner)
   The channel is watched by wrapping BroadcastChannel.postMessage (the rig's realtime) before the page's own scripts run.
   VP_SHOTS=<dir> keeps the console at each step.
 
@@ -229,6 +232,31 @@ def run(w, h, tag):
         tap(host, '#vpAskGo'); time.sleep(0.5)
         ok('8. OK closes it and nothing went to the TV (no to_ads)', R.ask(host, ASKOPEN) is False and (R.ask(host, TOADS) or 0) == n8, (R.ask(host, ASKOPEN), R.ask(host, TOADS)))
         ok('8. the draw finishes: the winner card comes up to pay', R.until(host, WCARD, 30) is True, R.ask(host, BODY))
+
+        # 9. a Draw tap while the venue is re-read (the rules gate's network round trip, held here): End game asks, End anyway
+        #    calls the draw off, and when the re-read comes back nothing runs (delta review S1)
+        R.ask(host, 'document.getElementById("claimBtn").click(); true')
+        ok('CONTROL: the member is paid again (the winner card goes)', R.until(host, '!' + WCARD, 20) is True, R.ask(host, BODY))
+        time.sleep(3)
+        ok('CONTROL: the venue re-read can be held (VP.endedFirst is on the page)', R.ask(host, '!!(window.VP && typeof VP.endedFirst==="function")') is True)
+        R.ask(host, 'window.__held=[]; window.__ef=VP.endedFirst; VP.endedFirst=function(cb){ window.__held.push(cb); return true; }; true')
+        d0, k0, n9 = R.ask(host, DRAWING) or 0, R.ask(host, DRAWS) or 0, R.ask(host, TOADS) or 0
+        R.ask(host, 'document.getElementById("drawBtn").click(); true'); time.sleep(0.5)   # as steps 7 and 8 (the 0:00 path clicks it too)
+        ok('CONTROL: the Draw tap is held in the venue re-read (nothing drawn yet)', R.ask(host, 'window.__held.length') == 1 and (R.ask(host, DRAWS) or 0) == k0, (R.ask(host, 'window.__held.length'), R.ask(host, DRAWS)))
+        tap(host, '#toAdsBtn')
+        ok('9. End game during the re-read: one tap opens the question', R.until(host, ASKOPEN, 3) is True, R.ask(host, BODY))
+        head = R.ask(host, '(document.getElementById("vpAskT")||{}).textContent')
+        ok('9. it says "A draw is about to start. End the game anyway?"', head == 'A draw is about to start. End the game anyway?', head)
+        shot(host, '9-gate-question')
+        time.sleep(0.7)
+        tap(host, '#vpAskGo'); time.sleep(0.5)
+        ok('9. End anyway ends the game (to_ads)', R.ask(host, ASKOPEN) is False and (R.ask(host, TOADS) or 0) > n9, (R.ask(host, ASKOPEN), R.ask(host, TOADS)))
+        R.ask(host, 'VP.endedFirst=window.__ef; window.__held.forEach(function(f){ f(); }); true')   # the re-read comes back
+        time.sleep(8)
+        ok('9. the re-read comes back and nothing runs: no draw-again box, no "drawing", no /host/members/draw call, no winner card',
+           R.ask(host, '(function(){var a=document.getElementById("drawAgainAsk"); return !a || a.classList.contains("hidden");})()') is True
+           and (R.ask(host, DRAWING) or 0) == d0 and (R.ask(host, DRAWS) or 0) == k0 and R.ask(host, WCARD) is False and R.ask(host, ASKOPEN) is False,
+           (R.ask(host, BODY), R.ask(host, DRAWING), d0, R.ask(host, DRAWS), k0))
         ok('no script errors', (R.ask(host, 'window.__errs.length') or 0) == 0, R.ask(host, 'JSON.stringify(window.__errs)'))
     finally:
         R.close()
