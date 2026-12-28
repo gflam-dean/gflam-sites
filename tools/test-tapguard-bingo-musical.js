@@ -19,6 +19,7 @@
      9. review 28 Dec SHOULD 1: bingo End game with a claim waiting, double tap 90 ms: the night is NOT ended; 0.6 s later it is
     10. review 28 Dec SHOULD 2: Undo, then the right number 300 to 550 ms later: called; Undo's own double tap: one number back
     11. review 28 Dec SHOULD 4: in a tie, the held buttons carry their final words (no label swap at 700 ms)
+   12. Jobs row 892: the claim leaves with no tap on the console: the label and the arming go with it
 
    Run from the repo root:  jsc tools/test-tapguard-bingo-musical.js
 */
@@ -479,5 +480,27 @@ function claimLabels(hold) {
 }
 var h11 = claimLabels(true), l11 = claimLabels(false);
 show('during the hold the buttons already read what they will read live (Ben\'s "Not a win yet"), only disabled differs', h11.labels === l11.labels && h11.labels.indexOf('Not a win yet') >= 0 && h11.disabled > l11.disabled, [h11, l11]);
+
+/* ---- 12. row 892: the claim goes away with no tap on the console ---- */
+print('\n12. bingo: armed with a claim waiting, then the claim leaves by itself (the player taps Leave)');
+/* The page's REAL renderClaimQueue and endArmReset: every road that takes a claim off the queue redraws it. */
+function leftWorld(G) {
+  var q = { innerHTML: '' }, lab = { textContent: 'Tap again to end without checking' };
+  var f = new Function('G', '$', 'esc', 'patName', 'handProgress', 'renderClaimCard', 'syncNextBtn', 'winnerNames', 'setTimeout', 'clearTimeout', 'END_LABEL',
+    liftFrom(BINGO, 'endArmReset', 'index.html') + RCQ + 'return renderClaimQueue;');
+  var draw = f(G, function (id) { return id === 'claimQueue' ? q : id === 'endGameBtn' ? lab : null; }, String, function (p) { return p; }, function () { return ''; }, function () {}, function () {}, function () { return ''; }, function () { return 0; }, function () {}, 'End game');
+  return { draw: draw, lab: lab };
+}
+function G12(claims, wait) { return { claims: claims, lastWins: [], won: false, claimIdx: 0, idx: 0, draw: [12], pattern: 'one', players: {}, _endAsked: NOW, _endArmed: 0, _endBtnT: 7, _endWait: wait || 0 }; }
+var cl12 = { pid: 'a', name: 'Ann', valid: false, by: 'server', cardNo: 1, balls: 1 };
+var A12 = G12([cl12]), w12 = leftWorld(A12); w12.draw();
+show('CONTROL: a redraw with the claim still there keeps the arming and its label', A12._endAsked > 0 && w12.lab.textContent === 'Tap again to end without checking', [A12._endAsked, w12.lab.textContent]);
+A12.claims = []; w12.draw();
+show('the last claim leaves: the label goes back at once, not after 15 s', w12.lab.textContent === 'End game' && !A12._endBtnT, [w12.lab.textContent, A12._endBtnT]);
+show('...and the arming is gone, so a claim that arrives next is not dropped by one tap', A12._endAsked === 0, A12._endAsked);
+DROPS = []; NOW += 5000; A12.claims = [{ pid: 'p-cat', name: 'Cat' }]; var r12 = endRun(A12);
+show('......the first End game tap with Cat waiting only warns (Cat is not dropped)', r12 !== 'ended' && DROPS.length === 0, [r12, DROPS]);
+var B12 = G12([], NOW), x12 = leftWorld(B12); x12.lab.textContent = 'Ending...'; x12.draw();
+show('CONTROL: a second tap already waiting for the server is left alone', x12.lab.textContent === 'Ending...' && B12._endAsked > 0, [x12.lab.textContent, B12._endAsked]);
 
 print('\n' + (bad ? bad + ' FAILED, ' + ran + ' run' : 'ALL ' + ran + ' CHECKS PASSED'));

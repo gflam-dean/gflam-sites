@@ -3919,6 +3919,9 @@
     var _wait=G._resolveAt ? 700-(Date.now()-G._resolveAt) : 0, _hold="";
     if(_wait>0){ _hold=" disabled"; clearTimeout(G._resolveT); G._resolveT=setTimeout(function(){ G._resolveAt=0; renderClaimQueue(); }, _wait+20); }
     syncNextBtn();
+    /* THE CLAIM LEFT WITH NO TAP HERE (Jobs row 892): the player tapped Leave, or it was taken off the queue. endArmOther only hears taps,
+       so the button stayed "Tap again to end without checking" for 15 s, and a claim arriving in that time was dropped by ONE tap. */
+    if(G._endAsked && !G._endWait && !G.claims.length && typeof endArmReset==="function"){ G._endAsked=0; endArmReset(); }
     var q=$("claimQueue"), i, p;
     // Resolved: one or more confirmed winners, nothing left waiting on the host.
     if(G.lastWins.length && !G.claims.length && !G.won){

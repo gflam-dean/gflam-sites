@@ -61859,6 +61859,9 @@ MUTATIONS = [
      'text-underline-offset:3px;min-height:44px;padding:0 6px;',
      'the raffle console Tickets not sold Add / Change link is 38 px wide again'),
     # ---- 28 Dec 2026 (INBOX 1417): one tap, one step on the bingo and musical bingo consoles
+    ('test-tapguard-bingo-musical.js', 'venueplay/app/index.html', '    if(G._endAsked && !G._endWait && !G.claims.length && typeof endArmReset==="function"){ G._endAsked=0; endArmReset(); }\n', '', 'row 892: the claim leaves with no tap and the button stays armed, so the next claim is dropped by one tap'),
+    ('test-tapguard-bingo-musical.js', 'venueplay/app/index.html', 'if(G._endAsked && !G._endWait && !G.claims.length &&', 'if(G._endAsked && !G.claims.length &&', 'row 892: a second tap already waiting for the server is relabelled under the host'),
+    ('test-tapguard-bingo-musical.js', 'venueplay/app/index.html', 'if(G._endAsked && !G._endWait && !G.claims.length &&', 'if(G._endAsked && !G._endWait &&', 'row 892: any redraw of the queue disarms, even with the claim still waiting'),
     ('test-tapguard-bingo-musical.js', 'venueplay/app/index.html',
      '  if(window.VPTapGuard) G.tapGuard=VPTapGuard.install(document, ["startBar","claimQueue","callerWinBar","callerWinBtn"], { moment:tapStep, quiet:["nextBtn","vpAsk","vpTakeover"], follow:["callerGrid","callerUndoBtn","cancelLobbyBtn","downloadRecordBtn"] });',
      '  if(false) G.tapGuard=VPTapGuard.install(document, ["startBar","claimQueue","callerWinBar","callerWinBtn"], { moment:tapStep, quiet:["nextBtn","vpAsk","vpTakeover"], follow:["callerGrid","callerUndoBtn","cancelLobbyBtn","downloadRecordBtn"] });',
