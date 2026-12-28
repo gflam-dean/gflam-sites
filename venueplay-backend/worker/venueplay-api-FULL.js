@@ -12383,13 +12383,13 @@ async function vpaSendSigninLink(env, authUserId, venueId, opts) {
   if (placeholder) {
     let prow = null, vrow = null;
     try { const pr = await vpaSelect(env, 'vp_prospects', 'venue_id=eq.' + encodeURIComponent(pick.venue_id) + '&select=source&limit=1'); prow = pr && pr[0]; } catch (_) { prow = null; }
-    try { const vv = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(pick.venue_id) + '&select=id,founding_id&limit=1'); vrow = vv && vv[0]; } catch (_) { vrow = null; }
+    try { const vv = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(pick.venue_id) + '&select=id,founding_id,au_state,postcode&limit=1'); vrow = vv && vv[0]; } catch (_) { vrow = null; }
     try { textTo = await vpaProspectVerifiedMobile(env, prow, vrow); } catch (_) { textTo = null; }
     if (!textTo) return { ok: false, reason: 'no_email_no_mobile' };
     const last3 = textTo.slice(-3);
     if (!(vpaHasMobileMessage(env) || vpaHasClickSend(env))) return { ok: false, reason: 'sms_off', mobile_last3: last3 };
     if (await vpaSmsOptedOut(env, textTo)) return { ok: false, reason: 'opted_out', mobile_last3: last3 };
-    const nowT = Date.now(), atT = vpaSmsAllowedAt(nowT);
+    const nowT = Date.now(), atT = vpaSmsAllowedAt(nowT, vpaSendState(vrow));
     if (atT > nowT) return { ok: false, reason: 'sms_hours', mobile_last3: last3, when: vpaBrisbaneTime(atT) };
   }
   let windowEnd = null, restart = false;
@@ -12678,21 +12678,27 @@ async function vpaProspectLinkEndedTicket(env, r) {
  *     152 there is no queue: nothing is queued, the email has gone, and HQ is told to press again after 9am.
  * Recorded in vp_admin_audit: signin_text_sent / signin_text_queued / signin_text_failed.
  * ======================================================================== */
-const VPA_SMS_FIRST_HOUR = 9, VPA_SMS_LAST_HOUR = 20;   // 9am to 8pm Brisbane, the follow-up text's hours
-/* The first moment at or after ms a text may go: 9am to 8pm Brisbane, never a Sunday, never a closed date.
+const VPA_SMS_FIRST_HOUR = 9, VPA_SMS_LAST_HOUR = 20;   // 9am to 8pm on the venue's clock, the follow-up text's hours
+/* The first moment at or after ms a text may go: 9am to 8pm on the VENUE'S clock, never a Sunday there, never a closed date.
+   THE VENUE'S CLOCK (audit 28 Dec 2026, A12-5): this was Brisbane for every state, so a Perth venue could be texted at 7am and
+   a Sydney one at 9:59pm in summer. `state` is the venue's (vpaSendState); none, or one we do not know, is Brisbane's clock.
    A CLOSED DATE (VPA_CLOSED_DATES, full audit 18 Dec 2026, B1): the sign-in texts ignored the list, so with it set a text due
-   on Christmas morning still went at 9am Christmas morning. Now a Brisbane calendar day on the list is skipped, as every other
+   on Christmas morning still went at 9am Christmas morning. Now a calendar day on the list is skipped, as every other
    automatic text does (vpaSendOpen). No date listed = no change. Up to 60 days ahead, so a long closure still lands. */
-function vpaSmsAllowedAt(ms) {
+function vpaSmsAllowedAt(ms, state) {
+  const tz = vpaSendTz(state);
   let t = Number(ms);
-  for (let i = 0; i < 60; i++) {
-    const d = new Date(t + VPA_BNE_MS), h = d.getUTCHours(), dow = d.getUTCDay();
-    const day = d.toISOString().slice(0, 10), open = dow !== 0 && !vpaClosedOn(day);
-    if (open && h >= VPA_SMS_FIRST_HOUR && h < VPA_SMS_LAST_HOUR) return t;
-    const nine = vpaBneDayStartMs(day) + VPA_SMS_FIRST_HOUR * 3600000;
-    t = (open && h < VPA_SMS_FIRST_HOUR) ? nine : nine + 86400000;
+  for (let i = 0; i < 24 * 61; i++) {
+    const p = vpaSendLocal(tz, t);
+    if (p.wd !== 'Sun' && !vpaClosedOn(p.ymd) && p.h >= VPA_SMS_FIRST_HOUR && p.h < VPA_SMS_LAST_HOUR) return t;
+    t += 3600000 - (p.m * 60 + p.s) * 1000 - (t % 1000);   // the venue's next local hour
   }
   return t;
+}
+/* The venue's state for that clock. null = none on file (Brisbane); undefined = the row could not be read. */
+async function vpaVenueSendState(env, venueId) {
+  const r = await vpaMrGet(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=au_state,postcode&limit=1').catch(() => null);
+  return (r && r.ok) ? vpaSendState(r.rows[0]) : undefined;
 }
 /* DEAN'S WORDING RULE (6 Nov 2026): never explain when the free month starts; say "This link is available for 90
    days." (urgency; 30 until Dean, 7 Nov 2026, 60 until 10 Nov), with the date. The number is the link's own, from the row that was made
@@ -12777,7 +12783,7 @@ async function vpaHqSigninText(env, actor, venueId, venueName, r) {
   if (!vpaSmsOn(env)) return { status: 'sms_off', mobile: target.mobile };
   if (await vpaSmsOptedOut(env, target.e164)) return { status: 'opted_out', mobile: target.mobile };
   const expiresMs = Date.parse(r.expires_at);
-  const now = Date.now(), at = vpaSmsAllowedAt(now);
+  const now = Date.now(), at = vpaSmsAllowedAt(now, await vpaVenueSendState(env, venueId));
   if (at <= now) {
     const s = await vpaSigninTextSend(env, r.auth_user_id, venueId, venueName, target, expiresMs);
     await vpaAudit(env, actor, s.ok ? 'signin_text_sent' : 'signin_text_failed', 'venue:' + venueId, { name: venueName, to_last3: last3, id: s.id || undefined, reason: s.ok ? undefined : String(s.status) });
@@ -12799,13 +12805,20 @@ async function vpaHqSigninText(env, actor, venueId, venueName, r) {
    once that has passed, or they are no longer on the venue's staff, it is dropped, never sent. */
 async function vpaSigninTextSweep(env, nowMs) {
   if (!vpaSmsOn(env)) return { sent: 0, off: true };
-  if (vpaSmsAllowedAt(nowMs) > nowMs) return { sent: 0, hours: false };
+  if (Object.keys(VPA_SEND_TZ).every((s) => vpaSmsAllowedAt(nowMs, s) > nowMs)) return { sent: 0, hours: false };   // no state is open: nothing to read
   let rows;
-  try { rows = await vpaSelect(env, 'vp_signin_texts', 'status=eq.queued&send_at=lte.' + encodeURIComponent(new Date(nowMs).toISOString()) + '&select=*&order=send_at.asc&limit=25'); }
+  try { rows = await vpaSelect(env, 'vp_signin_texts', 'status=eq.queued&send_at=lte.' + encodeURIComponent(new Date(nowMs).toISOString()) + '&select=*&order=send_at.asc&limit=100'); }
   catch (_) { return { sent: 0 }; }
   let sent = 0;
   const AUTO = { actorId: null, label: 'automatic (queued sign-in text)' };
+  let taken = 0;
   for (const q of rows || []) {
+    if (taken >= 25) break;
+    /* Each row on its own venue's clock (A12-5), asked before the claim: outside the hours there, or a venue that cannot be
+       read, stays queued for a later tick. The read looks past them (100 rows), so a held state does not fill the batch. */
+    const state = await vpaVenueSendState(env, q.venue_id);
+    if (state === undefined || vpaSmsAllowedAt(nowMs, state) > nowMs) continue;
+    taken++;
     const claim = await fetch(env.SUPABASE_URL + '/rest/v1/vp_signin_texts?id=eq.' + encodeURIComponent(q.id) + '&status=eq.queued', {
       method: 'PATCH', headers: Object.assign({}, vpaHeaders(env), { 'Prefer': 'return=representation' }), body: JSON.stringify({ status: 'sending' }) });
     const got = claim.ok ? await claim.json().catch(() => []) : [];
