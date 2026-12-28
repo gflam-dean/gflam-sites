@@ -93,6 +93,7 @@
   /* TAP SIZE ON A PHONE (phone-fit 26 Nov 2026): the header pills (My email, Account, Sign out) are 30 to 34px high; the hit area
      reaches 44px with an invisible pseudo-element, so the header does not grow. */
   @media (max-width:640px){ .hact{position:relative} .hact::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)} }
+  @media (min-width:641px){ .hact{position:relative} .hact::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)} }   /* an iPad: the same 44 px hit area (touch run 2, 28 Dec 2026, item 12) */
   .gtoast{position:fixed;top:4px;left:50%;transform:translateX(-50%) translateY(-18px);background:var(--ink-2);border:1px solid var(--line);color:var(--text);padding:11px 20px;border-radius:999px;font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:14px;box-shadow:0 14px 34px -12px rgba(0,0,0,.7);opacity:0;pointer-events:none;transition:opacity .3s ease,transform .3s ease;z-index:60;max-width:92vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .gtoast.show{opacity:1;transform:translateX(-50%) translateY(0)}
   @media (max-width:600px){ .gtoast{white-space:normal;text-align:center;border-radius:16px;width:max-content;line-height:1.35;top:auto;bottom:calc(16px + env(safe-area-inset-bottom,0px));transform:translateX(-50%) translateY(18px)} .gtoast.show{transform:translateX(-50%) translateY(0)} }   /* 13 Nov 2026 website audit: on a phone the greeting sat on top of the venueplay wordmark for 6.5 s */   /* on a phone a long toast wraps, it is not cut off with ... (26 Oct 2026) */
@@ -123,6 +124,7 @@
 
   select,input.hostinput{width:100%;background:var(--ink-3);border:1px solid var(--line);color:var(--text);border-radius:10px;
     padding:10px 12px;font-family:'Manrope',sans-serif;font-size:14px;outline:none;transition:.15s}
+  select,input.hostinput{min-height:44px}   /* every drop-down and box is a 44 px tap target at every size (touch run 2, 28 Dec 2026, item 10) */
   select:focus,input.hostinput:focus{border-color:var(--pink);box-shadow:0 0 0 3px rgba(255,31,142,.15)}
   select{cursor:pointer;-webkit-appearance:none;appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 18px) 17px,calc(100% - 13px) 17px;background-size:5px 5px;background-repeat:no-repeat}
 
@@ -350,6 +352,7 @@
   /* TAP SIZE ON A PHONE (phone-fit 26 Nov 2026, INBOX 798.D): "< Play" is a 19px text link. The hit area grows to 44px
      high with an invisible pseudo-element, so nothing moves and nothing looks different. */
   @media (max-width:640px){ .vp-navlink.vp-navlink{position:relative} .vp-navlink.vp-navlink::after{content:"";position:absolute;left:-8px;right:-8px;top:50%;height:44px;transform:translateY(-50%)} }
+  @media (min-width:641px){ .vp-navlink.vp-navlink{position:relative} .vp-navlink.vp-navlink::after{content:"";position:absolute;left:-8px;right:-8px;top:50%;height:44px;transform:translateY(-50%)} }   /* an iPad: the same 44 px hit area (touch run 2, 28 Dec 2026, item 10) */
   .vp-hdrbtn.vp-hdrbtn{background:none;border:1px solid var(--line-2,var(--line));border-radius:10px;padding:10px 14px;min-height:44px;font-size:13px;font-weight:700;color:var(--muted);cursor:pointer;margin-right:18px;white-space:nowrap}
   .vp-inl.vp-inl{display:inline-block;text-decoration:none;margin-top:6px}
   .vp-bigin.vp-bigin{width:100%;min-height:48px;font-size:20px;text-align:center}
@@ -729,7 +732,7 @@
                 <div class="fieldnote vp-fine" style="margin-top:5px">Everyone gets this many tickets this game.</div>
               </div>
               <div class="field" id="allowEarlyField">
-                <label style="display:flex;align-items:center;gap:10px;cursor:pointer"><input type="checkbox" id="allowEarlyChk" autocomplete="off" style="width:auto;margin:0"><span>Allow early BINGO calls</span></label>
+                <label style="display:flex;align-items:center;gap:10px;cursor:pointer;min-height:44px"><input type="checkbox" id="allowEarlyChk" autocomplete="off" style="width:auto;margin:0"><span>Allow early BINGO calls</span></label>
                 <div class="fieldnote vp-fine" style="margin-top:5px">Lets players call BINGO even when it is not a win yet. A bit of fun for the room. A wrong call still lands with you, so you just tap Play on.</div>
               </div>
               <div class="patedit" id="patEditRow"><button type="button" class="btn ghost" id="patEditBtn">Edit this pattern</button></div>
@@ -801,7 +804,7 @@
           <details class="hostset" id="hostSettings">
             <summary><span>Settings<small class="hostset-sub">Allow early BINGO calls</small></span></summary>
             <div class="hostset-body">
-              <label id="allowEarlyLiveRow" style="display:flex;align-items:center;gap:9px;cursor:pointer;margin:0 0 12px;padding:9px 12px;background:var(--ink-3);border:1px solid var(--line);border-radius:10px;font-size:13px;color:var(--text)">
+              <label id="allowEarlyLiveRow" style="display:flex;align-items:center;gap:9px;cursor:pointer;margin:0 0 12px;padding:9px 12px;min-height:44px;box-sizing:border-box;background:var(--ink-3);border:1px solid var(--line);border-radius:10px;font-size:13px;color:var(--text)">
                 <input type="checkbox" id="allowEarlyLive" autocomplete="off" style="width:auto;margin:0"><span>Allow early BINGO calls</span></label>
             </div>
           </details>
