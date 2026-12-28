@@ -132,6 +132,7 @@ var LIFTED = ['money', 'todayWeekday', 'mmss', 'stopClaimTimer', 'updateClaimCd'
  'capLineText', 'renderCapLine', 'stateLimit', 'capAdvice', 'numOrNull', 'renderCapAdvice',
  'renderStats', 'renderDrawSelect', 'renderMembers', 'renderSettings', 'applyRoleGates', 'alreadyDrawnTonight',
  'drawBtnIdle', 'loadAll', 'loadDraws', 'loadAllMembers', 'loadRoster', 'saveSettings', 'startDraw',
+ 'saveDrawing', 'roundOf',   // the winner is saved on the tablet before the spin lands (29 Dec 2026, tools/test-reload-winner-29dec.js)
  'revealWinner', 'onClaim', 'onRollover', 'disarmRoll', 'winnerMsg', 'currentLook',
  // SA/NT (22 Oct 2026): an SA pub's drawn member has won with no present-to-win countdown, and
  // a claim adds the state's after-win reminder

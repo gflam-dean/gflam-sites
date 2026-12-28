@@ -88,7 +88,7 @@ function members(ls, w) {
     "function hostError(m){ P.errs.push(m); } function askDrawAgain(){ P.asks++; } function curDraw(){ for(var i=0;i<G.draws.length;i++) if(G.draws[i].id===G.currentDrawId) return G.draws[i]; return null; } function activeMembers(){ return G.members; } function noPresent(){ return false; } function sendState(){ send({t:'state'}); } function sendIdle(){ send({t:'idle'}); }\n" +
     ['renderStats', 'renderMembers', 'renderSettings', 'updateClaimCd', 'syncStep', 'applyPresentRule', 'clearTimers', 'hideWinnerCard', 'stopClaimTimer', 'drawBtnIdle', 'rulesAgain', 'clearHostErrorIf'].map(function (n) { return 'function ' + n + '(){}'; }).join(' ') + "\n" +
     "function winnerMsg(){ return { t:'winner', number:G.round.number, name:G.round.name }; }\n" +
-    ['mdKey', 'saveRound', 'clearRound', 'restoreRound', 'alreadyDrawnTonight', 'startDraw', 'revealWinner'].map(function (n) { return lift(MH, n); }).join('') + lift(MH, 'roundOf', true) + liftLeave(MH) +
+    ['mdKey', 'saveRound', 'clearRound', 'restoreRound', 'alreadyDrawnTonight', 'startDraw', 'revealWinner'].map(function (n) { return lift(MH, n); }).join('') + lift(MH, 'roundOf', true) + lift(MH, 'saveDrawing', true) + (/  var MD_OPEN_MAX_AGE=.*/.exec(MH) || [''])[0] + '\n' + liftLeave(MH) +
     "P.G=G; P.start=startDraw; P.leave=leavePage; P.restore=restoreRound; return P;";
   return new Function('P', 'w', '$', 'localStorage', 'clone', 'Promise', src)(P, w, P.$, ls, clone, Promise);
 }
@@ -152,6 +152,40 @@ var done = false;
   P = raffle(store(), { api: function () { return no(500); } }); P.G.gameId = 'g1'; P.G.sessionId = 's1'; P.G.gameSig = P.sig();
   P.reveal({ seq: 1, tickets: [90], allow_redraw: true, time_to_present: 0 }); P.redraw(false); await flush(); P.leave();
   show('k. CONTROL: a redraw that failed is not a spin: leaving hands the TV back', types(P.raw).join() === 'to_ads', types(P.raw).join());
+
+  print('D1. Members draw: the console is reloaded while the TV spins');
+  ls = store();
+  var WON = { draw_id: 'd1', member_id: 'm7', member_number: 7, winner_name: 'Mia W', jackpot_cents: 20000 };
+  P = members(ls, { api: function () { return Promise.resolve(WON); } });
+  P.start(); await flush();
+  show('a. the member is drawn on the server, the TV is spinning, no winner on the console yet', P.calls.length === 1 && types(P.sent).indexOf('drawing') >= 0 && !P.G.round, JSON.stringify([P.calls, types(P.sent)]));
+  P.leave();
+  show('b. leaving now does NOT send the TV to the ads', types(P.raw).indexOf('to_ads') < 0, types(P.raw).join());
+  Q = members(ls, { api: never, drawnToday: 1 }); r = Q.restore();
+  show('c. the reloaded console has the winner back: #7 Mia W, $200, waiting on the host', r === true && Q.G.round && Q.G.round.number === 7 && Q.G.round.memberId === 'm7' && Q.G.round.drawId === 'd1' && Q.G.round.prizeCents === 20000, JSON.stringify(Q.G.round));
+  show('d. the winner goes to the TV and nobody is drawn again', types(Q.sent).join() === 'winner' && Q.sent[0].number === 7 && Q.calls.length === 0, JSON.stringify([Q.sent, Q.calls]));
+  P.timers.forEach(function (t) { t.f(); }); await flush();
+  show('e. CONTROL: with no reload the spin lands on the same member', P.G.round && P.G.round.number === 7 && P.G.round.prizeCents === 20000, JSON.stringify(P.G.round));
+  P.G.round = null; P.leave();
+  show('f. CONTROL: once it is paid, leaving hands the TV back as before', types(P.raw).join() === 'to_ads', types(P.raw).join());
+  ls = store(); P = members(ls, { api: never }); P.start(); await flush();
+  Q = members(ls, { api: function () { return Promise.resolve(WON); }, drawnToday: 1 }); r = Q.restore();
+  show('g. reloaded before the answer came back: the console says a draw was running and what Draw does', r === false && /draw was running/.test(Q.$('drawNote').textContent) && /nobody new/.test(Q.$('drawNote').textContent), Q.$('drawNote').textContent);
+  Q.start(); await flush();
+  show('h. ...and Draw goes straight to the server (which hands back the waiting member), not "draw again?"', Q.asks === 0 && Q.calls.length === 1, Q.asks + ' ' + Q.calls.length);
+  Q = members(store(), { api: never, drawnToday: 1 }); Q.restore(); Q.start();
+  show('i. CONTROL: an ordinary second draw tonight still asks', Q.asks === 1 && Q.calls.length === 0, Q.asks + ' ' + Q.calls.length);
+  ls = store(); P = members(ls, { api: function () { return no(409); } }); P.start(); await flush(); P.leave();
+  show('j. CONTROL: a draw the server refused leaves nothing saved and hands the TV back', Object.keys(ls.s).length === 0 && types(P.raw).join() === 'to_ads', JSON.stringify(ls.s) + types(P.raw).join());
+  P = members(store(), { api: never, tvSlow: 1 }); P.start(); P.leave();
+  show('k. CONTROL: still waiting for the TV: leaving hands the TV back', P.calls.length === 0 && types(P.raw).join() === 'to_ads', types(P.raw).join());
+
+  ls = store(); P = members(ls, { api: function () { return no(0); } }); P.start(); await flush();
+  Q = members(ls, { api: never, drawnToday: 1 }); Q.restore(); Q.start(); await flush();
+  show('l. the answer never came (wifi), then a reload: the draw may have landed, so Draw finishes it with no question', Q.asks === 0 && Q.calls.length === 1, Q.asks + ' ' + Q.calls.length);
+  i = Object.keys(ls.s)[0]; r = JSON.parse(ls.s[i]); r.ts -= 11 * 60 * 1000; ls.s[i] = JSON.stringify(r);
+  Q = members(ls, { api: never, drawnToday: 1 }); Q.restore(); Q.start();
+  show('m. CONTROL: ten minutes on, that note is too old to trust: Draw asks as usual', Q.asks === 1 && Q.calls.length === 0, Q.asks + ' ' + Q.calls.length);
 
   done = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); bad++; });

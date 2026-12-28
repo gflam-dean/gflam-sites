@@ -858,11 +858,30 @@
       else localStorage.removeItem(mdKey());
     }catch(e){}
   }
-  function clearRound(){ try{ localStorage.removeItem(mdKey()); }catch(e){} }
+  function clearRound(){ G.drawOpen=""; try{ localStorage.removeItem(mdKey()); }catch(e){} }
+  /* FROM THE TAP, NOT FROM THE REVEAL (rig audit D1, 29 Dec 2026). The server picks and saves the member while the TV is
+     still spinning, but the round was only saved here when the spin landed, so a reload in between lost the winner. The tap
+     saves that a draw is running; the answer saves the winner; the reveal saves the round as before. */
+  var MD_OPEN_MAX_AGE=10*60*1000;   // the Worker hands back the member still waiting for 30 minutes (migration 76): well inside it
+  function saveDrawing(id, round){
+    try{ localStorage.setItem(mdKey(), JSON.stringify({ v:1, ts:Date.now(), round:round||null, drawing:round?0:1, drawId:id })); }catch(e){}
+  }
+  function roundOf(r, claimSecs){
+    var d=curDraw();
+    return { drawId:r.draw_id, memberId:r.member_id, number:r.member_number, name:r.winner_name, prizeCents:(r.jackpot_cents!=null?r.jackpot_cents:(d?d.current_jackpot_cents:0)), remaining:claimSecs,
+              total:claimSecs, locked:claimSecs>0 };   // NOT HERE WAITS FOR THE CLAIM CLOCK (Dean, 6 Nov 2026): it opens at zero
+  }
   function restoreRound(){
     var raw; try{ raw=localStorage.getItem(mdKey()); }catch(e){ return false; }
     if(!raw) return false;
     var p; try{ p=JSON.parse(raw); }catch(e){ clearRound(); return false; }
+    if(p && p.drawing && p.drawId && p.ts && (Date.now()-p.ts)<=MD_OPEN_MAX_AGE){   // reloaded before the server answered
+      G.currentDrawId=p.drawId; G.drawOpen=p.drawId;
+      if(curDraw()) $("drawSel").value=p.drawId;
+      renderStats(); renderMembers(); renderSettings();
+      $("drawNote").textContent="Your draw was running when this page reloaded. Tap Draw to see who was drawn. If someone was, it shows them again and draws nobody new.";
+      return false;
+    }
     if(!p || !p.round || !p.ts || (Date.now()-p.ts)>MD_SAVE_MAX_AGE){ clearRound(); return false; }
     if(p.drawId) G.currentDrawId=p.drawId;
     G.round=p.round;
@@ -925,6 +944,7 @@
   function closeDrawAgain(){ var a=$("drawAgainAsk"); if(a) a.classList.add("hidden"); }
   function drawAgainYes(){ closeDrawAgain(); _drawAgainOk=true; startDraw(); }
   function startDraw(){
+    if(G.drawOpen && G.drawOpen===G.currentDrawId) _drawAgainOk=true;   // finishing the draw a reload cut off, not a second one
     if(alreadyDrawnTonight() && !_drawAgainOk){ askDrawAgain(); return; }
     _drawAgainOk=false;
     /* A CHANNEL BLIP DOES NOT STOP THE DRAW. This refused with "No TV connected yet" whenever
@@ -983,7 +1003,9 @@
     if(!noList){ send(dm); sendState(); }
 
     var wait=new Promise(function(res){ setTimeout(res, len); });
+    saveDrawing(d.id);
     apiPost("/host/members/draw", { draw_id:d.id, road:((typeof VPRoom!=="undefined" && VPRoom.roadFor) ? VPRoom.roadFor(VP_GAME_API, _roomSlug, "members") : "supabase") })
+      .then(function(r){ if(r && r.member_id) saveDrawing(d.id, roundOf(r, 0)); return r; })   // on this device before the TV has finished spinning
       .then(function(r){ if(styled && r) send({ t:"pick", number:r.member_number, name:r.winner_name }); return wait.then(function(){ return r; }); })
       .then(function(r){
         /* The winner is picked and on the record by now, so this wait is NOT one End game can call off: busy stays on without
@@ -992,6 +1014,7 @@
         return new Promise(function(res){ TVC.whenShowing(function(){ res(r); }); });
       })
       .then(function(r){ revealWinner(r); })
+      .catch(function(e){ if(e && e.status>=400 && e.status<500) clearRound(); throw e; })   // refused: no draw is running. No answer, or a server fault: it may have landed, so the note stays
       .catch(function(e){ G.busy=false; drawBtnIdle(); hostError(e.message||"The draw did not go through. Reload the page to see the current draw, then try again."); if(noList) send({ t:"count_off" }); else sendIdle(); rulesAgain(e); });
   }
   /* ONE WINNER MESSAGE FOR EVERY SEND (first send, a restored round, the replay to a TV that reloaded or opened mid-claim). Besides the
@@ -1020,8 +1043,7 @@
     if(d) d.last_drawn_date=new Date().toISOString().slice(0,10);   // mark drawn-today so the board drops its "tonight" badge when it returns to idle
     var claimSecs = (d && d.time_to_claim_seconds!=null) ? (d.time_to_claim_seconds|0) : 0;
     if(noPresent()) claimSecs=0;   // SA pub: the drawn member has won; nothing to count down to
-    G.round={ drawId:r.draw_id, memberId:r.member_id, number:r.member_number, name:r.winner_name, prizeCents:(r.jackpot_cents!=null?r.jackpot_cents:(d?d.current_jackpot_cents:0)), remaining:claimSecs,
-              total:claimSecs, locked:claimSecs>0 };   // NOT HERE WAITS FOR THE CLAIM CLOCK (Dean, 6 Nov 2026): it opens at zero
+    G.round=roundOf(r, claimSecs); G.drawOpen="";
     syncStep(); applyPresentRule();
     // broadcast the winner to the TV (claimSecs drives the TV countdown too)
     send(winnerMsg(claimSecs));
@@ -1739,7 +1761,7 @@
 
   window.addEventListener("pagehide", function(){
     _leaving = true;                          // the socket closing as the page goes is not a dropped link
-    if(G.round) return;                       // a draw is live: leave the room as it is
+    if(G.round || (G.busy && !G.tvWait)) return;   // a draw is live, the spin included (rig audit D1): leave the room as it is
     if(!TVC.onAir()) return;                  // never took the TV, so nothing to hand back
     try{ rawSend({ t:"to_ads" }); }catch(e){}   // sync on unload; an async signed send never lands before the page dies. NOT exempt: under enforce this is dropped, see vp-sign.js EXEMPT
   });
