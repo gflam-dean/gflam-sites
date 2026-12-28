@@ -13540,11 +13540,13 @@ async function handlePlayerClaim(request, env, json) {
   // card is already awaiting the host, return it rather than inserting a duplicate
   // row and re-broadcasting the claim to the TV overlay. There is no DB unique
   // index for this, so the guard lives here.
+  // Only a claim that was a WIN is handed back unread. One judged "not yet" is judged again below (29 Dec 2026): nobody ever
+  // answers those, so handing it back told a card "not yet" for the rest of the game, even once it had really won.
   const pending = await sbGet(env, 'vp_claims',
     'game_id=eq.' + enc(gameId) + '&player_id=eq.' + enc(player.id) + '&card_id=eq.' + enc(card.id) +
     '&status=eq.pending&select=id,auto_verdict,winning_cells&order=claimed_at.desc&limit=1');
-  if (pending.length) {
-    const p = pending[0];
+  const p = pending[0];
+  if (p && p.auto_verdict === 'valid') {
     return json({ claim_id: p.id, auto_verdict: p.auto_verdict, winning_cells: p.winning_cells || null, card_no: card.card_no });
   }
 
@@ -13560,6 +13562,8 @@ async function handlePlayerClaim(request, env, json) {
   const result = checkMusicPattern(mg[0].pattern, card.cells, playedSet);
   const claimEvent = 'music.claim_submitted';
   const verdict = result.valid ? 'valid' : 'invalid';
+  // Still not a win: the same claim again, so tapping early never piles up rows or messages to the room.
+  if (p && !result.valid) return json({ claim_id: p.id, auto_verdict: verdict, winning_cells: null, card_no: card.card_no });
 
   const claimRows = await sbInsert(env, 'vp_claims', {
     game_id: gameId,
@@ -14080,6 +14084,21 @@ async function handlePlayerScore(request, env, json) {
  */
 /* Seconds since a stamp, null when there is none. The console reads it against its own first try, so no clock has to agree. */
 function secsSince(iso) { const t = Date.parse(iso || ''); return isNaN(t) ? null : Math.max(0, Math.round((Date.now() - t) / 1000)); }
+/* IS THIS CLAIM GOOD FOR THE ROUND BEING PLAYED NOW? (review S-6, 29 Dec 2026.) A claim is checked once, when it is made. A
+   phone that was offline could hand its One line claim to the console after the host had moved on to Two lines, and Confirm
+   paid it the Two lines prize. A winner is never refused: the squares checked at the claim are enough on their own whenever
+   they make the pattern now on, so an ordinary win reads nothing else; only when they do not is the card checked again
+   against every song played. cells: the squares that make it now, when they are not the ones the claim was filed with. */
+async function musicClaimNow(env, claim) {
+  const mg = await sbGet(env, 'vp_music_games', 'game_id=eq.' + enc(claim.game_id) + '&select=pattern');
+  if (!mg.length) return { valid: true };   // no pattern to judge by: as it always was
+  const squares = Array.from({ length: 25 }, (_, i) => ({ song_id: 'sq' + i }));
+  if (checkMusicPattern(mg[0].pattern, squares, new Set((claim.winning_cells || []).map((i) => 'sq' + i))).valid) return { valid: true };
+  const cards = await sbGet(env, 'vp_cards', 'id=eq.' + enc(claim.card_id) + '&select=cells');
+  const plays = await sbGet(env, 'vp_music_plays', 'game_id=eq.' + enc(claim.game_id) + '&played_at=not.is.null&select=song_id');
+  return checkMusicPattern(mg[0].pattern, (cards[0] && cards[0].cells) || [], new Set(plays.map((p) => p.song_id)));
+}
+
 async function handleClaimResolve(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);          // ENFORCED: valid host JWT
   const b = await readJson(request);
@@ -14111,13 +14130,22 @@ async function handleClaimResolve(request, env, json) {
   }
 
   const status = decision === 'confirm' ? 'confirmed' : 'rejected';
+  let moved = null;   // the squares that make this round's pattern, when they are not the ones the claim was filed with
+  if (decision === 'confirm') {
+    const now = await musicClaimNow(env, claim);
+    if (!now.valid) {
+      const who = await sbGet(env, 'vp_players', 'id=eq.' + enc(claim.player_id) + '&select=display_name').catch(() => []);
+      return json({ error: ((who[0] && who[0].display_name) ? who[0].display_name + '\'s' : 'That') + ' card does not have the pattern you are playing for now, so it was not confirmed. Tap "Not a winner" or "Not this one" on that card.', code: 'not_this_pattern' }, 409);
+    }
+    if (now.cells) moved = { winning_cells: now.cells };
+  }
   /* COMPARE AND SET (security audit 3 Nov 2026, L1). The check above and this write were two
      steps, so two near-simultaneous taps (or confirm on one console and reject on the other) both
      passed the check, both wrote and both broadcast music.claim_result, last write winning. Only
      a claim that is STILL pending changes now; the loser changes nothing and broadcasts nothing,
      the way the 90-ball path already does it. */
   const done = await sbPatchReturning(env, 'vp_claims', 'id=eq.' + enc(claimId) + '&status=eq.pending', {
-    status, resolved_by: staff.id || null, resolved_at: new Date().toISOString(),
+    status, resolved_by: staff.id || null, resolved_at: new Date().toISOString(), ...moved,
   });
   if (!done.length) {
     const now = await sbGet(env, 'vp_claims', 'id=eq.' + enc(claimId) + '&select=status,resolved_at').catch(() => []);
@@ -14146,6 +14174,7 @@ async function handleClaimResolve(request, env, json) {
     card_no: cards.length ? cards[0].card_no : null,
   };
   if (status === 'confirmed' && claim.winning_cells) payload.winning_cells = claim.winning_cells;
+  if (moved) payload.winning_cells = moved.winning_cells;
   // The result event name matches the game format so each TV/host listens for its own.
   await emitEvent(env, session, 'music.claim_result', payload, actorRef(staff));
 

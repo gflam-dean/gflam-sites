@@ -374,6 +374,82 @@ var done = false;
   i = ph(); i.on({ t: 'winner', pid: 'p1', only: 'p1' }); r = i.P.won; i.on({ t: 'carryon', pattern: 'two', only: 'p1' });
   show('n. the phone it is for takes it: won, or on to the next round with its claim cleared', r === true && i.P.claimPending === false && i.P.won === false && i.P.pattern === 'two', JSON.stringify(i.P));
 
+  print('S-6. A One line claim that arrives late never wins Two lines (review, 29 Dec 2026)');
+  /* the real Worker (player claim, confirm, next pattern) behind the real console functions */
+  var _rj = readJson, _vt = verifyPlayerToken, _sg = sbGet; readJson = async function (q) { return q; };
+  sbGet = async function () { return clone(await _sg.apply(this, arguments)); };   // a row read is a copy, as it is from the real database
+  var PL = { Bob: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd1', Ann: 'dddddddd-dddd-4ddd-8ddd-ddddddddddd2' };
+  verifyPlayerToken = async function (q) { return { id: PL[q.who], session_id: S, display_name: q.who }; };
+  function cardId(who) { return PL[who].replace(/d/g, 'e'); }
+  async function real(h, b) { var a = await h(b, ENV, json); if (a.status === 200) return a.body; var e = new Error(a.body.error); e.status = a.status; e.already = a.body.already || ''; e.ago = a.body.resolved_ago; throw e; }
+  /* wins() counts the TV and the room, so one win is 2 */
+  function hall(pattern) {
+    NOWMS += 61000;   // a new minute: 20 claims a minute a phone is the Worker's limit (p)
+    world(); DB.vp_games = [{ id: G1, session_id: S, seq: 1, format: 'musical_bingo', status: 'running', config: {} }]; DB.vp_music_games = [{ game_id: G1, pattern: pattern }]; DB.vp_music_plays = []; DB.vp_claims = [];
+    DB.vp_players = ['Bob', 'Ann'].map(function (n) { return { id: PL[n], session_id: S, display_name: n }; });
+    DB.vp_cards = ['Bob', 'Ann'].map(function (n, k) { var c = []; for (var x = 0; x < 25; x++) c.push(x === 12 ? null : { song_id: n + x, title: n + x }); return { id: cardId(n), game_id: G1, player_id: PL[n], card_no: k + 1, cells: c }; });
+  }
+  function hear(who, a, b) { for (var x = a; x <= b; x++) if (x !== 12) DB.vp_music_plays.push({ game_id: G1, song_id: who + x, played_at: '2026-09-19T09:00:00Z' }); }
+  async function press(who) { NOWMS += 1000; var a = await handlePlayerClaim({ who: who, game_id: G1 }, ENV, json); return a.body; }
+  function desk(pat) { var p = live(store(), { api: function (u, b) { return real(u === '/host/claim/resolve' ? handleClaimResolve : handleMusicPattern, b); } }); p.G.pattern = pat; p.G.gameId = G1; return p; }
+  async function settle() { for (var x = 0; x < 6; x++) await flush(); }
+  function said(who, c) { return { t: 'claim', claim_id: c.claim_id, pid: who, name: who, cardNo: c.card_no, cells: [1] }; }
+  function row(id) { return DB.vp_claims.filter(function (x) { return x.id === id; })[0]; }
+  function next(p) { return handleMusicPattern({ game_id: G1, pattern: p }, ENV, json); }
+
+  hall('one_line'); hear('Bob', 0, 4); var bob = await press('Bob'); await next('two');
+  P = desk('two'); P.claim(said('Bob', bob)); P.confirm(0); await settle();
+  show('a. Bob\'s line is confirmed in the Two lines round: refused, no win on any screen, the claim still waiting, the game still on',
+    bob.auto_verdict === 'valid' && wins(P) === 0 && box(P) === '' && P.G.claims.length === 1 && row(bob.claim_id).status === 'pending' && g1().status === 'running' && !DB.__events.some(function (e) { return e.type === 'music.claim_result'; }), JSON.stringify([wins(P), row(bob.claim_id).status]));
+  show('b. the host is told whose card and what to tap', /^Bob's card/.test(P.errs[0]) && /Not a winner/.test(P.errs[0]) && /Not this one/.test(P.errs[0]), JSON.stringify(P.errs));
+  P.reject(0); await settle();
+  show('c. Not a winner then takes it off the list and that phone plays on', P.G.claims.length === 0 && row(bob.claim_id).status === 'rejected' && P.room.some(function (m) { return m.t === 'resume' && m.pid === 'Bob'; }), JSON.stringify([P.G.claims.length, row(bob.claim_id).status]));
+  hear('Bob', 5, 9); bob = await press('Bob'); P.claim(said('Bob', bob)); P.confirm(0); await settle();
+  show('d. ...and when his second line comes up he wins Two lines, once', wins(P) === 2 && row(bob.claim_id).status === 'confirmed', JSON.stringify([wins(P), P.errs]));
+
+  hall('one_line'); hear('Bob', 0, 4); bob = await press('Bob'); await next('two'); hear('Bob', 15, 19); var again = await press('Bob');
+  P = desk('two'); P.claim(said('Bob', again)); P.confirm(0); await settle();
+  show('e. the late claim was never answered and Bob now HAS two lines: the same claim wins, and the record holds both lines (the winner PIN reads them)',
+    again.claim_id === bob.claim_id && wins(P) === 2 && row(bob.claim_id).status === 'confirmed' && winPinMusicCellsAre('two', row(bob.claim_id).winning_cells) && winPinMusicCellsAre('two', DB.__events[DB.__events.length - 1].payload.winning_cells), JSON.stringify([wins(P), P.errs, row(bob.claim_id).winning_cells]));
+
+  var ways = [['one_line', 0, 4], ['any_line', 0, 4], ['two_lines', 0, 9], ['four_corners', 0, 24], ['full_house', 0, 24]], lostOut = [];
+  for (var wy = 0; wy < ways.length; wy++) {
+    hall(ways[wy][0]); hear('Ann', ways[wy][1], ways[wy][2]); var ann = await press('Ann');
+    DB.vp_music_plays = []; DB.vp_cards = [];   // the squares were checked when she claimed: her win never waits on these again
+    r = await handleClaimResolve({ claim_id: ann.claim_id, decision: 'confirm' }, ENV, json); if (r.status !== 200) lostOut.push(ways[wy][0]);
+  }
+  show('f. a winner claimed in the round being played is confirmed on every pattern, on the squares already checked', lostOut.length === 0, lostOut.join());
+  hall('two_lines'); hear('Ann', 0, 9); ann = await press('Ann'); await next('one');
+  r = await handleClaimResolve({ claim_id: ann.claim_id, decision: 'confirm', continue: true }, ENV, json);
+  show('g. a card with more than the round needs is confirmed', r.status === 200, JSON.stringify(r));
+  hall('one_line'); hear('Ann', 0, 4); ann = await press('Ann'); DB.vp_music_games = [];
+  r = await handleClaimResolve({ claim_id: ann.claim_id, decision: 'confirm' }, ENV, json);
+  show('h. the round\'s pattern is not on the record: confirmed as before, never refused on a guess', r.status === 200, JSON.stringify(r));
+  hall('one_line'); hear('Bob', 0, 4); bob = await press('Bob'); await next('full');
+  r = await handleClaimResolve({ claim_id: bob.claim_id, decision: 'reject' }, ENV, json);
+  show('i. Not a winner is never held up by the check', r.status === 200 && row(bob.claim_id).status === 'rejected', JSON.stringify(r));
+
+  hall('one_line'); hear('Bob', 0, 4); bob = await press('Bob'); await next('two'); hear('Ann', 0, 9); ann = await press('Ann');
+  P = desk('two'); P.claim(said('Ann', ann)); P.claim(said('Bob', bob)); P.confirmAll(); await settle();
+  var first = wins(P), who = P.errs[0]; NOWMS += 8000; P.reject(1); await settle(); P.confirm(0); await settle();
+  show('j. Confirm all with Ann\'s two lines and Bob\'s late line: no split, Bob is named, and once he is waved off Ann still wins alone',
+    first === 0 && /^Bob's card/.test(who) && wins(P) === 2 && P.G.wonNow.w.length === 1 && P.G.wonNow.w[0].pid === 'Ann' && row(bob.claim_id).status === 'rejected', JSON.stringify([first, P.errs, wins(P)]));
+  print('A card once told "not yet" can still win (29 Dec 2026)');
+  function filed() { return DB.__events.filter(function (e) { return e.type === 'music.claim_submitted'; }).length; }
+  hall('one_line'); hear('Bob', 0, 3); var early = await press('Bob'); hear('Bob', 4, 4); bob = await press('Bob');
+  show('k. told not yet, then the line comes up: the next claim is a win, with its own time', early.auto_verdict === 'invalid' && bob.auto_verdict === 'valid' && winPinMusicCellsAre('one', bob.winning_cells) && row(bob.claim_id).claimed_at === new Date(NOWMS).toISOString(), JSON.stringify([early, bob]));
+  P = desk('one'); P.claim(said('Bob', bob)); P.confirm(0); await settle();
+  show('l. ...and Confirm pays him', wins(P) === 2 && row(bob.claim_id).status === 'confirmed', JSON.stringify([wins(P), P.errs]));
+  hall('two_lines'); hear('Bob', 0, 4); early = await press('Bob'); hear('Bob', 5, 9); bob = await press('Bob');
+  show('m. the same for a phone that missed "now playing Two lines" and claimed on one line', early.auto_verdict === 'invalid' && bob.auto_verdict === 'valid', JSON.stringify([early, bob]));
+  hall('one_line'); hear('Bob', 0, 3); var ids = {}; for (var tp = 0; tp < 10; tp++) ids[(await press('Bob')).claim_id] = 1;
+  show('n. ten early taps are one claim on the record and one message to the room, not ten', DB.vp_claims.length === 1 && filed() === 1 && Object.keys(ids).length === 1, JSON.stringify([DB.vp_claims.length, filed()]));
+  hear('Bob', 4, 4); ids = {}; for (tp = 0; tp < 5; tp++) ids[(await press('Bob')).claim_id] = 1;
+  show('o. a win tapped five times is one more claim and one more message', DB.vp_claims.length === 2 && filed() === 2 && Object.keys(ids).length === 1, JSON.stringify([DB.vp_claims.length, filed()]));
+  var stopped = 0; for (tp = 0; tp < 40; tp++) { r = await handlePlayerClaim({ who: 'Ann', game_id: G1 }, ENV, json); if (r.status === 429) stopped++; }
+  show('p. the limit on taps a minute still stands', stopped > 0 && DB.vp_claims.length === 3, JSON.stringify([stopped, DB.vp_claims.length]));
+  readJson = _rj; verifyPlayerToken = _vt; sbGet = _sg;
+
   print('The Worker says what an answered claim was answered with');
   var CID = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1';
   world(); DB.vp_games = [{ id: G1, session_id: S, seq: 1, format: 'musical_bingo', status: 'running', config: {} }]; DB.vp_cards = [];
