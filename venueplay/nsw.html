@@ -1570,6 +1570,14 @@
       submitBtn.disabled = false;
       submitBtn.textContent = SUBMIT_TEXT;
       showErr((data && data.error) ? data.error : 'Something went wrong starting checkout. Please try again, or email hello@venueplay.com.au.');
+      /* That email already has an account (A9-S2, 28 Dec 2026): the Worker gives one neutral answer for every kind, so the way
+         on is to sign in. A real link under the words, not just an address to retype. */
+      if (data && data.existing_account === true) {
+        var si = document.createElement('a');
+        si.href = '/app/'; si.textContent = 'Sign in'; si.className = 'vp-err-signin';
+        si.style.display = 'inline-block'; si.style.marginTop = '8px'; si.style.fontWeight = '700'; si.style.textDecoration = 'underline';
+        errEl.appendChild(document.createElement('br')); errEl.appendChild(si);
+      }
     })
     .catch(function(){
       submitBtn.disabled = false;

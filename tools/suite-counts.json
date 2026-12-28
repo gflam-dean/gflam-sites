@@ -3632,7 +3632,7 @@
   "counted_by": "lines"
  },
  "tools/test-billing-audit-b-18dec.js": {
-  "checks": 99,
+  "checks": 100,
   "counted_by": "lines"
  },
  "tools/test-games-audit-18dec.js": {
@@ -3749,6 +3749,10 @@
  },
  "tools/test-both-owners-purge-22dec.js": {
   "checks": 13,
+  "counted_by": "lines"
+ },
+ "tools/test-checkout-neutral-28dec.js": {
+  "checks": 45,
   "counted_by": "lines"
  }
 }

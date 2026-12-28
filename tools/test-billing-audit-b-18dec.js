@@ -183,7 +183,8 @@ function acct(o) { var r = Object.assign({ id: newId(), venue_name: 'The Pub', c
   acct({ venue_name: 'The Old Pub', created_at: daysAgo(500), status: 'ended_unpaid', stripe_subscription_id: 'sub_old_unpaid', stripe_customer_id: 'cus_unpaid' });
   var b3b = await signup({});
   /* PRIVACY (review round 2): the public page says only that an account exists; the reason is for the account's own Account page. */
-  var NEUTRAL = /^There is already a venueplay account with this email\. Sign in at venueplay\.com\.au\/app to see what to do next, or email hello@venueplay\.com\.au\. Nothing has been charged\.$/;
+  /* RE-PINNED (A9-S2, 28 Dec 2026): the neutral line now also says "different venue, or moved pubs: email hello@". */
+  var NEUTRAL = /^There is already a venueplay account with this email\. Sign in at venueplay\.com\.au\/app to see what to do next\. If this is for a different venue, or you have moved pubs, email hello@venueplay\.com\.au\. Nothing has been charged\.$/;
   function saysNothing(b) { var e = String(b && b.error || ''); return NEUTRAL.test(e) && !('left' in (b || {})) && !/bill|owe|owing|charge ?back|dispute|hold|Old Pub|Held Deck/i.test(e.replace('Nothing has been charged', '')); }
   check('ENDED UNPAID: still refused (409), nothing written, no Checkout; the public answer is the neutral line (sign in, or email hello@), never "a bill to pay"',
     b3b.status === 409 && b3b.rowsAdded === 0 && !b3b.form && saysNothing(b3b.body) && houseOk(b3b.body.error), [b3b.status, b3b.body]);
@@ -207,7 +208,7 @@ function acct(o) { var r = Object.assign({ id: newId(), venue_name: 'The Pub', c
   acct({ venue_name: 'The Live Pub', created_at: daysAgo(40), status: 'card_on_file', stripe_subscription_id: 'sub_live' });
   var b3c = await signup({});
   check('a LIVE account (card on file, subscription) on that email is still refused: 409, nothing written, no Checkout',
-    b3c.status === 409 && b3c.rowsAdded === 0 && !b3c.form && /The Live Pub/.test(b3c.body.error || ''), [b3c.status, b3c.rowsAdded, b3c.body]);
+    b3c.status === 409 && b3c.rowsAdded === 0 && !b3c.form && saysNothing(b3c.body) && !/Live Pub/.test(b3c.body.error || ''), [b3c.status, b3c.rowsAdded, b3c.body]);   /* RE-PINNED A9-S2: neutral, no venue name */
   world();
   acct({ venue_name: 'The Live Pub', created_at: daysAgo(400), status: 'active', stripe_subscription_id: 'sub_live2' });
   var b3d = await signup({});
@@ -219,21 +220,25 @@ function acct(o) { var r = Object.assign({ id: newId(), venue_name: 'The Pub', c
   var b4a = await signup({});
   check('a prospect (live, no subscription) on that email: refused (409), no second account row, Stripe never asked',
     b4a.status === 409 && b4a.rowsAdded === 0 && !b4a.form, [b4a.status, b4a.rowsAdded, b4a.body]);
-  check('the words name the account and say to add the card to it, not "billing set up", not a free month',
-    /Sunset Deck/.test(b4a.body.error || '') && /add your card/i.test(b4a.body.error || '') && !/billing set up/.test(b4a.body.error || '') && !/free month|first month/i.test(b4a.body.error || ''), b4a.body.error);
+  /* RE-PINNED (A9-S2, 28 Dec 2026): the public page no longer names the account or its plan; the Account page says what to do. */
+  check('the words are the neutral line: no venue name, not "billing set up", not "add your card", not a free month',
+    saysNothing(b4a.body) && !/Sunset Deck/.test(b4a.body.error || '') && !/add your card/i.test(b4a.body.error || '') && !/billing set up/.test(b4a.body.error || '') && !/free month|first month/i.test(b4a.body.error || ''), b4a.body.error);
   check('the words are house words, and name no phone number on this public page (an email address only)',
     houseOk(b4a.body.error) && !/\d{2} \d{4} \d{4}/.test(b4a.body.error || '') && /hello@venueplay\.com\.au/.test(b4a.body.error || ''), b4a.body.error);
-  check('the answer says what it is (existing_account, no_card) so the page can tell', b4a.body.existing_account === true && b4a.body.no_card === true, b4a.body);
+  /* RE-PINNED (A9-S2): no_card is gone, it told a stranger the account has no card. The page keys on existing_account alone. */
+  check('the answer says existing_account (the page shows Sign in) and nothing more: no no_card field', b4a.body.existing_account === true && !('no_card' in b4a.body) && Object.keys(b4a.body).sort().join() === 'error,existing_account', b4a.body);
   world();
   acct({ venue_name: 'Demo Bar', created_at: daysAgo(30), status: 'comp', stripe_subscription_id: null });
   var b4b = await signup({});
-  check('a comp / demo account on that email: refused, nothing written, no Checkout, told it is on us',
-    b4b.status === 409 && b4b.rowsAdded === 0 && !b4b.form && /Demo Bar/.test(b4b.body.error || '') && /on us/.test(b4b.body.error || '') && houseOk(b4b.body.error), [b4b.status, b4b.body]);
+  /* RE-PINNED (A9-S2): a comp account is no longer named or called "on us" to whoever typed the email. */
+  check('a comp / demo account on that email: refused, nothing written, no Checkout, the neutral line (no name, never "on us")',
+    b4b.status === 409 && b4b.rowsAdded === 0 && !b4b.form && saysNothing(b4b.body) && !/Demo Bar/.test(b4b.body.error || '') && !/on us/.test(b4b.body.error || '') && houseOk(b4b.body.error), [b4b.status, b4b.body]);
   world();
   acct({ venue_name: 'Invoice Club', created_at: daysAgo(90), status: 'active', stripe_subscription_id: null, bill_by_invoice: true });
   var b4i = await signup({});
-  check('an account paid BY INVOICE: refused, never told to add a card; told it pays by invoice and to use Add a venue (review S1)',
-    b4i.status === 409 && !b4i.form && /paid by invoice/.test(b4i.body.error || '') && /Add a venue/.test(b4i.body.error || '') && !/add your card/i.test(b4i.body.error || '') && houseOk(b4i.body.error), [b4i.status, b4i.body]);
+  /* RE-PINNED (A9-S2): still never told to add a card (review S1), and no longer told it pays by invoice or named. */
+  check('an account paid BY INVOICE: refused, never told to add a card, never "paid by invoice", no name: the neutral line',
+    b4i.status === 409 && !b4i.form && saysNothing(b4i.body) && !/invoice/i.test(b4i.body.error || '') && !/Invoice Club/.test(b4i.body.error || '') && !/add your card/i.test(b4i.body.error || '') && houseOk(b4i.body.error), [b4i.status, b4i.body]);
   world();
   ENV.VPB_SELF_RESTART = '1';
   var hf = acct({ venue_name: 'Held Deck', created_at: daysAgo(200), status: 'active', stripe_subscription_id: null });
@@ -267,14 +272,18 @@ function acct(o) { var r = Object.assign({ id: newId(), venue_name: 'The Pub', c
   PRIOR_Q = [];
   var b8s = await signup({ mobile: '(07) 55,2' });
   var orShort = orParts(PRIOR_Q);
-  check('too few digits for a mobile ("(07) 55,2"): sent quoted, so the filter still holds and the live account is still seen (409)',
-    b8s.status === 409 && wellFormed(orShort) && orShort.some(function (d) { return /^mobile\.eq\."/.test(d); }), [b8s.status, orShort]);
+  /* RE-PINNED (A9, 28 Dec 2026; old 20 Dec S3): /checkout now checks the mobile itself, so "(07) 55,2" is refused (400) before any
+     lookup or write. vpaMobileOr's quoting for a short value is still pinned directly below. */
+  check('too few digits for a mobile ("(07) 55,2"): refused at the door (400), no database lookup, nothing written, Stripe never asked',
+    b8s.status === 400 && orShort.length === 0 && b8s.rowsAdded === 0 && !b8s.form && /Australian mobile/.test(b8s.body.error || ''), [b8s.status, orShort, b8s.body]);
+  check('vpaMobileOr still quotes a short value, so any other caller keeps a well-formed filter',
+    vpaMobileOr('(07) 55,2') === 'mobile.eq.' + encodeURIComponent('"(07) 55,2"'), vpaMobileOr('(07) 55,2'));
   /* S6: ten NEWER accounts on the same mobile under other emails must not push this email's own live account off the page. */
   world();
   acct({ venue_name: 'Own Pub', contact_email: 'pat@thepub.example', mobile: '0499 111 222', created_at: daysAgo(300), status: 'active', stripe_subscription_id: 'sub_own' });
   for (var mi = 0; mi < 12; mi++) acct({ venue_name: 'Group Pub ' + mi, contact_email: 'mgr' + mi + '@group.example', mobile: '0412 345 678', created_at: daysAgo(10 + mi), status: 'active', stripe_subscription_id: 'sub_g' + mi });
   var b8m = await signup({ mobile: '0412345678' });
-  check('twelve newer accounts on the same mobile do not hide the email\'s own live account: still refused (409) (review S6)', b8m.status === 409 && !b8m.form && /Own Pub/.test(b8m.body.error || ''), [b8m.status, b8m.body]);
+  check('twelve newer accounts on the same mobile do not hide the email\'s own live account: still refused (409) (review S6)', b8m.status === 409 && !b8m.form && b8m.body.existing_account === true && !/Own Pub|Group Pub/.test(b8m.body.error || ''), [b8m.status, b8m.body]);   /* RE-PINNED A9-S2: refused, no venue named */
   world();
   acct({ venue_name: 'Plus Pub', contact_email: 'other@pub.example', mobile: '+61 412 345 678', created_at: daysAgo(40), status: 'card_on_file', stripe_subscription_id: 'sub_x' });
   var b8b = await signup({ mobile: '0412345678' });
