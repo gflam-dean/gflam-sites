@@ -3111,13 +3111,15 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
      box's patterns and End game. A keyboard or a script click is never held back. NOT here on purpose: Play song (its 20 s hold,
      vp-hold.js, with a countdown label every second), Pause and Reveal on TV now, the carry-on box's prize chips (a prize then a
      pattern is a real quick pair), New game / End game (their own two steps).
+     The takeover question (vpTakeover, "Open the lobby here") is QUIET and Close lobby FOLLOWS, as on bingo: a double tap must
+     not close the lobby it has just opened (audit 28 Dec 2026, B10; 29 Dec).
      tapStep: the step the console is on (the claims by id, the carry-on box, the pattern); nothing in it changes with a song. */
   function tapStep(){
     var c=[], cl=G.claims||[];
     for(var i=0;i<cl.length;i++) c.push((cl[i]&&cl[i].claimId)||"");
     return G.status+":"+(G.gameId||"")+":"+c.join(",")+":"+(G._nextPat?1:0)+":"+(G.pattern||"");
   }
-  if(window.VPTapGuard) G.tapGuard=VPTapGuard.install(document, ["startBar","claimQueue","carryPats","carryEnd"], { moment:tapStep, quiet:["vpAsk"], follow:["playNextBtn"] });
+  if(window.VPTapGuard) G.tapGuard=VPTapGuard.install(document, ["startBar","claimQueue","carryPats","carryEnd"], { moment:tapStep, quiet:["vpAsk","vpTakeover"], follow:["playNextBtn","cancelLobbyBtn"] });
 
   // ---- boot: resolve the host login, load the library, then pair + run ----
   function showSignIn(msg){ if(msg) $("signinSub").textContent=msg; $("signinView").classList.remove("hidden"); $("connectView").classList.add("hidden"); }
