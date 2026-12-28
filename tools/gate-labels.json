@@ -283,6 +283,7 @@
   "host-takeover.test.js",
   "host-team-11dec.test.js",
   "host-team-lock-11dec.test.js",
+  "host-terms-tick-in-chrome.test.py",
   "host-two-venues-in-chrome.test.py",
   "host-venue-shell.test.js",
   "host-weekly-limit-10dec.test.js",

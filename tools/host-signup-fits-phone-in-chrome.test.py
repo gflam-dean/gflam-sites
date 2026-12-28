@@ -61,6 +61,10 @@ MEASURE = r'''(function(KEYS, BOXES, TAPS){
 })'''
 
 FORM_KEYS = {'Text me my code': '#hGo', 'email box (last field)': '#hEmail', 'Terms line': '#hForm .st-legal', 'heading': 'h1.sec-title'}
+# Row 719 (28 Dec 2026): the Terms line is now the tick (label.hs-terms holding input#hTerms). The checkbox is not a text box,
+# so it leaves the 44px text-box list; the label (the tap target) joins the 44px tap list beside the button.
+FORM_BOXES = '#hForm input:not(#hWeb):not([type=checkbox])'
+FORM_TAPS = '#hGo, #hForm label.hs-terms'
 CODE_KEYS = {'Check my code': '#hCheck', 'the six boxes': '#hCode .st-boxes', 'Send it again': '#hResend', 'heading': '#hCode .st-h'}
 
 
@@ -109,15 +113,19 @@ def run():
            r.ask(sid, 'document.body.innerText.replace(/\\s+/g," ").slice(0,160)'))
         r.until(sid, 'document.fonts && document.fonts.status === "loaded"', 20)
         time.sleep(1)
-        form = fits(r, sid, 'form', FORM_KEYS, '#hForm input:not(#hWeb)', '#hGo')
+        # Row 719: the Terms tick is a checkbox, not a text box; its 44px target is the whole label, measured with the button.
+        form = fits(r, sid, 'form', FORM_KEYS, FORM_BOXES, FORM_TAPS)
         ok('host sign-up form at 390x844: the help line under Mobile still shows on a tall phone (the compact rule is for short screens only)',
            form[(390, 844)].get('help') is True, form[(390, 844)].get('help'))
         # A FORM ERROR AT 390x844 (12 Dec 2026): the red line under the button used to push the page 16px past the screen.
         size(r, sid, 390, 844)
+        # Row 719: the button is disabled until the Terms box is ticked, so it is ticked first (as a person must); the empty
+        # boxes then give the name error as before.
+        r.ask(sid, '(function(){ var t=document.getElementById("hTerms"); if(!t.checked) t.click(); return t.checked; })()')
         r.ask(sid, 'document.getElementById("hGo").click(); true')
         r.until(sid, '!!document.getElementById("hErr").textContent', 10)
         size(r, sid, 390, 844)
-        me = r.json(sid, MEASURE + '(%s,%s,%s)' % (json.dumps({'the error': '#hErr', 'Text me my code': '#hGo', 'heading': 'h1.sec-title'}), json.dumps('#hForm input:not(#hWeb)'), json.dumps('#hGo')))
+        me = r.json(sid, MEASURE + '(%s,%s,%s)' % (json.dumps({'the error': '#hErr', 'Text me my code': '#hGo', 'heading': 'h1.sec-title'}), json.dumps(FORM_BOXES), json.dumps(FORM_TAPS)))
         png(r, sid, 'host-signup-form-error-390x844.png')
         ok('host sign-up form at 390x844 WITH an error ("%s"): still one screen, nothing off the side, the error wholly on screen' % (r.ask(sid, 'document.getElementById("hErr").textContent') or ''),
            me.get('sh', 9999) <= me.get('h', 0) + 1 and me.get('sw', 9999) <= me.get('w', 0) and bool(me['keys'].get('the error')) and me['keys']['the error']['inside'], me)

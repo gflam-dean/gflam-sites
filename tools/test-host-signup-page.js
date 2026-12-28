@@ -12,7 +12,7 @@ var SITEMAP = rd('venueplay/sitemap.xml'), INDEX = rd('venueplay/index.html'), L
 /* ---- a fake browser: one element per id in the page, its hidden attribute as written ---- */
 var EL, POSTS, ANSWER;
 function el(id, tag, hidden) {
-  var e = { id: id, tag: tag, value: '', hidden: hidden, textContent: '', disabled: false, attrs: {}, on: {}, focused: false,
+  var e = { id: id, tag: tag, value: '', hidden: hidden, textContent: '', disabled: false, checked: false, attrs: {}, on: {}, focused: false,
     classList: { set: {}, add: function (c) { this.set[c] = true; }, remove: function (c) { delete this.set[c]; }, contains: function (c) { return !!this.set[c]; } },
     addEventListener: function (t, f) { (this.on[t] = this.on[t] || []).push(f); },
     setAttribute: function (k, v) { this.attrs[k] = String(v); }, getAttribute: function (k) { return k in this.attrs ? this.attrs[k] : null; },
@@ -63,7 +63,9 @@ function contract(opts) {
     return { status: 404, body: {} };
   };
 }
-function fill(o) { EL.hName.value = o.name; EL.hMobile.value = o.mobile; EL.hBusiness.value = o.business; EL.hEmail.value = o.email; }
+/* fill() also TICKS "I agree to the Terms" (row 719), as a person must before the button works; o.terms === false leaves it unticked. */
+function fill(o) { EL.hName.value = o.name; EL.hMobile.value = o.mobile; EL.hBusiness.value = o.business; EL.hEmail.value = o.email; tick(o.terms !== false); }
+function tick(on) { EL.hTerms.checked = !!on; fire('hTerms', 'change'); }
 var GOOD = { name: 'Sam Host', mobile: '0412 345 678', business: 'Rock Trivia', email: 'sam@rocktrivia.example' };
 function visible() { return ['hForm', 'hCode', 'hMade', 'hHeld'].filter(function (k) { return !EL[k].hidden; }); }
 async function typeCode(c) { for (var i = 0; i < 6; i++) EL['hc' + (i + 1)].value = c[i] || ''; return await W.VPHostSignup.check(); }
@@ -81,14 +83,17 @@ async function main() {
   check('the email box says what it is for and only what is true: the welcome email (nothing in code sends a host a receipt; claims audit S-3, INBOX 1006 item 2)',
     /<label for="hEmail">Email <span class="st-help">For your welcome email<\/span><\/label>/.test(HTML) && !/receipt/i.test(HTML.replace(/<!--[\s\S]*?-->/g, '') + JS.replace(/\/\*[\s\S]*?\*\//g, '')),
     (HTML.match(/<label for="hEmail">[^\n]*/) || [''])[0]);
-  check('the Terms and Privacy line is on the form', /By starting you agree to the <a href="\/terms">Terms and Conditions<\/a> and <a href="\/privacy">Privacy Policy<\/a>/.test(HTML));
+  /* Row 719: the "By starting you agree" line is now the tick, in the venue sign-up's own words and links (index.html #vp-consent). */
+  check('the Terms tick is on the form: a real checkbox in its label, "I agree to the Terms and Privacy Policy." linking the live /terms and /privacy, the same words as the venue sign-up',
+    /<label class="st-legal hs-terms" for="hTerms"><input type="checkbox" id="hTerms" name="terms"> <span id="hTermsWords">I agree to the <a href="\/terms" target="_blank" rel="noopener">Terms<\/a> and <a href="\/privacy" target="_blank" rel="noopener">Privacy Policy<\/a>\.<\/span><\/label>/.test(HTML) &&
+    INDEX.indexOf('I agree to the <a href="/terms" target="_blank" rel="noopener">Terms</a> and <a href="/privacy" target="_blank" rel="noopener">Privacy Policy</a>.') !== -1 && !/By starting you agree/.test(HTML), (HTML.match(/<label class="st-legal[^\n]*/) || [''])[0]);
 
   section('2. The happy path against the contract: begin, the code, the host account, the sign-in by mobile');
   W = boot(); ANSWER = contract();
   fill(GOOD); await W.VPHostSignup.begin();
   var b = POSTS.filter(function (p) { return p.path === '/host-signup/begin'; })[0];
-  check('begin posts name, mobile, business, email, src=hosts, the honeypot and the bot token, and nothing else',
-    b && JSON.stringify(Object.keys(b.body).sort()) === JSON.stringify(['business', 'email', 'mobile', 'name', 'src', 'turnstile', 'website']) && b.body.src === 'hosts' && b.body.business === 'Rock Trivia', b);
+  check('begin posts name, mobile, business, email, src=hosts, the honeypot, the bot token and terms: true (the tick, row 719), and nothing else',
+    b && JSON.stringify(Object.keys(b.body).sort()) === JSON.stringify(['business', 'email', 'mobile', 'name', 'src', 'terms', 'turnstile', 'website']) && b.body.terms === true && b.body.src === 'hosts' && b.body.business === 'Rock Trivia', b);
   check('the code screen shows with the last 3 digits of the mobile', JSON.stringify(visible()) === '["hCode"]' && EL.hEnd.textContent === '678' && W.secHead.hidden === true, [visible(), EL.hEnd.textContent]);
   await typeCode('111111');
   check('a wrong code says so and empties the boxes', /not right/.test(EL.hCerr.textContent) && EL.hc1.value === '' && JSON.stringify(visible()) === '["hCode"]', EL.hCerr.textContent);
@@ -261,6 +266,34 @@ async function main() {
   check('a business box the person already filled is left alone', EL.hBusiness.value === 'Sam\'s Quiz', EL.hBusiness.value);
   bootNamed('');
   check('no name from /hosts: the box stays empty', EL.hBusiness.value === '', EL.hBusiness.value);
+
+  section('3f. THE TICK (Jobs row 719, main 23 Dec 2026): "Text me my code" is disabled until "I agree to the Terms" is ticked');
+  check('the button is written disabled in the page (no script, no way past the tick)', /<button class="btn btn-primary" id="hGo" type="submit" disabled>Text me my code<\/button>/.test(HTML));
+  W = boot(); ANSWER = contract();
+  check('on load, unticked: the button is disabled', EL.hTerms.checked === false && EL.hGo.disabled === true, EL.hGo.disabled);
+  tick(true);
+  check('ticked: the button is enabled', EL.hGo.disabled === false);
+  tick(false);
+  check('unticked again: disabled again', EL.hGo.disabled === true);
+  fill(Object.assign({}, GOOD, { terms: false })); await W.VPHostSignup.begin();
+  check('begin() with the box unticked (a stray Enter, a script): the tick words, the box focused, NOTHING posted', EL.hErr.textContent === 'Tick the box to agree to the Terms.' && EL.hTerms.focused && POSTS.filter(function (p) { return /begin/.test(p.path); }).length === 0, [EL.hErr.textContent, POSTS]);
+  tick(true);
+  check('ticking clears the tick words and enables the button', EL.hErr.textContent === '' && EL.hGo.disabled === false, EL.hErr.textContent);
+  W = boot(); ANSWER = contract(); fill(Object.assign({}, GOOD, { name: '', terms: false })); await W.VPHostSignup.begin();
+  check('a blank name AND no tick: the name is asked first (the order on the page)', /Enter your name/.test(EL.hErr.textContent) && EL.hName.focused);
+  W = boot(); ANSWER = function (p) { return p === '/host-signup/begin' ? { network: true } : { status: 200, body: {} }; }; fill(GOOD);
+  var inFlight = W.VPHostSignup.begin(); tick(false); var midBusy = EL.hGo.disabled; await inFlight;
+  check('unticked WHILE a begin is out: the button stays disabled when the answer comes back (busy() never re-enables past the tick)', midBusy === true && EL.hGo.disabled === true && EL.hGo.textContent === 'Text me my code', [midBusy, EL.hGo.disabled]);
+  W = boot(); ANSWER = function (p) { return p === '/host-signup/begin' ? { network: true } : { status: 200, body: {} }; }; fill(GOOD); await W.VPHostSignup.begin(); tick(false);
+  check('a blip with the box ticked: the button back enabled, then unticking disables it', EL.hGo.disabled === true && EL.hGo.textContent === 'Text me my code', EL.hGo.disabled);
+  W = boot(); ANSWER = function (p) { return p === '/host-signup/begin' ? { status: 400, body: { error: 'Tick the box to agree to the Terms.', field: 'terms' } } : { status: 200, body: {} }; };
+  fill(GOOD); await W.VPHostSignup.begin();
+  check('the Worker refusing for the tick (field terms): its words shown, the box focused, still on the form', EL.hErr.textContent === 'Tick the box to agree to the Terms.' && EL.hTerms.focused && JSON.stringify(visible()) === '["hForm"]', [EL.hErr.textContent, visible()]);
+  W = boot(); ANSWER = function (p, b) { if (p === '/host-signup/begin') return { status: 200, body: { ok: true, start_id: 'old-start' } };
+    if (p === '/host-signup/verify') return { status: 400, body: { error: 'Reload this page, then tick the box to agree to the Terms.', terms: true, field: 'terms' } }; return { status: 200, body: {} }; };
+  fill(GOOD); await W.VPHostSignup.begin(); await typeCode('123456');
+  check('verify refusing a start with no tick in it (terms: true): back to the form with the Worker\'s words, the box focused, the start dropped', JSON.stringify(visible()) === '["hForm"]' && EL.hErr.textContent === 'Reload this page, then tick the box to agree to the Terms.' && EL.hTerms.focused && W.VPHostSignup._state.id === null, [visible(), EL.hErr.textContent, W.VPHostSignup._state.id]);
+  check('the page\'s tick words are the Worker\'s own (one answer in one place: VHS_WORDS.terms)', /\n  terms: 'Tick the box to agree to the Terms\.',/.test(rd('venueplay-backend/worker/venueplay-api-FULL.js')) && W.VPHostSignup.WORDS.terms === 'Tick the box to agree to the Terms.');
 
   section('4. House rules and switched off for everyone else');
   var text = (HTML + JS).replace(/<!--[\s\S]*?-->/g, '').replace(/\/\*[\s\S]*?\*\//g, '');

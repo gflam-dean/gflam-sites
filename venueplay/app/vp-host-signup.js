@@ -25,6 +25,7 @@
     mobile: "Enter your mobile (04...). We text your code to it.",
     business: "Enter your name or business name. It is shown on the TV.",
     email: "Enter your email.",
+    terms: "Tick the box to agree to the Terms.",   // the Worker's own words (VHS_WORDS.terms, row 719)
     already: "You already have a host account. Sign in with your mobile.",
     inHead: "You\u2019re in",
     inWords: "Opening your host page...",
@@ -49,7 +50,11 @@
     return root.fetch(API + path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
       .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { j = j || {}; j._status = r.status; return j; }); });
   }
-  function busy(btn, on, label) { S.busy = on; if (btn) { btn.disabled = on; if (label) btn.textContent = label; } }
+  /* THE TICK (Jobs row 719, main 23 Dec 2026): "Text me my code" is disabled until "I agree to the Terms" is ticked, and
+     again if it is unticked; begin() checks it too, and the Worker refuses a start without it. */
+  function ticked() { var t = $("hTerms"); return !!(t && t.checked); }
+  function syncGo() { var b = $("hGo"); if (b && !S.busy) b.disabled = !ticked(); }
+  function busy(btn, on, label) { S.busy = on; if (btn) { btn.disabled = on || (btn.id === "hGo" && !ticked()); if (label) btn.textContent = label; } }
   /* Where "Open venueplay" goes: the text-code sign-in, their mobile filled in. Digits only, from what they typed. */
   function signinUrl(mobile) {
     var d = String(mobile || "").replace(/\D/g, "");
@@ -85,9 +90,10 @@
       : !/^[0-9 +()-]{8,20}$/.test(d.mobile) ? ["hMobile", WORDS.mobile]
       : !d.business ? ["hBusiness", WORDS.business]
       : !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(d.email) ? ["hEmail", WORDS.email] : null;
+    if (!miss && !ticked()) miss = ["hTerms", WORDS.terms];
     if (miss) { err("hErr", miss[1]); var m = $(miss[0]); if (m && m.focus) m.focus(); return; }
     err("hErr", "");
-    var body = { name: d.name, mobile: d.mobile, business: d.business, email: d.email, src: src(), website: val("hWeb"), turnstile: tsToken() };
+    var body = { name: d.name, mobile: d.mobile, business: d.business, email: d.email, src: src(), website: val("hWeb"), turnstile: tsToken(), terms: true };
     var btn = $("hGo"); busy(btn, true, "Sending your code...");
     S.spent = body.turnstile;
     return post("/host-signup/begin", body).then(function (j) {
@@ -101,7 +107,7 @@
         return;
       }
       err("hErr", j.error || WORDS.blip);
-      if (j.field) { var f = $(({ name: "hName", mobile: "hMobile", business: "hBusiness", email: "hEmail" })[j.field] || "hName"); if (f && f.focus) f.focus(); }
+      if (j.field) { var f = $(({ name: "hName", mobile: "hMobile", business: "hBusiness", email: "hEmail", terms: "hTerms" })[j.field] || "hName"); if (f && f.focus) f.focus(); }
       tsReset();
     }, function () { busy(btn, false, "Text me my code"); err("hErr", WORDS.blip); tsReset(); });
   }
@@ -139,6 +145,8 @@
       busy(btn, false, "Check my code");
       if (j.ok && (j.outcome === "made" || j.outcome === "already")) return made(j);
       if (j.ok) { var h = $("hHeldWords"); if (h) h.textContent = j.message || h.textContent; show("hHeld"); return; }
+      /* A start with no tick in it (row 719; one from before the tick shipped): back to the form, to tick and start again. */
+      if (j.terms === true) { S.id = null; show("hForm"); syncGo(); err("hErr", j.error || WORDS.terms); var tk = $("hTerms"); if (tk && tk.focus) tk.focus(); return; }
       if (j.gone || j._status === 400) { clearCode(); var f = $("hc1"); if (f && f.focus) f.focus(); }
       err("hCerr", j.error || WORDS.blip);
     }, function () { busy(btn, false, "Check my code"); err("hCerr", WORDS.blip); });
@@ -235,6 +243,9 @@
   function mount() {
     var bz = $("hBusiness"), cn = carriedName(); if (bz && !bz.value && cn) bz.value = cn;
     $("hForm").addEventListener("submit", begin);
+    var tk = $("hTerms"); if (tk) tk.addEventListener("change", function () { syncGo(); if (ticked() && $("hErr") && $("hErr").textContent === WORDS.terms) err("hErr", ""); });
+    syncGo();   // a box the browser kept ticked (back, restore) enables the button at once
+    if (typeof root.addEventListener === "function") root.addEventListener("pageshow", syncGo);
     $("hCode").addEventListener("submit", check);
     wireBoxes();
     $("hResend").addEventListener("click", resend);

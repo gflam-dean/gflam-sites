@@ -6355,7 +6355,7 @@ async function vpsStartVerify(request, env, json) {
  * their phone login. A login a venue already added them on is REUSED: the code proved the phone, and a host has no free
  * month to protect. No venue is made, nothing is billed, no player table is read.
  *
- *   POST /host-signup/begin   { name, mobile, business, email, src?, turnstile?, website? (honeypot) } -> { ok, start_id }
+ *   POST /host-signup/begin   { name, mobile, business, email, terms: true (the tick, row 719; absent = the old page, only until VHS_TICK_GRACE_UNTIL), src?, turnstile?, website? (honeypot) } -> { ok, start_id }
  *   POST /host-signup/resend  { start_id } -> { ok: true, start_id? } (a NEW start_id when a new code went)
  *   POST /host-signup/verify  { start_id, code } -> { ok, outcome: made | already | held, ... }
  *   POST /host-signup/card    the card step: 503 off unless HOST_SIGNUP_CARD is on, then 501 (billing is Dean's yes;
@@ -6406,7 +6406,20 @@ const VHS_WORDS = {
   held: 'Thanks, we\'ll get you set up, usually within a business day.',
   already: 'You already have a host account. Sign in with your mobile.',
   code_wrong_newest: 'That code is not right. Use the code in the newest text.',   // after Send it again (fix round 2; copy: Dean)
+  terms: 'Tick the box to agree to the Terms.',                                     // row 719: begin without the tick
+  terms_reload: 'Reload this page, then tick the box to agree to the Terms.',          // row 719: an old page (no terms key) after the grace, or a start with no tick in it
 };
+/* THE OLD PAGE'S GRACE (review-host-terms-tick-28dec MUST 1, option 1). tools/release.py always deploys the Worker BEFORE Pages
+   lands, and a host may have the old sign-up page open in a tab: that page sends NO terms key and shows the old line
+   ('By starting you agree to the Terms and Conditions and Privacy Policy.', VPH_TERMS_SIGNUP_OLD_WORDS). Until
+   VHS_TICK_GRACE_UNTIL a begin with the key ABSENT is let through as before: its start carries o: 1 (old page), never a: 1,
+   and its Terms record holds the old words and no ticked, so every record stays true (Terms 12.12, sign-up as a host).
+   A key that is THERE but not exactly true ("true", 1, false, null, []) is refused at once, grace or not. After the grace an
+   absent key is refused with words an old page can act on (reload). The date is FIXED, Thu 7 Jan 2027 00:00 Brisbane
+   (2027-01-06T14:00:00Z), so a release that slips a week still has its grace and it still ends by itself;
+   test-host-signup-worker.js section 10b holds it no later than 20 Jan 2027 and goes red after that date until this is taken out. */
+const VHS_TICK_GRACE_UNTIL = Date.parse('2027-01-06T14:00:00Z');
+function vhsTickGrace() { return Date.now() < VHS_TICK_GRACE_UNTIL; }
 /* THE SWITCH ORDER, ENFORCED (review-host-way-in-fix2-30nov S1, queue/host-stack-tiny): host sign-up also needs the host plan
    (vphOn: VPH_HOST_PLAN exactly '1'). The welcome email and text tell a new host to sign in to see their host plan; with the
    plan off that sign-in lands on "not linked". So HOST_SIGNUP=on with the plan off answers the same 503 as HOST_SIGNUP off:
@@ -6486,6 +6499,8 @@ async function vhsMint(env, f, madeAt, after) {
   const p = { v: VHS_TOKEN_V, n: nonce, m: f.mobile, nm: f.name, b: f.business, e: f.email, s: f.src,
     t: madeAt || Date.now(), i: i, x: Date.now() + VPS_START_CODE_MIN * 60000, h: h };
   if (after) p.r = 1;   // minted by Send it again: a wrong code then is most likely the older text
+  if (f.terms === true) p.a = 1;   // the Terms tick (row 719): verify refuses a start without it
+  else if (f.oldPage === true) p.o = 1;   // the OLD page in the grace (no terms key): verify takes it only until VHS_TICK_GRACE_UNTIL
   const body = vhsB64(JSON.stringify(p));
   const sig = await vhsSign(env, body);
   return sig ? { token: body + '.' + sig, code: code, p: p } : null;
@@ -6589,6 +6604,11 @@ async function vhsSchemaThere(env) {
   catch (e) { if (e && (e.status === 404 || e.status === 400)) return false; throw e; }
 }
 
+/* A signed start may make a host: a: 1 (the tick), or, while the grace lasts, o: 1 (the old page) or NO marker at all (a
+   start the old live Worker minted, a host mid-code at deploy: review-host-terms-tick-28dec-grace SHOULD 1). A marker that
+   is THERE but not 1 (a: 0, o: 2) is never one this Worker minted: refused. Fail closed. */
+function vhsTickOk(p) { return !!p && (p.a === 1 || ((p.o === 1 || (p.a === undefined && p.o === undefined)) && vhsTickGrace())); }
+
 async function vhsBegin(request, env, json) {
   if (!vhsDoorOn(env)) return vhsOff(json);   // HOST_SIGNUP off, no SMS hook, or no bot check (secret AND site key): nothing counted, nothing sent
   const ip = request.headers.get('cf-connecting-ip') || '';
@@ -6599,6 +6619,17 @@ async function vhsBegin(request, env, json) {
   if (helpLine(b.website, 200)) return json({ ok: true, start_id: vpsUuid() });   // the honeypot: nothing made or sent
   const f = vhsFields(b);
   if (f.error) return json({ error: f.error, field: f.field }, 400);
+  /* THE TICK (Jobs row 719, option (a), main 23 Dec 2026; Terms 12.12: "You accept these Terms when you sign up as a host").
+     The sign-up page's "I agree to the Terms" box sends terms: true; nothing else counts (not "true", not 1). Without it the
+     start is REFUSED here, FAIL CLOSED, before the bot check, before any text cap is counted and before any code is texted:
+     nothing is made or sent. The signed start then carries a: 1 (vhsMint), a resend carries it on, and /host-signup/verify
+     refuses any start without it, so no host account is ever made from a start that did not come through the tick.
+     THE ONE EXCEPTION, the old page's grace (VHS_TICK_GRACE_UNTIL): the key ABSENT, before that date, starts with o: 1. */
+  if (!Object.prototype.hasOwnProperty.call(b, 'terms')) {
+    if (!vhsTickGrace()) return json({ error: VHS_WORDS.terms_reload, field: 'terms' }, 400);
+    f.oldPage = true;
+  } else if (b.terms !== true) return json({ error: VHS_WORDS.terms, field: 'terms' }, 400);
+  else f.terms = true;
   const bot = await vhsTurnstile(env, b.turnstile, ip);
   if (bot.off) return vhsOff(json);
   if (bot.unchecked) return json({ error: VHS_WORDS.later, later: true }, 429);   // Cloudflare did not answer: refused, never let through
@@ -6625,8 +6656,9 @@ async function vhsResend(request, env, json) {
   if (!p || !(Date.now() - p.t < VHS_RESEND_WITHIN_MIN * 60000)) return json({ ok: true });
   // Only the mobile's LATEST start may send again: a token a resend (or a later begin) replaced is dead, and so is one we cannot check.
   if ((await vhsIsLatest(env, p)) !== true) return json({ ok: true });
+  if (!vhsTickOk(p)) return json({ ok: true });   // a start with no Terms tick (row 719), or an old page's after the grace, never mints another code
   if (!(await vhsTextCaps(env, p.m, ip))) return json({ ok: true });
-  const m = await vhsMint(env, { mobile: p.m, name: p.nm, business: p.b, email: p.e, src: p.s }, p.t, p.i);
+  const m = await vhsMint(env, { mobile: p.m, name: p.nm, business: p.b, email: p.e, src: p.s, terms: p.a === 1, oldPage: p.a !== 1 }, p.t, p.i);
   if (!m || !(await vhsMarkLive(env, m.p))) return json({ ok: true });   // the new marker sorts last: the old code is dead from here
   await vpsSendCodeText(env, p.m, m.code, VHS_SMS_ID);
   return json({ ok: true, start_id: m.token });
@@ -6850,6 +6882,10 @@ async function vhsVerify(request, env, json) {
   const p = await vhsRead(env, _b.body.start_id);
   const code = String(_b.body.code || '').replace(/\D/g, '');
   if (!p || !(p.x > Date.now())) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);
+  /* THE TICK, AGAIN (row 719): only a start with a: 1, or (while the grace lasts) an old page's o: 1 or the old Worker's
+     marker-less start, goes on. Any other (an old page's or the old Worker's after the grace; a marker not 1) makes
+     nothing: no login, no host account, no Terms record. Only an old page can hold such a start, so the words say reload; the new page goes back to the form. */
+  if (!vhsTickOk(p)) return json({ error: VHS_WORDS.terms_reload, terms: true, field: 'terms' }, 400);
   const latest = await vhsIsLatest(env, p);
   if (latest === null) return json({ error: VPS_START_WORDS.blip }, 503);
   if (!latest) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);   // a later code was sent to this mobile
@@ -6892,7 +6928,7 @@ async function vhsVerify(request, env, json) {
   try { await vpaInsert(env, VHS_EVENTS, { host_id: made.host_id, action: 'signup', detail: trail, actor: authUserId, actor_label: 'Host sign-up' }, false); } catch (e) {}
   /* The host's own Terms record (row 656 slice): the page they just used says VPH_TERMS_SIGNUP_WORDS. Never throws, never
      stops the done screen; a failure is logged and the host page records it on its first load (vphTermsRecord). */
-  await vphTermsRecord(env, { id: made.host_id, src: p.s || 'hosts', contact_name: p.nm, trading_name: p.b }, authUserId, 'signup_page');
+  await vphTermsRecord(env, { id: made.host_id, src: p.s || 'hosts', contact_name: p.nm, trading_name: p.b }, authUserId, 'signup_page', p.a !== 1);
   /* NEVER ASK TWICE (Dean, 12 Dec 2026): the business name typed on the form is the host's name on the TV from the start
      (the host page's "Your name on the TV" box shows it), never an empty box to type it again. vphBrandSeed: only when the
      login has no card yet; never throws, never stops the done screen. */
@@ -38621,7 +38657,8 @@ async function vphEvent(env, hostId, venueId, action, detail, actor, actorLabel)
    HQ's host card shows "Terms: not on record yet", and the next host page load tries again. */
 const VPH_TERMS_ACTION = 'host_terms_accepted';
 const VPH_TERMS_VERSION = 'terms-2026-10-28';   // the effective date of venueplay/terms.html; a suite holds it to VPA_TERMS_EFFECTIVE
-const VPH_TERMS_SIGNUP_WORDS = 'By starting you agree to the Terms and Conditions and Privacy Policy.';   // venueplay/host-signup.html, word for word
+const VPH_TERMS_SIGNUP_WORDS = 'I agree to the Terms and Privacy Policy.';   // venueplay/host-signup.html's tick label (row 719), word for word
+const VPH_TERMS_SIGNUP_OLD_WORDS = 'By starting you agree to the Terms and Conditions and Privacy Policy.';   // the page before the tick (dfe492151), word for word: an old tab in the grace (VHS_TICK_GRACE_UNTIL)
 const VPH_TERMS_PAGE_WORDS = 'By using your host plan you agree to the venueplay Terms and Conditions and Privacy Policy.';   // venueplay/app/host-plan.html, word for word
 /* The host's Terms record: the EARLIEST row, or null. A read that fails throws (never read as "none"). */
 async function vphTermsOnRecord(env, hostId) {
@@ -38629,15 +38666,17 @@ async function vphTermsOnRecord(env, hostId) {
     '&order=at.asc,id.asc&select=id,at,detail&limit=1');
   return rows[0] || null;
 }
-/* host = { id, src, contact_name, trading_name }; where = 'signup_page' | 'host_page'. -> { ok, already?, at? }. Never throws. */
-async function vphTermsRecord(env, host, authUserId, where) {
+/* host = { id, src, contact_name, trading_name }; where = 'signup_page' | 'host_page'; oldPage = the sign-up came from the page
+   before the tick (a start with o: 1, the grace): its words, no ticked. -> { ok, already?, at? }. Never throws. */
+async function vphTermsRecord(env, host, authUserId, where, oldPage) {
   try {
     const have = await vphTermsOnRecord(env, host.id);
     if (have) return { ok: true, already: true, at: (have.detail && have.detail.accepted_at) || have.at || null };
     const at = new Date().toISOString();
     await vphEventWrite(env, host.id, null, VPH_TERMS_ACTION, { terms_effective: VPA_TERMS_EFFECTIVE, terms_version: VPH_TERMS_VERSION,
       source: host.src === 'hq' ? 'hq_added' : 'self_signup', where: where,
-      words: where === 'signup_page' ? VPH_TERMS_SIGNUP_WORDS : VPH_TERMS_PAGE_WORDS, accepted_at: at },
+      words: where === 'signup_page' ? (oldPage === true ? VPH_TERMS_SIGNUP_OLD_WORDS : VPH_TERMS_SIGNUP_WORDS) : VPH_TERMS_PAGE_WORDS, accepted_at: at,
+      ...(where === 'signup_page' && oldPage !== true ? { ticked: true } : {}) },   // row 719: the sign-up page's box was ticked (verify refuses a start without it, but for the old page's grace)
       authUserId || null, host.contact_name || host.trading_name || 'host');
     const back = await vphTermsOnRecord(env, host.id);
     if (!back) throw new Error('written but not read back');
@@ -38704,7 +38743,7 @@ async function vphHqFirstProof(env, hostId, authUserId, p) {
   try {
     const host = (await vphRead(env, 'vp_host_accounts', 'id=eq.' + encodeURIComponent(hostId) + '&select=id,auth_user_id,trading_name,contact_name,status,src&limit=1'))[0];
     if (!host || host.src !== 'hq' || host.auth_user_id !== authUserId || host.status === 'ended') return null;
-    const tr = await vphTermsRecord(env, host, authUserId, 'signup_page');
+    const tr = await vphTermsRecord(env, host, authUserId, 'signup_page', p.a !== 1);   // an old page's start (o: 1, the grace): the old words
     if (!tr.ok || tr.already) return null;
     return await vphHqFirstSignin(env, host, authUserId, p.m, p.e);
   } catch (e) { console.log('[host first sign-in] not finished'); return null; }

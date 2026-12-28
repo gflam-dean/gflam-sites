@@ -384,6 +384,12 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
     DB.vp_host_events.push({ id: 'e-old', host_id: HA, action: 'host_terms_accepted', detail: { accepted_at: '2026-11-02T01:00:00Z', source: 'self_signup' }, at: '2026-11-02T01:00:00Z' });
     var have7 = await call('/host-plan/me', { terms_shown: true }, HOSTA);
     check('a host with a sign-up record already: the host page reads it and writes nothing', have7.status === 200 && terms7().length === 1, terms7());
+    world(); ENV.VPH_HOST_PLAN = '1';
+    var pre7 = { id: 'e-pre', host_id: HA, action: 'host_terms_accepted', detail: { accepted_at: '2026-12-05T01:00:00Z', source: 'self_signup', where: 'signup_page', words: 'By starting you agree to the Terms and Conditions and Privacy Policy.' }, at: '2026-12-05T01:00:00Z' };
+    DB.vp_host_events.push(pre7); var pre7was = JSON.stringify(pre7);
+    var pre7a = await call('/host-plan/me', { terms_shown: true }, HOSTA), pre7b = await call('/host-plan/me', {}, HOSTA);
+    check('row 719, an OLD host (signed up before the tick, the old "By starting" words, no ticked): the host page and the console ask load as before, nothing written, the record untouched',
+      pre7a.status === 200 && pre7a.body.venues.length === 1 && pre7b.status === 200 && terms7().length === 1 && JSON.stringify(terms7()[0]) === pre7was, [pre7a.status, pre7b.status, terms7()]);
 
     world(); ENV.VPH_HOST_PLAN = '1'; DB.vp_host_accounts[0].contact_name = 'N'.repeat(100);
     await call('/host-plan/me', { terms_shown: true }, HOSTA);
@@ -423,14 +429,14 @@ var ROUTES = ['/host-plan/me', '/host-plan/venue-save', '/host-plan/brand-save',
   /* The words: the record names exactly what each page shows, and the version is the Terms page's own date. */
   function plain7(html) { return String(html).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim(); }
   var HP7 = /<p class="note" id="hpTerms"[^>]*>([\s\S]*?)<\/p>/.exec(PAGE);
-  var SU7 = readFile('venueplay/host-signup.html'), SL7 = /<p class="st-legal">([\s\S]*?)<\/p>/.exec(SU7);
+  var SU7 = readFile('venueplay/host-signup.html'), SL7 = /<label class="st-legal hs-terms" for="hTerms"><input type="checkbox" id="hTerms"[^>]*> <span id="hTermsWords">([\s\S]*?)<\/span><\/label>/.exec(SU7);   // row 719: the tick's label (was the "By starting" line)
   var TP7 = readFile('venueplay/terms.html'), TD7 = /Effective date: (\d+ [A-Za-z]+ \d{4})/.exec(TP7);
   var MON7 = { January: '01', February: '02', March: '03', April: '04', May: '05', June: '06', July: '07', August: '08', September: '09', October: '10', November: '11', December: '12' };
   function iso7(d) { var p = String(d || '').split(' '); return p.length === 3 ? p[2] + '-' + MON7[p[1]] + '-' + ('0' + p[0]).slice(-2) : null; }
   check('the host page shows VPH_TERMS_PAGE_WORDS word for word, with the Terms and Privacy links, and only sends terms_shown while it does',
     !!PW7 && HP7 && plain7(HP7[1]) === PW7 && /href="\/terms"/.test(HP7[1]) && /href="\/privacy"/.test(HP7[1]) &&
     /var ME_ASK = \{ terms_shown: !!document\.getElementById\("hpTerms"\) \};/.test(PAGE) && /api\("\/host-plan\/me", ME_ASK\)/.test(PAGE), HP7 && plain7(HP7[1]));
-  check('the sign-up page shows VPH_TERMS_SIGNUP_WORDS word for word, with the Terms link', !!SW7 && SL7 && plain7(SL7[1]) === SW7 && /href="\/terms"/.test(SL7[1]), SL7 && plain7(SL7[1]));
+  check('the sign-up page\'s TICK label is VPH_TERMS_SIGNUP_WORDS word for word, with the Terms and Privacy links (row 719)', !!SW7 && SL7 && plain7(SL7[1]) === SW7 && /href="\/terms"/.test(SL7[1]) && /href="\/privacy"/.test(SL7[1]), SL7 && plain7(SL7[1]));
   check('the version and effective date are the Terms page\'s own (' + (TD7 && TD7[1]) + ')', TD7 && EFF7 === TD7[1] && VER7 === 'terms-' + iso7(TD7[1]), [EFF7, VER7, TD7 && TD7[1]]);
   check('no em dash and lowercase venueplay in the new words', !/\u2014/.test(PW7 + SW7 + (HP7 ? HP7[1] : '')) && !/VenuePlay|Venueplay/.test(PW7 + (HP7 ? HP7[1] : '')));
 

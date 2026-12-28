@@ -150,8 +150,10 @@ def state(sid):
 
 
 def fill(sid, name, mobile, business, email):
+    """The four boxes, and (row 719, 28 Dec 2026) the "I agree to the Terms" box ticked by a click, as a person must before
+    "Text me my code" works. The tick itself is driven by touch, mouse and keys in tools/host-terms-tick-in-chrome.test.py."""
     S.js(sid, '(function(){function v(i,x){var e=document.getElementById(i);e.value=x;e.dispatchEvent(new Event("input",{bubbles:true}));}'
-              'v("hName",%s);v("hMobile",%s);v("hBusiness",%s);v("hEmail",%s);return true;})()'
+              'v("hName",%s);v("hMobile",%s);v("hBusiness",%s);v("hEmail",%s);var t=document.getElementById("hTerms");if(!t.checked)t.click();return true;})()'
          % (json.dumps(name), json.dumps(mobile), json.dumps(business), json.dumps(email)))
 
 
@@ -234,6 +236,17 @@ try:
     ok('ON: the page asked /help/config and drew the bot-check widget with the Worker\'s site key, action host_signup',
        n_calls('/help/config?brand=venueplay') == 1 and (st.get('ts') or {}).get('renders') == [{'sitekey': 'rig-site-key', 'action': 'host_signup'}], [S.W.calls, st.get('ts')])
     ok('ON: the four boxes on one phone screen, no sideways scroll, no script error', st.get('step') == 'hForm' and st.get('wide', 9) <= 1 and st.get('errs') == 0, st)
+    # ROW 719 ON THE REAL WORKER: a begin with the box NOT ticked (terms: false, sent straight from this page, as a script
+    # would) is refused 400 with the Worker's words; nothing is texted, Cloudflare is not asked, nothing is made. (A begin
+    # with NO terms key, an old tab, is let through until VHS_TICK_GRACE_UNTIL: test-host-signup-worker.js section 10b.)
+    nt = S.json(sid, '(function(){ var x=new XMLHttpRequest(); x.open("POST","/__api/host-signup/begin",false); x.setRequestHeader("Content-Type","application/json");'
+                     ' x.send(JSON.stringify({ name:"Sam Host", mobile:"0412 345 678", business:"Rock Trivia", email:"Sam@RockTrivia.example", src:"hosts", website:"", turnstile:"rig-human", terms:false }));'
+                     ' var b={}; try { b=JSON.parse(x.responseText); } catch(e) {} return JSON.stringify({ s:x.status, b:b }); })()', {})
+    ok('NO TICK, the REAL Worker: a begin with terms: false is refused 400 (field terms, "Tick the box to agree to the Terms."), nothing texted, no Cloudflare check, no host account',
+       nt.get('s') == 400 and (nt.get('b') or {}).get('field') == 'terms' and (nt.get('b') or {}).get('error') == 'Tick the box to agree to the Terms.'
+       and not hook() and not prov() and not ts_calls() and not S.W.table('vp_host_accounts'), [nt, hook(), ts_calls()])
+    ok('NO TICK on the page: "Text me my code" is disabled until the box is ticked', S.js(sid, 'document.getElementById("hGo").disabled && !document.getElementById("hTerms").checked') is True,
+       S.js(sid, 'JSON.stringify([document.getElementById("hGo").disabled, document.getElementById("hTerms").checked])'))
     # A bot: Cloudflare refuses the token.
     S.js(sid, 'window.__tsToken="rig-robot"; true')
     fill(sid, 'Sam Host', '0412 345 678', 'Rock Trivia', 'Sam@RockTrivia.example')
@@ -249,8 +262,8 @@ try:
     wait_step(sid, 'hCode')
     time.sleep(0.8)
     st = state(sid)
-    ok('DOUBLE TAP: one /host-signup/begin went (the second tap is ignored while the first is out), ONE code texted to +61412345678',
-       n_calls('/host-signup/begin') == 2 and len(hook()) == 1 and hook()[0].get('user') == {'phone': '+61412345678'} and ts_calls() == ['rig-robot', 'rig-human'],
+    ok('DOUBLE TAP: one /host-signup/begin went (the second tap is ignored while the first is out), ONE code texted to +61412345678 (3 begins in all: the no-tick refusal above (row 719), the bot, this one)',
+       n_calls('/host-signup/begin') == 3 and len(hook()) == 1 and hook()[0].get('user') == {'phone': '+61412345678'} and ts_calls() == ['rig-robot', 'rig-human'],
        [n_calls('/host-signup/begin'), hook(), ts_calls()])
     ok('CODE STEP: "Check your phone", the mobile ending 678, the boxes empty', st.get('step') == 'hCode' and st.get('end') == '678' and not st.get('cerr'), st)
     # A wrong code.
