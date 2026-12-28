@@ -82,6 +82,7 @@
     apiBase: "", slug: "",
     pubKey: null, privKey: null,  // imported CryptoKey objects (null until ready)
     kid: null, enforce: false,
+    heldWords: "",                // the Worker's words when this host's plan is held (never "sign in again")
     _refetch: null, _keyRefresh: null, _hostRefresh: null, _kidFetchAt: 0,
     ready: false,
     seenNonces: [], seenSet: {},
@@ -333,7 +334,7 @@
          venue kept venue A's private key until the refresh, and the refresh below was bound to A's
          slug for good, so every five minutes it fetched A's key again: venue B's messages carried A's
          signature and B's enforcing TV dropped them (audit, 27 Sep 2026). */
-      if (S.slug && slug !== S.slug) { S.privKey = null; S.kid = null; }
+      if (S.slug && slug !== S.slug) { S.privKey = null; S.kid = null; S.heldWords = ""; }
       S.apiBase = apiBase; S.slug = slug; S.hostGetToken = getToken;
       if (!subtleOk() || !slug) { hostCalled(); return Promise.resolve(); }
       /* Remember this attempt so signSend can WAIT for it. See the note on keyTried. */
@@ -359,7 +360,14 @@
           method: "POST",
           headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token },
           body: JSON.stringify({ slug: slug })
-        }).then(function (r) { return r.ok ? r.json() : null; });
+        }).then(function (r) {
+          if (r.status !== 403) { if (S.slug === slug) S.heldWords = ""; return r.ok ? r.json() : null; }
+          /* A HELD HOST PLAN (28 Dec 2026): the Worker says why, and signing in again would not help. The bar says its words. */
+          return Promise.resolve(r.json()).then(function (d) {
+            if (S.slug === slug) S.heldWords = (d && /^host_(plan_not_running|pub_not_on_plan)$/.test(String(d.code || "")) && typeof d.error === "string") ? d.error : "";
+            return null;
+          }, function () { return null; });
+        });
       }).then(function (d) {
         /* AN ANSWER FOR A VENUE WE HAVE LEFT. A host who switches venue seconds after loading can get
            venue A's key back after the switch to B, and would then sign B's broadcasts with A's key for
@@ -421,6 +429,7 @@
         "font:600 14px/1.45 Manrope,system-ui,sans-serif;text-align:center;border-bottom:2px solid #FF1F8E");
       bar.textContent = hq
         ? "You are viewing as HQ. HQ can look around but cannot run a game here, because the TV and phones only accept this venue's own hosts."
+        : S.heldWords ? S.heldWords
         : "The TV and phones will ignore this console because it could not confirm this venue. " +
           "Sign out, sign back in with a host login for this venue, then try again.";
       if (put) put("sign", bar);

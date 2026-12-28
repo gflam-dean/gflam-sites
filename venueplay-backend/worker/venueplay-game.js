@@ -2024,6 +2024,7 @@ async function handleCreateSession(request, env, json) {
      read at all with no format or a demo. */
   const lockWhy = {};   // filled only when the caller IS the host or their team there (venueHostPlanHeld's why)
   const heldHere = (b.format && b.demo !== true) ? await venueHostPlanHeldFormats(env, venueId, authUserId, staff, lockWhy) : null;
+  if (!heldHere && !lockWhy.owner && (lobbyFormat(b.format) === 'trivia' || lobbyFormat(b.format) === 'musical_bingo')) { const hp = await venueHostReadHold(env, venueId, authUserId, null, staff, _vrow.row); if (hp) return json(hp, 403); }   // a held host opens no trivia or musical bingo lobby (28 Dec 2026)
 
   // Idempotent open: the schema allows only ONE live session per venue
   // (partial unique index vp_sessions_one_live_per_venue). If the host already
@@ -2858,7 +2859,7 @@ async function venueHasGameOpen(env, venueId) {
  * JWT, or a rating from the venue's own staff would be worth nothing.
  */
 const FEEDBACK_MAX_PER_IP = 12;
-const FEEDBACK_PLAYER_NIGHT_MS = 18 * 3600 * 1000;   // a player token counts for a rating only if its session opened this long ago or less (review 16 Dec 2026, S1)
+const FEEDBACK_PLAYER_NIGHT_MS = 18 * 3600 * 1000;   // a player token counts for a rating (and vouches for a /capture, audit 28 Dec B5) only if its session opened this long ago or less (review 16 Dec 2026, S1)
 
 async function handleFeedback(request, env, json) {
   const b = await readJson(request);
@@ -3777,10 +3778,13 @@ async function handleCapture(request, env, json) {
   if (!venueId) return json({ ok: false, stored: false });
   /* The token proves a seat in THIS venue's room only when its session belongs to the venue the code names, the same rule
      /join/list uses. Another venue's token (one join at any free venue gets one) proves nothing here: the row is still stored,
-     as unverified, and stays out of the export (review r1 M1, 20 Dec 2026). A read that fails is the same: kept, not vouched. */
+     as unverified, and stays out of the export (review r1 M1, 20 Dec 2026). A read that fails is the same: kept, not vouched.
+     AND ONLY THAT NIGHT (audit 28 Dec 2026, B5): the session must have opened within FEEDBACK_PLAYER_NIGHT_MS, the limit
+     /feedback uses, or a token kept from a night months ago would vouch for anybody's opt-in. An older token, or a session
+     with no readable created_at (NaN), is stored as unverified. */
   let playerSess = null;   // the token's session at THIS venue, read once: the check here and the consent rows below use it
   if (player) {
-    try { const sr = await sbGet(env, 'vp_sessions', 'id=eq.' + enc(player.session_id) + '&venue_id=eq.' + enc(venueId) + '&select=id,venue_id,created_by&limit=1'); playerSess = (sr.length > 0 && sr[0].venue_id === venueId) ? sr[0] : null; } catch (e) { playerSess = null; }
+    try { const sr = await sbGet(env, 'vp_sessions', 'id=eq.' + enc(player.session_id) + '&venue_id=eq.' + enc(venueId) + '&select=id,venue_id,created_by,created_at&limit=1'); playerSess = (sr.length > 0 && sr[0].venue_id === venueId && Date.now() - Date.parse(sr[0].created_at) <= FEEDBACK_PLAYER_NIGHT_MS) ? sr[0] : null; } catch (e) { playerSess = null; }
     if (!playerSess) player = null;
   }
   const cfg = await venueCollectCfg(env, venueId);
@@ -3964,7 +3968,9 @@ async function handleSigningPublic(request, env, json) {
 
 /* Shared front door for the two host routes: a valid host JWT, a real slug, and
    staff membership at THAT venue. requireStaff also enforces the kill-switch, so
-   a suspended venue cannot mint or fetch a key. */
+   a suspended venue cannot mint or fetch a key. A held host plan login gets neither
+   (venueHostReadHold, audit 28 Dec B2): held is the 403 body both routes answer, and
+   mint is asked too because it answers the venue's stored private key. */
 async function signingHostVenue(request, env) {
   const authUserId = await verifyHostJwt(request, env);
   const b = await readJson(request);
@@ -3973,8 +3979,8 @@ async function signingHostVenue(request, env) {
   const rows = await sbGet(env, 'vp_venues', 'slug=eq.' + enc(slug) + '&select=id,broadcast_enforce&limit=1');
   const venue = rows && rows[0];
   if (!venue) throw httpError(404, 'Venue not found');
-  await requireStaff(env, authUserId, venue.id);
-  return { venue: venue, body: b };
+  const staff = await requireStaff(env, authUserId, venue.id);
+  return { venue: venue, body: b, held: await venueHostReadHold(env, venue.id, authUserId, null, staff) };
 }
 
 /* POST /host/signing/private  { slug }
@@ -3982,7 +3988,8 @@ async function signingHostVenue(request, env) {
    there is no key yet it says so and the console mints one (next route), because
    the Workers runtime cannot generate an ECDSA key itself. */
 async function handleSigningPrivate(request, env, json) {
-  const { venue } = await signingHostVenue(request, env);
+  const { venue, held } = await signingHostVenue(request, env);
+  if (held) return json(held, 403);
   const rows = await sbGet(env, 'vp_venue_signing_keys',
     'venue_id=eq.' + enc(venue.id) + '&select=public_jwk,private_jwk&limit=1');
   const key = rows && rows[0];
@@ -4005,7 +4012,8 @@ async function handleSigningPrivate(request, env, json) {
    An existing key is never overwritten: rotation is deleting the row on purpose,
    not a race. */
 async function handleSigningMint(request, env, json) {
-  const { venue, body } = await signingHostVenue(request, env);
+  const { venue, body, held } = await signingHostVenue(request, env);
+  if (held) return json(held, 403);
   const pub = body && body.public_jwk;
   const priv = body && body.private_jwk;
   if (!validJwk(pub, false) || !validJwk(priv, true)) {
@@ -7632,6 +7640,7 @@ async function handleHostGame(request, env, json) {
   if (!isDemoSession(session) && (isTrivia || isMusical)) {
     const held = await venueHostPlanHold(env, session.venue_id, isTrivia ? 'trivia' : 'musical', authUserId, staff);
     if (held) return json({ error: held, code: 'host_plan_game' }, 403);
+    const hp = await venueHostReadHold(env, session.venue_id, authUserId, null, staff, _vrow.row); if (hp) return json(hp, 403);   // a held host starts neither (28 Dec 2026)
   }
   /* Keep the basics: no trivia or musical bingo once the venue is on it (venueKeepBasicsHold, OFF unless VPB_KEEP_PLAN). */
   if (!isDemoSession(session) && (isTrivia || isMusical) && String(env.VPB_KEEP_PLAN || '') === '1') {
@@ -8399,6 +8408,10 @@ async function handleHostedBy(request, env, json) {
   const heldT = (heldG && heldG.indexOf('trivia') >= 0) ? HOST_PLAN_HOLD_MSG : null;
   const heldM = (heldG && heldG.indexOf('musical') >= 0) ? HOST_PLAN_HOLD_MSG : null;
   if (heldT || heldM) json = withHostPlanHeld(json, { trivia: heldT || null, musical: heldM || null });
+  else {   // a held host's own console: both buttons grey, with the words its start is refused with (venueHostReadHold)
+    const hp = await venueHostReadHold(env, venueId, authUserId, null, staff);
+    if (hp) json = withHostPlanHeld(json, { trivia: hp.error, musical: hp.error });
+  }
   const none = { trivia: null, musical: null };
   if (!staff || staff.is_admin) return json(none);
   let sw = null, card = null;
@@ -12116,7 +12129,8 @@ async function handleHostTriviaBoard(request, env, json) {
   const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=id,session_id,format');
   if (!games.length) return json({ error: 'Game not found' }, 404);
   const session = await getSession(env, games[0].session_id);
-  await requireStaff(env, authUserId, session.venue_id);          // ENFORCED: staff at the game's venue
+  const staff = await requireStaff(env, authUserId, session.venue_id);          // ENFORCED: staff at the game's venue
+  { const hp = await venueHostReadHold(env, session.venue_id, authUserId, session, staff); if (hp) return json(hp, 403); }   // a held host plan login reads no player names (audit 28 Dec B2)
   if (games[0].format !== 'trivia') return json({ error: 'Not a trivia game' }, 400);
   const board = await sbGet(env, 'v_vp_trivia_leaderboard',
     'game_id=eq.' + enc(gameId) + '&select=player_id,display_name,points&order=points.desc&limit=50');
@@ -14166,7 +14180,8 @@ async function handleHostRunning(request, env, json) {
   const wanted = String(b.format || '');
   if (wanted !== 'trivia' && wanted !== 'musical_bingo') return json({ error: 'Unsupported format' }, 400);
   let run = null;
-  await requireStaff(env, authUserId, venueId, 'host');           // ENFORCED: staff at this venue
+  const staff = await requireStaff(env, authUserId, venueId, 'host');   // ENFORCED: staff at this venue
+  { const hp = await venueHostReadHold(env, venueId, authUserId, null, staff); if (hp) return json(hp, 403); }   // a held host plan login reads no live answer (audit 28 Dec A21 S3)
   return json({ running: (run = await findRunningGame(env, venueId, wanted, true)), ...(run ? {} : await vphEndedByVenue(env, venueId, wanted, b.session_id)) });
 }
 /* A CONSOLE COMING BACK TO A GAME THE PUB ENDED (Jobs row 850). The console sends the night it saved (session_id); when
@@ -17609,6 +17624,7 @@ async function venueHostPubGameHold(env, venueId, authUserId, staff, row, opts) 
       host = Array.isArray(owner) ? owner[0] : null;
       if (!host) return { error: HOST_PUB_NOT_HERE_MSG, code: 'host_pub_not_on_plan' };
     }
+    if (why) why.status = host.status;   // which words a held host reads (venueHostReadHold)
     if (host.status !== 'active' || host.plan_on !== true) return { error: HOST_PUB_PAUSED_MSG, code: 'host_plan_not_running' };
     if (why) why.plan = true;
     if (tick && VPH_HOST_PUB_GAMES_TICK && ('compliance_accepted_at' in v) && !v.compliance_accepted_at) return { error: HOST_PUB_TICK_MSG, code: 'host_pub_terms_first' };
@@ -17617,6 +17633,64 @@ async function venueHostPubGameHold(env, venueId, authUserId, staff, row, opts) 
     if (why) delete why.plan;   // a failed read never reads as the host's right to draw
     console.error('host pub games read failed (' + vphHoldFailKind(e) + '); the game starts as before');
     return null;
+  }
+}
+
+/* THE HOLD, FOR WHAT A HOST ROUTE HANDS OUT (audit 28 Dec 2026, B2; builds/held-host-reads-28dec.md). /host/trivia/board
+   (players' names) and /host/signing/private and /mint (the key the pub's TV and phones trust) asked requireStaff only, and a
+   pause keeps the host's staff row. The same rule as venueHostPubGameHold without the tick: null, or its { error, code } for
+   a 403. The staff row is NOT handed over (null): requireStaff keeps one row, and a login that is the pub's manager as well as
+   its host must be judged on every row it has. HQ, the pub's own logins, an ordinary venue's host and a running host: null.
+   A NIGHT ALREADY ON FINISHES: a host held as host_plan_not_running keeps both for VPH_HOST_DRAW_RUNNING_MS (6 hours) after
+   the hold began, for a night that was open BEFORE it began: an open session (the game's own, for the board), an
+   unfinished number bingo draw (it may have no open session), or a members draw picked from. The hold began at vp_host_accounts.updated_at (every pause and billing switch writes it), so a night the
+   held host opens afterwards does not count. Setting up (pending) has no night to finish. A failed carry-on read is held; a
+   failed hold read answers "not held", as every host plan hold does.
+   HERE HELD MEANS PAUSED, ENDED OR SETTING UP. A LIVE host whose hand billing HQ has not switched on (status active, plan_on not
+   true: two separate HQ taps) is let through: its trivia and musical bingo, key, ticket and board work as they always did
+   (review 28 Dec, M1). The pub's bingo, raffles and members draws still hold it (venueHostPubGameHold).
+   AND A HELD HOST STARTS NO TRIVIA OR MUSICAL BINGO (28 Dec 2026, the build default for Dean's question; he can reverse it):
+   Open lobby and /host/game ask this too, and /host/hosted-by greys the console's button with the same words.
+   Without it the night would start with no TV key, and a TV that checks signatures would ignore it (a try-it demo
+   the same, so it is refused with the words too). The next round of a night
+   that was open before the hold still starts. The words are the billing Worker's own refusal (vphCanEdit) and the host page's
+   (host-plan.html STATUS_WORDS). staff: the caller's requireStaff row, so an owner, a manager or HQ costs no read; row: its
+   vp_venues row, when it has one. */
+const HOST_PLAN_PAUSED_MSG = 'Your host plan is paused, so nothing can be changed just now. Call us to start it again.';
+const HOST_PLAN_PENDING_MSG = 'Your host plan is still being set up. We\'ll be in touch.';
+async function venueHostReadHold(env, venueId, authUserId, session, staff, row) {
+  if (staff && (staff.is_admin || staff.role === 'owner' || staff.role === 'manager')) return null;
+  const why = {};
+  const hp = await venueHostPubGameHold(env, venueId, authUserId, null, row || null, { tick: false, why: why });
+  if (!hp || hp.code !== 'host_plan_not_running') return hp;
+  if (why.status === 'active') return null;   // Live, HQ's hand billing not switched on: nobody paused it, its own games run as before
+  if (await vphNightOpenAtHold(env, venueId, session)) return null;
+  return { error: why.status === 'pending' ? HOST_PLAN_PENDING_MSG : HOST_PLAN_PAUSED_MSG, code: hp.code };
+}
+async function vphNightOpenAtHold(env, venueId, session) {
+  try {
+    const links = await vphHoldGet(env, 'vp_host_venues', 'venue_id=eq.' + enc(venueId) + '&status=eq.active&select=host_id&limit=1');
+    if (!Array.isArray(links) || !links.length) return false;
+    const hosts = await vphHoldGet(env, 'vp_host_accounts', 'id=eq.' + enc(links[0].host_id) + '&select=status,updated_at&limit=1');
+    const host = Array.isArray(hosts) ? hosts[0] : null;
+    const heldAt = Date.parse((host && host.updated_at) || '');
+    if (!host || host.status === 'pending' || !(Date.now() - heldAt < VPH_HOST_DRAW_RUNNING_MS)) return false;   // NaN is never "just now"
+    const open = await vphHoldGet(env, 'vp_sessions', 'venue_id=eq.' + enc(venueId) + '&status=in.(lobby,running,paused)' +
+      (session ? '&id=eq.' + enc(session.id) : '') + '&select=created_at&order=created_at.desc&limit=5');
+    if ((Array.isArray(open) ? open : []).some(function (x) { return Date.parse(x.created_at) <= heldAt; })) return true;
+    if (session) return false;
+    const since = enc(new Date(heldAt - VPH_HOST_DRAW_RUNNING_MS).toISOString());
+    const balls = await vphHoldGet(env, 'vp_bingo_draws', 'venue_id=eq.' + enc(venueId) + '&finished_at=is.null&created_at=gt.' + since +
+      '&select=created_at&order=created_at.asc&limit=1');   // a number bingo game can run with no session, or one closed under it
+    if (Array.isArray(balls) && balls.length && Date.parse(balls[0].created_at) <= heldAt) return true;
+    const draws = await vphHoldGet(env, 'vp_member_draws', 'venue_id=eq.' + enc(venueId) + '&select=id&limit=100');   // a members draw has no session
+    if (!Array.isArray(draws) || !draws.length) return false;
+    const picks = await vphHoldGet(env, 'vp_member_draw_results', 'draw_id=in.(' + draws.map(function (d) { return enc(d.id); }).join(',') + ')&drawn_at=gt.' +
+      since + '&select=drawn_at&order=drawn_at.asc&limit=1');   // the first pick since then: before the hold, or none was
+    return Array.isArray(picks) && picks.length > 0 && Date.parse(picks[0].drawn_at) <= heldAt;
+  } catch (e) {
+    console.error('host plan night read failed (' + vphHoldFailKind(e) + '); held as not running');
+    return false;
   }
 }
 
@@ -20391,7 +20465,8 @@ async function handleRoomTicket(request, env, json) {
     }
   }
   if (!venueId) return json({ error: 'No venue for that room' }, 404);
-  await requireStaff(env, uid, venueId);                           // ENFORCED: staff at the room's venue (and the kill-switch)
+  const staff = await requireStaff(env, uid, venueId);             // ENFORCED: staff at the room's venue (and the kill-switch)
+  { const hp = await venueHostReadHold(env, venueId, uid, null, staff); if (hp) return json(hp, 403); }   // a held host plan login is no host in the pub's room (audit 28 Dec A21 S3)
   const t = await roomTicketMake(env, name, Date.now());
   if (!t) return json({ error: 'room tickets are not set up' }, 503);
   return json(t);

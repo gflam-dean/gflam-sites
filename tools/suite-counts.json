@@ -1048,7 +1048,7 @@
   "counted_by": "lines"
  },
  "tools/test-cant-sign-warns.js": {
-  "checks": 3,
+  "checks": 5,
   "counted_by": "lines"
  },
  "tools/test-card-signup-text-915.js": {
@@ -3067,6 +3067,10 @@
   "checks": 22,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/staff-own-row-279.test.js": {
+  "checks": 24,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/stripe-idempotency.test.js": {
   "checks": 5,
   "counted_by": "lines"
@@ -3647,6 +3651,10 @@
   "checks": 148,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/held-host-reads-278.test.js": {
+  "checks": 101,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/paused-host-members-277.test.js": {
   "checks": 85,
   "counted_by": "lines"
@@ -3784,7 +3792,7 @@
   "counted_by": "lines"
  },
  "tools/test-capture-venue-check-20dec.js": {
-  "checks": 14,
+  "checks": 18,
   "counted_by": "lines"
  },
  "tools/test-host-double-tap.js": {
