@@ -111,7 +111,8 @@
       <div class="field">
         <label for="vtz">Timezone</label>
         <select id="vtz">
-          <option value="Australia/Brisbane" selected>Australia/Brisbane (QLD, no DST)</option>
+          <option value="" selected>Work it out from the postcode</option>
+          <option value="Australia/Brisbane">Australia/Brisbane (QLD, no DST)</option>
           <option value="Australia/Sydney">Australia/Sydney (NSW/ACT)</option>
           <option value="Australia/Melbourne">Australia/Melbourne (VIC)</option>
           <option value="Australia/Adelaide">Australia/Adelaide (SA)</option>
@@ -119,6 +120,7 @@
           <option value="Australia/Hobart">Australia/Hobart (TAS)</option>
           <option value="Australia/Darwin">Australia/Darwin (NT)</option>
         </select>
+        <div class="note">Leave it on "Work it out from the postcode" unless the venue runs on another clock: the postcode picks the state's time, Broken Hill and Lord Howe Island included. A choice here wins over the postcode.</div>
       </div>
     </div>
 
@@ -273,7 +275,7 @@
     var kind=$("vkind").value, club=(kind==="non_profit");   // club or pub, the signup question (C4)
     var places=(window.VPGaming && VPGaming.NO_PUB_BINGO_STATES) || {};
     if(st && places[st] && !club){
-      el.textContent="Number bingo will be hidden for this venue: in "+places[st]+" only a not-for-profit may run bingo, so a pub or hotel never sees the Bingo tile. Trivia, musical bingo and members draws are all there. If their bingo is run by a club or charity, switch it on from the venue card in HQ once you have seen it.";
+      el.textContent="Number bingo will be hidden for this venue: in "+places[st]+" only a not-for-profit may run bingo, so a pub or hotel never sees the Bingo tile. Trivia, musical bingo, raffles and members draws are all there. If their bingo is run by a club or charity, switch it on from the venue card in HQ once you have seen it.";
       el.classList.remove("hidden");
     } else { el.textContent=""; el.classList.add("hidden"); }
   }
@@ -338,7 +340,12 @@
        timezone fallback, and now the compliance record. One door for onboarding. */
     var pc=(($("vpostcode").value||"").replace(/\D/g,"")).slice(0,4);
     if(pc.length!==4){ $("err").textContent="Enter the venue's 4-digit postcode. It sets which state's gaming rules apply."; return; }
-    var body={ name:name, slug:slug, timezone:tz, postcode:pc, billing:{ type:bill }, send_welcome:false };
+    /* A9-S5 (audit 28 Dec 2026): the dropdown used to start on Brisbane and was always sent, so the Worker's
+       postcode fallback never ran and a Perth pub onboarded here without touching it ran 2 hours out. The
+       default is now blank and a blank sends NO timezone: the Worker works it out from the postcode
+       (vpaTimezoneFromPostcode). A zone HQ picks is still sent and wins. */
+    var body={ name:name, slug:slug, postcode:pc, billing:{ type:bill }, send_welcome:false };
+    if(tz) body.timezone=tz;
     if(bill==="group"){
       var gid=$("vgroup").value;
       if(!gid){ $("err").textContent="Choose the operator group (or switch to Independent)."; return; }

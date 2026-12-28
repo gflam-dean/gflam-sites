@@ -508,6 +508,7 @@
         <div class="field"><label for="nvName">Venue name</label><input type="text" id="nvName" placeholder="e.g. The Royal Hotel"></div>
         <div class="field"><label for="nvSlug">Screen slug (venueplay.com.au/tv?venue=&lt;slug&gt;)</label><input type="text" id="nvSlug" placeholder="auto from the name" class="mono"></div>
         <div class="field"><label for="nvTz">Timezone</label><select id="nvTz">
+          <option value="" selected>Work it out from the postcode</option>
           <option value="Australia/Brisbane">Australia/Brisbane (QLD)</option>
           <option value="Australia/Sydney">Australia/Sydney (NSW/ACT)</option>
           <option value="Australia/Melbourne">Australia/Melbourne (VIC)</option>
@@ -5715,7 +5716,10 @@
     if(!name){ errFlash("addVenueErr","Enter a venue name."); return; }
     if(!slug){ errFlash("addVenueErr","Enter a slug (the TV web address)."); return; }
     var bill=$("nvBill").value;
-    var body={ name:name, slug:slug, timezone:$("nvTz").value, billing:{ type:bill } };
+    /* A9-S5 (audit 28 Dec 2026): blank = send no timezone, so the Worker works it out from the postcode
+       (Brisbane used to be the first option and was always sent). A zone picked here still wins. */
+    var body={ name:name, slug:slug, billing:{ type:bill } };
+    if($("nvTz").value) body.timezone=$("nvTz").value;
     /* body.manager used to be built ONLY on the independent path, and the mobile field was hidden
        entirely for a group venue. So a grouped venue was created with no staff row at all: the
        publican signed in, resolveRole found nothing, and they were told to ask their venue owner
