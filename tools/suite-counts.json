@@ -1024,7 +1024,7 @@
   "counted_by": "lines"
  },
  "tools/test-cant-sign-warns.js": {
-  "checks": 3,
+  "checks": 5,
   "counted_by": "lines"
  },
  "tools/test-card-signup-text-915.js": {
@@ -3584,7 +3584,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/held-host-reads-278.test.js": {
-  "checks": 58,
+  "checks": 80,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/paused-host-members-277.test.js": {

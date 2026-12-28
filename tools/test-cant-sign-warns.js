@@ -20,6 +20,7 @@ function load(world){
   } } };
   var fetch = function (url) {
     var d = /signing\/private/.test(url) ? world.priv : /signing\/public/.test(url) ? world.pub : null;
+    if (/signing\/private/.test(url) && world.refused) return Promise.resolve({ ok: false, status: 403, json: function () { return Promise.resolve(world.refused); } });
     return Promise.resolve({ ok: !!d, json: function () { return Promise.resolve(d); } });
   };
   (new Function('window', 'document', 'fetch', 'setInterval', 'TextEncoder', 'console', 'btoa', 'atob', readFile('venueplay/app/vp-sign.js')))
@@ -35,11 +36,19 @@ B.V.initHost('https://w', 'test-delta', function () { return 'tok'; });
 var C = load({ priv: { has_key: true, private_jwk: { k: 1 }, public_jwk: { k: 1 }, kid: 'k1', enforce: true },
                pub: { exists: true, public_jwk: { k: 1 }, enforce: true } });                  // a real host with a key
 C.V.initHost('https://w', 'test-alpha', function () { return 'tok'; });
+/* 28 Dec 2026: a host whose plan is held is refused the key with a reason. Signing in again cannot help, so the bar says the reason. */
+var D = load({ refused: { error: 'Your host plan is paused.', code: 'host_plan_not_running' }, pub: { exists: true, public_jwk: { k: 1 }, enforce: true } });
+D.V.initHost('https://w', 'test-echo', function () { return 'tok'; });
+var E = load({ refused: { error: 'Not authorised: you are not staff at this venue' }, pub: { exists: true, public_jwk: { k: 1 }, enforce: true } });
+E.V.initHost('https://w', 'test-fox', function () { return 'tok'; });
 flush().then(function () {
   var a = A.bar();
   ok('no key at a venue that checks: the console shows a red bar', !!a && /TV and phones will ignore this console/.test(a.textContent), a && a.textContent);
   ok('no key at a venue that does not check: no bar (unsigned still works there)', !B.bar());
   ok('a host who has the key: no bar', !C.bar());
+  var d = D.bar(), e = E.bar();
+  ok('a held host reads the Worker\'s words, never "sign in again"', !!d && d.textContent === 'Your host plan is paused.', d && d.textContent);
+  ok('any other refusal keeps the sign-in words', !!e && /Sign out, sign back in/.test(e.textContent), e && e.textContent);
   print('\n' + (ran - bad) + ' of ' + ran + ' checks passed');
   if (bad) throw new Error(bad + ' failed');
 }).catch(function (e) { print('CRASH ' + e + ' ' + (e && e.stack)); throw e; });

@@ -8,7 +8,9 @@
      3. nothing needs that read: no page names the table or listens for database changes; the realtime trigger is definer;
      4. RUNS the real /host/trivia/board, /host/signing/private and /host/signing/mint with the real requireStaff for every kind
         of login: held is refused, everybody else answers as before;
-     5. a night open before the hold began finishes (6 hours); one opened after it does not.
+     5. a night open before the hold began finishes (6 hours); one opened after it does not;
+     6. a held host STARTS no trivia or musical bingo (28 Dec 2026, the build default): Open lobby, /host/game and the console's
+        greyed button give the same words; the next round of a night already on, everybody else, and a demo go on as before.
    Run from the repo root:  python3 tools/jsc_sandbox.py venueplay-backend/worker/held-host-reads-278.test.js */
 load('tools/rig-game-worker.js');
 var ran = 0, bad = 0;
@@ -174,6 +176,51 @@ function allGiven(r) { return r.board.status === 200 && r.board.body.leaderboard
   x = await ask(handleSigningPrivate, PAUSE, { slug: 'pub-pause' }); check('last night\'s members draw does not', x.status === 403, x);
   DB = fixture(1, 3); DB.vp_host_accounts.forEach(function (a) { a.updated_at = null; }); x = await three(PAUSE, 'pause');
   check('no readable time on the host row: refused', allRefused(x, 'host_plan_not_running'), codes(x));
+
+  /* ---------------------------------------------------------------- 6. starts */
+  section('6. starting trivia and musical bingo');
+  var NOTHERE = (/\nconst HOST_PUB_NOT_HERE_MSG = '([^']*)';/.exec(SRC) || [])[1];
+  var PAUSED = 'Your host plan is paused, so nothing can be changed just now. Call us to start it again.', PENDING = 'Your host plan is still being set up. We\'ll be in touch.';
+  check('the words are the ones already in use: the billing Worker\'s paused refusal and the host page\'s setting-up line',
+    readFile('venueplay-backend/worker/venueplay-api-FULL.js').indexOf("error: '" + PAUSED + "'") > 0 && readFile('venueplay/app/host-plan.html').indexOf('pending: "' + PENDING + '"') > 0);
+  function clear() { DB.vp_sessions = []; DB.vp_games = []; DB.vp_venue_settings = []; DB.vp_players = []; DB.vp_host_brands = []; }
+  async function lobby(uid, k, fmt, more) { var b = { venue_id: V[k], format: fmt }; for (var q in (more || {})) b[q] = more[q]; return ask(handleCreateSession, uid, b); }
+  async function game(uid, k, fmt) { return ask(handleHostGame, uid, { session_id: S[k], format: fmt }); }
+  async function button(uid, k) { WHO = uid; try { return await handleHostedBy({ url: 'https://game.example/host/hosted-by?venue_id=' + V[k], headers: { get: function () { return null; } } }, ENV, json); } catch (e) { return { status: e.status, body: { error: String(e.message) } }; } }
+  function holdCode(q) { return q.status === 403 && /^host_(plan_not_running|pub_not_on_plan)$/.test(String(q.body && q.body.code)); }
+  for (i = 0; i < held.length; i++) {
+    var want = held[i][2] === 'pend' ? PENDING : held[i][3] === 'host_plan_not_running' ? PAUSED : NOTHERE, got = [];
+    if (held[i][1] === RUN) continue;   // at another host's pub the lock refuses first, as before (host-plan-lock.test.js)
+    DB = fixture(48, 1); clear(); got.push(await lobby(held[i][1], held[i][2], 'trivia'), await lobby(held[i][1], held[i][2], 'musical'));
+    var made = DB.vp_sessions.length;
+    DB = fixture(48, 1); DB.vp_games = []; got.push(await game(held[i][1], held[i][2], 'trivia'), await game(held[i][1], held[i][2], 'musical'));
+    made += DB.vp_games.length;
+    DB = fixture(48, 1); var btn = await button(held[i][1], held[i][2]);
+    if (held[i][1] === MATENOT || held[i][1] === ENDED) { check(held[i][0] + ': Open lobby and Start refused, nothing made', got.every(function (q) { return q.status === 403; }) && made === 0, got.map(function (q) { return [q.status, q.body.code]; })); continue; }   // an older rule answers first: the lock (that pub has a running host), or the pub's own (its host has gone)
+    check(held[i][0] + ': Open lobby and Start refused for both games with the held words, nothing made', got.every(function (q) { return holdCode(q) && q.body.error === want; }) && made === 0, [got.map(function (q) { return [q.status, q.body]; }), made]);
+    check(held[i][0] + ': the console\'s button is grey with the same words', btn.status === 200 && !!btn.body.held && btn.body.held.trivia === want && btn.body.held.musical === want, btn);
+  }
+  var starts = open.filter(function (c) { return !(c[1] === OWNER || c[1] === BOTH || c[1] === PLAIN); });   // the pub's own login at a paused host's pub: the pub's rule, below
+  for (i = 0; i < starts.length; i++) {
+    DB = fixture(48, 1); clear(); var l1 = await lobby(starts[i][1], starts[i][2], 'trivia'), l2;
+    DB = fixture(48, 1); clear(); l2 = await lobby(starts[i][1], starts[i][2], 'musical');
+    DB = fixture(48, 1); DB.vp_games = []; var g1 = await game(starts[i][1], starts[i][2], 'trivia');
+    DB = fixture(48, 1); var b1 = await button(starts[i][1], starts[i][2]);
+    check(starts[i][0] + ': both lobbies open, Start is past the hold, no grey button', l1.status === 200 && l2.status === 200 && g1.status !== 403 && b1.status === 200 && !b1.body.held, [l1, l2, g1, b1]);
+  }
+  DB = fixture(48, 1); clear(); x = await lobby(OWNER, 'run', 'trivia');
+  check('the pub\'s owner is never asked this rule (the pub\'s own rules answer, as before)', !holdCode(x), x);
+  var plainAt = open.filter(function (c) { return c[1] === PLAIN; })[0][2];
+  DB = fixture(48, 1); clear(); x = [await lobby(PLAIN, plainAt, 'trivia'), await button(PLAIN, plainAt)];
+  check('a host-role login that is no host plan\'s is never asked it either', !holdCode(x[0]) && !(x[1].body.held && x[1].body.held.trivia === PAUSED), x);
+  DB = fixture(1, 3); x = [await lobby(PAUSE, 'pause', 'trivia'), await button(PAUSE, 'pause')]; DB.vp_games = []; x.push(await game(PAUSE, 'pause', 'trivia'));
+  check('paused an hour ago in the middle of its night: the next round\'s lobby opens, Start is past the hold, the button works', x[0].status === 200 && x[0].body.session_id === S.pause && !x[1].body.held && !holdCode(x[2]), x);
+  DB = fixture(1, 3); clear(); x = await lobby(PAUSE, 'pause', 'trivia');
+  check('paused an hour ago, that night closed: a new night is refused', holdCode(x) && DB.vp_sessions.length === 0, x);
+  DB = fixture(48, 1); clear(); x = await lobby(PEND, 'pend', 'trivia', { demo: true });
+  check('a demo is not a night: a host setting up still opens one', x.status === 200, x);
+  ENV.VPH_HOST_PLAN = ''; DB = fixture(48, 1); clear(); x = await lobby(PAUSE, 'pause', 'trivia'); ENV.VPH_HOST_PLAN = '1';
+  check('the host plan switch off: the lobby opens as before', x.status === 200, x);
 })().catch(function (e) { bad++; print('  FAIL crashed: ' + e + '\n' + (e && e.stack)); }).then(function () {
   print('');
   if (bad) print(bad + ' of ' + ran + ' CHECKS FAILED'); else print('ALL ' + ran + ' CHECKS PASSED');

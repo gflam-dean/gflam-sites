@@ -2024,6 +2024,7 @@ async function handleCreateSession(request, env, json) {
      read at all with no format or a demo. */
   const lockWhy = {};   // filled only when the caller IS the host or their team there (venueHostPlanHeld's why)
   const heldHere = (b.format && b.demo !== true) ? await venueHostPlanHeldFormats(env, venueId, authUserId, staff, lockWhy) : null;
+  if (!heldHere && !lockWhy.owner && b.demo !== true && (lobbyFormat(b.format) === 'trivia' || lobbyFormat(b.format) === 'musical_bingo')) { const hp = await venueHostReadHold(env, venueId, authUserId, null, staff, _vrow.row); if (hp) return json(hp, 403); }   // a held host opens no trivia or musical bingo lobby (28 Dec 2026)
 
   // Idempotent open: the schema allows only ONE live session per venue
   // (partial unique index vp_sessions_one_live_per_venue). If the host already
@@ -3978,8 +3979,8 @@ async function signingHostVenue(request, env) {
   const rows = await sbGet(env, 'vp_venues', 'slug=eq.' + enc(slug) + '&select=id,broadcast_enforce&limit=1');
   const venue = rows && rows[0];
   if (!venue) throw httpError(404, 'Venue not found');
-  await requireStaff(env, authUserId, venue.id);
-  return { venue: venue, body: b, held: await venueHostReadHold(env, venue.id, authUserId, null) };
+  const staff = await requireStaff(env, authUserId, venue.id);
+  return { venue: venue, body: b, held: await venueHostReadHold(env, venue.id, authUserId, null, staff) };
 }
 
 /* POST /host/signing/private  { slug }
@@ -7639,6 +7640,7 @@ async function handleHostGame(request, env, json) {
   if (!isDemoSession(session) && (isTrivia || isMusical)) {
     const held = await venueHostPlanHold(env, session.venue_id, isTrivia ? 'trivia' : 'musical', authUserId, staff);
     if (held) return json({ error: held, code: 'host_plan_game' }, 403);
+    const hp = await venueHostReadHold(env, session.venue_id, authUserId, null, staff, _vrow.row); if (hp) return json(hp, 403);   // a held host starts neither (28 Dec 2026)
   }
   /* Keep the basics: no trivia or musical bingo once the venue is on it (venueKeepBasicsHold, OFF unless VPB_KEEP_PLAN). */
   if (!isDemoSession(session) && (isTrivia || isMusical) && String(env.VPB_KEEP_PLAN || '') === '1') {
@@ -8406,6 +8408,10 @@ async function handleHostedBy(request, env, json) {
   const heldT = (heldG && heldG.indexOf('trivia') >= 0) ? HOST_PLAN_HOLD_MSG : null;
   const heldM = (heldG && heldG.indexOf('musical') >= 0) ? HOST_PLAN_HOLD_MSG : null;
   if (heldT || heldM) json = withHostPlanHeld(json, { trivia: heldT || null, musical: heldM || null });
+  else {   // a held host's own console: both buttons grey, with the words its start is refused with (venueHostReadHold)
+    const hp = await venueHostReadHold(env, venueId, authUserId, null, staff);
+    if (hp) json = withHostPlanHeld(json, { trivia: hp.error, musical: hp.error });
+  }
   const none = { trivia: null, musical: null };
   if (!staff || staff.is_admin) return json(none);
   let sw = null, card = null;
@@ -12123,8 +12129,8 @@ async function handleHostTriviaBoard(request, env, json) {
   const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(gameId) + '&select=id,session_id,format');
   if (!games.length) return json({ error: 'Game not found' }, 404);
   const session = await getSession(env, games[0].session_id);
-  await requireStaff(env, authUserId, session.venue_id);          // ENFORCED: staff at the game's venue
-  { const hp = await venueHostReadHold(env, session.venue_id, authUserId, session); if (hp) return json(hp, 403); }   // a held host plan login reads no player names (audit 28 Dec B2)
+  const staff = await requireStaff(env, authUserId, session.venue_id);          // ENFORCED: staff at the game's venue
+  { const hp = await venueHostReadHold(env, session.venue_id, authUserId, session, staff); if (hp) return json(hp, 403); }   // a held host plan login reads no player names (audit 28 Dec B2)
   if (games[0].format !== 'trivia') return json({ error: 'Not a trivia game' }, 400);
   const board = await sbGet(env, 'v_vp_trivia_leaderboard',
     'game_id=eq.' + enc(gameId) + '&select=player_id,display_name,points&order=points.desc&limit=50');
@@ -17617,6 +17623,7 @@ async function venueHostPubGameHold(env, venueId, authUserId, staff, row, opts) 
       host = Array.isArray(owner) ? owner[0] : null;
       if (!host) return { error: HOST_PUB_NOT_HERE_MSG, code: 'host_pub_not_on_plan' };
     }
+    if (why) why.status = host.status;   // which words a held host reads (venueHostReadHold)
     if (host.status !== 'active' || host.plan_on !== true) return { error: HOST_PUB_PAUSED_MSG, code: 'host_plan_not_running' };
     if (why) why.plan = true;
     if (tick && VPH_HOST_PUB_GAMES_TICK && ('compliance_accepted_at' in v) && !v.compliance_accepted_at) return { error: HOST_PUB_TICK_MSG, code: 'host_pub_terms_first' };
@@ -17637,11 +17644,22 @@ async function venueHostPubGameHold(env, venueId, authUserId, staff, row, opts) 
    the hold began, for a night that was open BEFORE it began: an open session (the game's own, for the board), or a members
    draw picked from. The hold began at vp_host_accounts.updated_at (every pause and billing switch writes it), so a night the
    held host opens afterwards does not count. Setting up (pending) has no night to finish. A failed carry-on read is held; a
-   failed hold read answers "not held", as every host plan hold does. */
-async function venueHostReadHold(env, venueId, authUserId, session) {
-  const hp = await venueHostPubGameHold(env, venueId, authUserId, null, null, { tick: false });
+   failed hold read answers "not held", as every host plan hold does.
+   AND A HELD HOST STARTS NO TRIVIA OR MUSICAL BINGO (28 Dec 2026, the build default for Dean's question; he can reverse it):
+   Open lobby and /host/game ask this too, a demo aside, and /host/hosted-by greys the console's button with the same words.
+   Without it the night would start with no TV key, and a TV that checks signatures would ignore it. The next round of a night
+   that was open before the hold still starts. The words are the billing Worker's own refusal (vphCanEdit) and the host page's
+   (host-plan.html STATUS_WORDS). staff: the caller's requireStaff row, so an owner, a manager or HQ costs no read; row: its
+   vp_venues row, when it has one. */
+const HOST_PLAN_PAUSED_MSG = 'Your host plan is paused, so nothing can be changed just now. Call us to start it again.';
+const HOST_PLAN_PENDING_MSG = 'Your host plan is still being set up. We\'ll be in touch.';
+async function venueHostReadHold(env, venueId, authUserId, session, staff, row) {
+  if (staff && (staff.is_admin || staff.role === 'owner' || staff.role === 'manager')) return null;
+  const why = {};
+  const hp = await venueHostPubGameHold(env, venueId, authUserId, null, row || null, { tick: false, why: why });
   if (!hp || hp.code !== 'host_plan_not_running') return hp;
-  return (await vphNightOpenAtHold(env, venueId, session)) ? null : hp;
+  if (await vphNightOpenAtHold(env, venueId, session)) return null;
+  return { error: why.status === 'pending' ? HOST_PLAN_PENDING_MSG : HOST_PLAN_PAUSED_MSG, code: hp.code };
 }
 async function vphNightOpenAtHold(env, venueId, session) {
   try {
