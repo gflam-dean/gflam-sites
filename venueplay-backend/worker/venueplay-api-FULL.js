@@ -8921,6 +8921,11 @@ async function vpaSmsRecordOptOut(env, toE164, venueId) {
   if ((await vpaSmsOptOutState(env, toE164)) === 'yes') return;
   await vpaAudit(env, { actorId: null, label: 'Mobile Message (opted out)' }, VPA_SMS_OPTOUT_ACTION, 'sms:' + toE164, { venue_id: venueId || undefined, to_last3: String(toE164).slice(-3) });
 }
+/* Did a failed send DEFINITELY reach nobody (review of A12-6, 28 Dec 2026)? Blocked, a 4xx, no provider, never attempted, or a
+   2xx that names a failure. A 5xx, a 2xx whose body could not be read and no answer at all may have been delivered. */
+function vpaSmsDefiniteNo(r) {
+  return !!(r && !r.ok) && (!!r.blocked || /^(4\d\d\b|no provider|opted out|backup cannot carry|2\d\d (?!success)[a-z])/.test(String(r.status)));
+}
 /* One text. { ok, id, provider } or { ok:false, blocked?, status }. Mobile Message first, ClickSend only as a backup. */
 /* opts.noBackup (host nudge texts only, review S1 19 Dec 2026): a Mobile Message failure sends nothing. The ClickSend backup cannot carry
    the opt-out link ("Reply STOP" cannot work from a business-name sender), so a text that needs one is never sent by it. No option: as ever. */
@@ -9012,7 +9017,17 @@ async function vpaAutopilotProspectNudgeSms(request, env, json) {
     if (!done.ok) return json({ error: 'Could not check whether this text already went, so nothing was sent. It stays queued.', held: true }, 503);
     const went = done.rows.find((x) => x.action === 'prospect_nudge_sms_step_sent');
     if (went) return json({ ok: true, to_last3: (went.detail && went.detail.to_last3) || '', purpose: purpose, already: true });
-    if (done.rows.some((x) => !(Date.now() - Date.parse(x.created_at) > 86400000))) return json({ error: 'This text may already have gone (a send was started and never confirmed), so it was not sent again. Check HQ audit and the Mobile Message sent log.', refused: true }, 400);
+    /* The claim could not be marked afterwards: the venue's own 'sent' row (written separately) says it went. */
+    if (done.rows.length) {
+      const log = await vpaMrGet(env, 'vp_admin_audit', 'action=eq.prospect_nudge_sms_sent&target=eq.' + encodeURIComponent('venue:' + venueId) + '&select=detail&order=created_at.desc&limit=20');
+      if (!log.ok) return json({ error: 'Could not check whether this text already went, so nothing was sent. It stays queued.', held: true }, 503);
+      const row = log.rows.find((x) => x.detail && x.detail.once === once);
+      if (row) return json({ ok: true, to_last3: row.detail.to_last3 || '', purpose: purpose, already: true });
+    }
+    /* UNCONFIRMED (the provider gave no clear answer): HELD for a day, never answered as refused (the Mac would mark it not sent
+       for good over a short outage), then tried once more. Two that were never confirmed: no third. */
+    if (done.rows.length >= 2) return json({ error: 'This text was tried twice and never confirmed, so it is not sent again. Check HQ audit and the Mobile Message sent log.', refused: true }, 400);
+    if (done.rows.some((x) => !(Date.now() - Date.parse(x.created_at) > 86400000))) return json({ error: 'This text may already have gone (a send was started and never confirmed). It is held for a day, then tried once more.', held: true }, 503);
   }
   if (!vpaQuietProspect(p)) return await refuse('Somebody at ' + (p.name || 'the venue') + ' has signed in since, so no text was sent.');
   const to = vpaNormaliseMobileAU(p.mobile || p.phone || '');
@@ -9068,7 +9083,7 @@ async function vpaAutopilotProspectNudgeSms(request, env, json) {
   let r;
   try { r = await vpaSendSms(env, to, body, (purpose === 'yes_reply' ? 'yes-' : 'nudge-') + venueId.slice(0, 8)); } catch (_) { r = { ok: false, status: 'unreachable' }; }
   if (r.ok) await settle('prospect_nudge_sms_step_sent', { to_last3: to.slice(-3) });
-  else if (!/unreachable/.test(String(r.status))) await settle('prospect_nudge_sms_released', { status: String(r.status || '') });   // the provider answered no: nothing reached them
+  else if (vpaSmsDefiniteNo(r)) await settle('prospect_nudge_sms_released', { status: String(r.status || '') });   // a definite no: nothing reached them
   if (!r.ok && r.blocked) {
     if (!minted.short) await vpaProspectRetireLink(env, await vpaSigninTokenHash(token));   // never the prospect's one link
     await vpaSmsRecordOptOut(env, to, venueId);
@@ -9077,9 +9092,9 @@ async function vpaAutopilotProspectNudgeSms(request, env, json) {
   if (!r.ok) {
     if (!minted.short) await vpaProspectRetireLink(env, await vpaSigninTokenHash(token));   // never the prospect's one link
     await vpaAudit(env, actor, 'prospect_nudge_sms_refused', 'venue:' + venueId, { reason: 'provider ' + (r.status || 'unreachable') });
-    return json({ error: 'The text did not send (the SMS provider said ' + (r.status || 'nothing') + '). Nothing reached them.' }, 502);
+    return json({ error: 'The text did not send (the SMS provider said ' + (r.status || 'nothing') + '). ' + (!once || vpaSmsDefiniteNo(r) ? 'Nothing reached them.' : 'It may have reached them, so it is held.') }, 502);
   }
-  await vpaAudit(env, actor, 'prospect_nudge_sms_sent', 'venue:' + venueId, { name: p.name, to_last3: to.slice(-3), id: r.id || undefined, purpose: purpose });
+  await vpaAudit(env, actor, 'prospect_nudge_sms_sent', 'venue:' + venueId, { name: p.name, to_last3: to.slice(-3), id: r.id || undefined, purpose: purpose, once: once || undefined });
   if (neverLock) await vpaAudit(env, actor, 'prospect_never_sms_sent', neverLock, { venue_id: venueId, step: b.step, name: p.name, to_last3: to.slice(-3) });
   return json({ ok: true, to_last3: to.slice(-3), purpose: purpose });
 }
@@ -12694,7 +12709,7 @@ async function vpaProspectLinkEndedTicket(env, r) {
  *   - through Mobile Message (ClickSend only as a backup), only while PROSPECT_SMS_ON is "on"; off, the email
  *     still goes and HQ is told no text went. A number that opted out is never texted (vpaSmsOptedOut)
  *   - from venueplay, says who it is from, carries Mobile Message's opt-out link ({optout}), no long dash
- *   - 9am to 8pm Brisbane, never a Sunday (vpaSmsAllowedAt). Outside those hours it is QUEUED for the next
+ *   - 9am to 8pm on the venue's clock, never a Sunday (vpaSmsAllowedAt). Outside those hours it is QUEUED for the next
  *     allowed time (vp_signin_texts, migration 152) and HQ is shown when; the hourly trigger sends it
  *     (vpaSigninTextSweep), making its link at that moment, still ending with the email's. Before migration
  *     152 there is no queue: nothing is queued, the email has gone, and HQ is told to press again after 9am.
@@ -32546,7 +32561,8 @@ async function vpaSendStaffWelcomeSms(env, mobile, opts) {   // opts.isManager i
       /* A REFUSED TEXT IS SAID AND FREES THE DAY (audit 28 Dec 2026, A12-7): the result was only read for "blocked", so a refusal
          went unrecorded and the claim stopped the owner's next press for 24 hours. No answer at all (the catch below) keeps the
          claim: it may have gone. */
-      else if (res && (!res.ok || (st && st !== 'success'))) {
+      /* Only a definite no frees the day: a 5xx or an unreadable answer may have delivered (review, 28 Dec). */
+      else if (res && ((res.status >= 400 && res.status < 500) || (res.ok && st && st !== 'success'))) {
         await vpaAudit(env, { actorId: null, label: 'automatic (staff welcome text)' }, 'staff_welcome_sms_failed', 'sms:' + toE164, { to_last3: toE164.slice(-3), status: String(res.status || '') + (st ? ' ' + st : '') });
         if (mine.id != null) await vpaDelete(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(mine.id)).catch(() => null);
       }
