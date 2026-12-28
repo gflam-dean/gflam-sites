@@ -3750,5 +3750,9 @@
  "tools/test-both-owners-purge-22dec.js": {
   "checks": 13,
   "counted_by": "lines"
+ },
+ "venueplay-backend/worker/host-gameon-draws-28dec.test.js": {
+  "checks": 26,
+  "counted_by": "lines"
  }
 }

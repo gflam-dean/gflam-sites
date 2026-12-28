@@ -40660,18 +40660,50 @@ async function vphAdminVenueTakeover(request, env, json) {
 /* Is a game open at this venue now? The same three statuses every "game on now" read uses (lobby, running or paused:
    findRunningGame, coasterLiveSet and the help desk's urgent rule), opened in the last VPH_GAME_ON_HOURS (as
    coasterLiveSet: a night left open from an earlier day is not a game on now). One limited read, a second for the
-   venue's name only when one is found. Answers null or { name, started } (started = the session's created_at).
-   Throws when the session read fails: the caller then changes nothing. */
+   venue's name only when one is found. Answers null or { name, started, kind } (started = the session's created_at).
+   Throws when a read fails: the caller then changes nothing.
+   DRAWS THAT OPEN NO SESSION (audit A10-S5, 28 Dec 2026): the game Worker runs two live things that vp_sessions never
+   sees, and since row 856 a host runs both, so taking the pub off (or off a team host) mid-draw cut the console:
+     - a STANDALONE number bingo draw (real balls or the server's): a vp_bingo_draws row with no session_id that is not
+       finished (finished_at null). A draw WITH a session is that night's and is already asked through the session (and
+       the session's close finishes it), so it is not read twice. The game Worker has no stale cut-off for a draw with
+       no session (the 3am sweep finishes only a session's draws), so this uses vp_sessions' own: opened in the last
+       VPH_GAME_ON_HOURS. A stuck row from an earlier night never blocks.
+     - a MEMBERS DRAW: it opens no session (game membersRulesGate). The game Worker counts a draw as still running
+       tonight when it had a pick (vp_member_draw_results.drawn_at) in the last VPH_HOST_DRAW_RUNNING_MS, 6 hours
+       (game VPH_HOST_DRAW_RUNNING_MS, the same value); this reads the same field with the same window. There is no
+       "ended" state for a members draw night in that Worker, so the window is the cut-off.
+   Not read: a raffle (Open lobby, so a session); the purchase raffle draw (one request after entries close, nothing
+   left running); Jag the Joker (parked off the Worker). Sessions are asked FIRST and answered exactly as before. */
 const VPH_GAME_ON_HOURS = 12;
+const VPH_GAME_ON_DRAW_MS = 6 * 60 * 60 * 1000;   // game VPH_HOST_DRAW_RUNNING_MS: a members draw picked from in the last 6 hours is still running
 const VPH_GAME_ON_UNKNOWN = 'Nothing was changed: could not check for a game running at this venue just now. Try again.';
 async function vphGameOn(env, venueId) {
   const since = new Date(Date.now() - VPH_GAME_ON_HOURS * 36e5).toISOString();
-  const s = (await vphRead(env, 'vp_sessions', 'venue_id=eq.' + encodeURIComponent(venueId) + '&status=in.(lobby,running,paused)&created_at=gte.' +
+  const vq = 'venue_id=eq.' + encodeURIComponent(venueId);
+  let started = null, kind = 'session';
+  const s = (await vphRead(env, 'vp_sessions', vq + '&status=in.(lobby,running,paused)&created_at=gte.' +
     encodeURIComponent(since) + '&order=created_at.desc&select=id,created_at&limit=1'))[0];
-  if (!s) return null;
+  if (s) started = s.created_at;
+  if (!s) {
+    const d = (await vphRead(env, 'vp_bingo_draws', vq + '&session_id=is.null&finished_at=is.null&created_at=gte.' +
+      encodeURIComponent(since) + '&order=created_at.desc&select=id,created_at&limit=1'))[0];
+    if (d) { started = d.created_at; kind = 'bingo_draw'; }
+  }
+  if (!started) {
+    const md = await vphRead(env, 'vp_member_draws', vq + '&select=id&order=id.asc&limit=200');
+    const ids = md.map(function (x) { return String((x && x.id) || ''); }).filter(Boolean);
+    if (ids.length) {
+      const drawSince = new Date(Date.now() - VPH_GAME_ON_DRAW_MS).toISOString();
+      const r = (await vphRead(env, 'vp_member_draw_results', 'draw_id=in.(' + ids.map(encodeURIComponent).join(',') + ')&drawn_at=gte.' +
+        encodeURIComponent(drawSince) + '&order=drawn_at.desc&select=draw_id,drawn_at&limit=1'))[0];
+      if (r) { started = r.drawn_at; kind = 'members_draw'; }
+    }
+  }
+  if (!started) return null;
   let name = '';
   try { name = String(((await vphRead(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=name&limit=1'))[0] || {}).name || ''); } catch (e) { name = ''; }
-  return { name: name, started: s.created_at };
+  return { name: name, started: started, kind: kind };
 }
 /* "7:40 pm" in Brisbane (no daylight saving), or '' for a time that cannot be read. */
 function vphClock(iso) {
