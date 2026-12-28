@@ -168,12 +168,55 @@ check('no row, a bill for more than is now billed (made before the cancel): stay
 hook('invoice.paid', bill(END, 100));
 check('no row, a bill for the number without that pub: switched off', venueNamed('Second Pub').status === 'suspended', venueNamed('Second Pub'));
 two(); cancel(V2); backdate('venue_cancel_scheduled', START - DAY);
-hook('invoice.paid', bill(START, 100, { lines: { data: [{ type: 'invoiceitem', subscription: 'sub_1', amount: 800, quantity: 4, period: { start: NOW, end: NOW } }] } }));
+hook('invoice.paid', bill(START, 100, { billing_reason: 'manual', lines: { data: [{ type: 'invoiceitem', subscription: 'sub_1', amount: 800, quantity: 4, period: { start: NOW, end: NOW } }] } }));
 check('a bill with no plan line on it (extras) switches nobody off', on(venueNamed('Second Pub')), venueNamed('Second Pub'));
 hook('invoice.paid', bill(START, 100, { lines: { has_more: true, data: [{ type: 'invoiceitem', subscription: 'sub_1', amount: 800, quantity: 4 }] } }));
 check('a renewal with more lines than the event carries is still read as the renewal it is', venueNamed('Second Pub').status === 'suspended', venueNamed('Second Pub'));
 
+two(); cancel(V2); backdate('venue_cancel_scheduled', START - DAY); p = bill(START, 100);
+p.lines.data = [{ parent: { type: 'subscription_item_details', subscription_item_details: { proration: true } }, quantity: 10, amount: 500, period: { start: START - 5 * DAY, end: START } },
+  { parent: { type: 'subscription_item_details', subscription_item_details: { proration: false } }, quantity: 100, amount: 30000, period: { start: START, end: END } }];
+check('Stripe\'s newer line shape: a proration beside the plan line is not taken for it', vpbPlanLineIndex(p) === 1, vpbPlanLineIndex(p));
+p.lines.data.push(p.lines.data[1]); hook('invoice.paid', p);
+check('...and a renewal with two plan lines is still a renewal: the cancelled pub goes off', venueNamed('Second Pub').status === 'suspended', venueNamed('Second Pub'));
+
+section('M1. LEFT, CAME BACK, THEN CANCELLED OR CUT AGAIN (review R-M1)');
+function row(action, id, s, detail) { DB.vp_admin_audit.push({ id: 'zz' + (++S.n), action: action, target: 'venue:' + id, created_at: iso(s), detail: detail || {} }); }
+function leftAndBack(name, id, how) { var v = venueNamed(name); v.status = 'suspended'; v.suspended_reason = 'cancelled'; v.closed_at = iso(START - 40 * DAY); S.sub.ends = false;
+  settle(vpbRestartSwitchOn(ENV, 'f1', id, how, how === 'joined' ? null : 'sub_1', how === 'joined' ? null : 'cus_1')); row('venue_restarted', id, START - 10 * DAY); }
+two(); cancel(V2); backdate('venue_cancel_scheduled', START - 60 * DAY); leftAndBack('Second Pub', V2, 'joined');
+check('(setup) the pub is back on, not cancelling', on(venueNamed('Second Pub')) && !venueNamed('Second Pub').cancel_at_period_end, venueNamed('Second Pub'));
+cancel(V2); hook('invoice.paid', bill(START, 150));
+check('one pub of a group: cancelled again this month, this month\'s bill paid: stays on', on(venueNamed('Second Pub')), venueNamed('Second Pub'));
+one(100); cancel(V1); backdate('venue_cancel_scheduled', START - 60 * DAY); leftAndBack('Home Pub', V1, 'new_sub');
+cancel(V1); hook('invoice.paid', bill(START, 100));
+check('a single venue: the same, stays on', on(H()), H());
+one(100); players(40); backdate('players_reduction_scheduled', START - 60 * DAY); leftAndBack('Home Pub', V1, 'new_sub'); S.sub.quantity = 100;
+players(40); hook('invoice.paid', bill(START, 100));
+check('a cut to 40 from before it left, cut to 40 again this month: the 100-player bill keeps the 100-player room', H().max_players === 100 && H().pending_players === 40, H());
+two(); cancel(V2); backdate('venue_cancel_scheduled', START - 60 * DAY); venueNamed('Second Pub').cancel_at_period_end = false; row('venue_readded', V2, START - 10 * DAY);
+cancel(V2); hook('invoice.paid', bill(START, 150));
+check('added again from the Add a venue form: the old cancel is over too, stays on', on(venueNamed('Second Pub')), venueNamed('Second Pub'));
+one(100); row('players_reduction_scheduled', V1, START - 60 * DAY, { from: 80, to: 40 }); row('plan_uplift_after_three_big_nights', V1, START - 20 * DAY, { from: 40, to: 100 });
+players(40); hook('invoice.paid', bill(START, 100));
+check('an old cut long since applied, the plan moved up, then cut to the same number: the room stays for the month paid', H().max_players === 100 && H().pending_players === 40, H());
+
+section('M1. CHANGED AGAIN AFTER THE RENEWAL BILL WAS MADE (review R-S1)');
+one(100); players(40); backdate('players_reduction_scheduled', START - DAY); players(39);
+hook('invoice.paid', bill(START, 40));
+check('billed 40, changed to 39 before paying: the room is the 40 that was billed, 39 waits for the next bill', H().max_players === 40 && H().pending_players === 39 && S.sub.quantity === 39, H());
+hook('invoice.paid', bill(END, 39));
+check('...and the next bill brings it to 39', H().max_players === 39 && H().pending_players === null, H());
+one(100); players(40); backdate('players_reduction_scheduled', START - DAY); players(39);
+hook('invoice.paid', bill(START, 100));
+check('...but a bill made for 100 is not taken for the 40', H().max_players === 100 && H().pending_players === 39, H());
+two(); cancel(V2); backdate('venue_cancel_scheduled', START - DAY); call('/account/cancel-venue', OWNER, { venue_id: V2, undo: true }); cancel(V2);
+hook('invoice.paid', bill(START, 100));
+check('a pub left off the bill, kept and cancelled again before it is paid: goes off, as billed', venueNamed('Second Pub').status === 'suspended', venueNamed('Second Pub'));
+
 section('M1. THE LAST NIGHT IS NOT CUT SHORT BY A CLOSING BILL');
+one(100); cancel(V1); hook('invoice.paid', bill(END, 100, { lines: { data: [{ type: 'invoiceitem', amount: 800, quantity: 4 }] } }));
+check('a closing bill of extras that lands before Stripe says the subscription ended: the venue stays on', on(H()), H());
 one(100); cancel(V1); S.sub.status = 'canceled';
 hook('customer.subscription.deleted', { id: 'sub_1', customer: 'cus_1', status: 'canceled', cancel_at_period_end: true });
 check('(setup) the subscription ends: the venue is on, marked for its last night', H().status === 'active' && H().suspended_reason === 'ending', H());

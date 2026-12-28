@@ -19152,6 +19152,7 @@ function vpbPlanLineIndex(invoice) {
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i] || {};
     if (l.proration === true) continue;
+    if (l.parent && l.parent.subscription_item_details && l.parent.subscription_item_details.proration === true) continue;   // the newer API shape
     if (l.invoice_item || l.type === 'invoiceitem'
         || (l.parent && l.parent.type === 'invoice_item_details')) continue;
     const isSub = l.type === 'subscription' || !!l.subscription_item
@@ -27914,6 +27915,7 @@ const VPA_AUDIT_SAY = {
   discount_removed: function (d, at) { return 'Took a discount off ' + at + '.'; },
   players_increased: function (d, at) { return 'Raised ' + at + '\'s players' + (d.from != null ? ' from ' + d.from + ' to ' + d.to : '') + '.'; },
   players_reduction_scheduled: function (d, at) { return 'Lowered ' + at + '\'s players from their next bill' + (d.to != null ? ' (to ' + d.to + ')' : '') + '.'; },
+  players_change_failed: function (d, at) { return 'A change to ' + at + '\'s players' + (d.wanted != null ? ' (to ' + d.wanted + ')' : '') + ' did not go through at Stripe.'; },
   players_reduction_cancelled: function (d, at) { return 'Cancelled a planned drop in ' + at + '\'s players.'; },
   player_removed: function (d, at) { return 'Removed a player\'s details from ' + at + '\'s list, at their request.'; },
   optin_exported: function (d, at) { return 'Downloaded ' + at + '\'s player list' + (d.rows != null ? ' (' + d.rows + ' people)' : '') + '.'; },
@@ -28769,44 +28771,43 @@ async function vpbSetReminders(request, env, json) {
    it used to be applied on ANY paid bill: an owner who pressed Cancel and then paid this month's overdue bill was switched off on the
    spot, 27 days before the end of the month they had just paid for (Terms: it runs to the end of the period you have paid for).
    -> { start (ms, when the period this bill pays for began), players (the number it billed) }, null for what the bill does not say.
-   A bill with no plan line (extras, a closing bill) starts no period. */
-function vpbBillPeriod(invoice) {
+   A bill that is not a renewal and has no plan line (extras) starts no period. */
+function vpbBillPeriod(invoice, billedNow) {
   const i = vpbPlanLineIndex(invoice);
   const l = i >= 0 ? invoice.lines.data[i] : null;
   let start = Number(l && l.period && l.period.start) || 0;
-  // More lines than the event carries: a renewal bill's own period_end is the moment the new period began.
-  if (!start && !l && invoice && invoice.billing_reason === 'subscription_cycle' && invoice.lines && invoice.lines.has_more) start = Number(invoice.period_end) || 0;
+  /* A renewal whose plan line cannot be picked out: its own period_end is the moment the new period began (review R-S2). Not when nobody
+     is left to bill: that is the closing bill of an account that is ending, and its last night is not ours to cut short. */
+  if (!start && billedNow > 0 && invoice && invoice.billing_reason === 'subscription_cycle') start = Number(invoice.period_end) || 0;
   const q = Number(l && l.quantity);
   return { start: start > 0 ? start * 1000 : null, players: q > 0 ? q : null };
 }
-/* When the cancel or cut now on this venue was asked for, from its trail: the oldest row of the unbroken newest run that says the
-   same thing (pressing Cancel twice does not move it). null when the trail does not say. */
-async function vpbChangeAskedAt(env, v) {
-  const cancel = !!v.cancel_at_period_end;
-  const acts = cancel ? 'venue_cancel_scheduled,venue_cancel_undone'
-    : 'players_reduction_scheduled,players_reduction_cancelled,players_increased,players_increase_undone';
-  const rows = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + v.id) + '&action=in.(' + acts + ')'
-    + '&order=created_at.desc,id.desc&limit=50&select=action,created_at,detail');
-  let at = null;
-  for (const r of (rows || [])) {
-    const same = cancel ? r.action === 'venue_cancel_scheduled'
-      : (r.action === 'players_reduction_scheduled' && r.detail && parseInt(r.detail.to, 10) === parseInt(v.pending_players, 10));
-    if (!same) break;
-    const t = Date.parse(r.created_at);
-    if (isFinite(t)) at = t;
-  }
-  return at;
-}
-/* Has this venue's cancel or cut taken effect with this bill? Yes when the period it pays for began after it was asked for. If the trail
-   cannot say, the bill itself does: a bill for more players than the account is now billed for was made before the change. Anything
-   unknown is NO: a venue is never switched off, or its room cut, on a guess. */
-async function vpbBillFollowsChange(env, v, bill, billedNow) {
+/* Was this venue's cancel or cut in force when the period this bill pays for began? Read from its trail: the newest row before that
+   moment says what the bill was made on, whatever was pressed after (pressing again, or changing the number, moves nothing: review
+   R-S1). A row that wipes the slate (kept, raised, plan moved up, restarted, added again) ends an older cancel or cut (R-M1).
+   -> false (leave the venue as it is), true (the cancel), or the player number to apply. If the trail does not show the change now on
+   the venue, the bill decides: one for more players than are now billed was made before it. Anything unknown is false: a venue is
+   never switched off, or its room cut, on a guess. */
+async function vpbInForce(env, v, bill, billedNow) {
   if (!bill.start) return false;
-  const at = await vpbChangeAskedAt(env, v);
-  if (at != null) return at <= bill.start;
+  const cancel = !!v.cancel_at_period_end, set = cancel ? 'venue_cancel_scheduled' : 'players_reduction_scheduled';
+  const pending = parseInt(v.pending_players, 10) || 0, max = parseInt(v.max_players, 10) || 0;
+  const acts = 'venue_restarted,venue_readded,venue_readded_billing_pending,' + (cancel ? 'venue_cancel_scheduled,venue_cancel_undone'
+    : 'players_reduction_scheduled,players_reduction_cancelled,players_increased,players_increase_undone,plan_uplift_after_three_big_nights');
+  const rows = (await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + v.id) + '&action=in.(' + acts + ')'
+    + '&order=created_at.desc,id.desc&limit=100&select=action,created_at,detail')) || [];
+  const to = (r) => parseInt(r && r.detail && r.detail.to, 10) || 0;
+  if (rows[0] && rows[0].action === set && (cancel || to(rows[0]) === pending)) {
+    const then = rows.filter((r) => Date.parse(r.created_at) <= bill.start)[0];
+    if (!then || then.action !== set) return false;
+    if (cancel) return true;
+    if (to(then) === pending) return pending;
+    // Changed since the bill was made: the bill's own number must prove it was made on the earlier cut.
+    return to(then) > 0 && to(then) < max && billedNow - pending + to(then) === bill.players ? to(then) : false;
+  }
   const yes = bill.players != null && bill.players <= billedNow;
-  console.log('[billing] venue ' + v.id + ': no record of when its ' + (v.cancel_at_period_end ? 'cancel' : 'player cut') + ' was asked for; ' + (yes ? 'applied' : 'left as it is') + ' on this bill');
-  return yes;
+  console.log('[billing] venue ' + v.id + ': no record of when its ' + (cancel ? 'cancel' : 'player cut') + ' was asked for; ' + (yes ? 'applied' : 'left as it is') + ' on this bill');
+  return yes ? (cancel || pending) : false;
 }
 
 /* --- Webhook helper: apply scheduled reductions when an invoice is paid. --- */
@@ -28830,15 +28831,15 @@ async function vpbApplyPendingOnInvoice(env, invoice) {
        at the count the come-back quoted. Nothing here for a venue that has left; its come-back sets its plan. */
     if (vpaAccountHasLeft(venues)) return;
     let changed = false;
-    const bill = vpbBillPeriod(invoice);
     const billedNow = (venues || []).reduce((n, v) => n + vpbBilledPlayers(v), 0);
+    const bill = vpbBillPeriod(invoice, billedNow);
     for (const v of (venues || [])) {
       // Its subscription has ended and it is playing its last night: the 3am sweep switches it off, never a late bill.
       if (v.status === 'active' && v.suspended_reason === 'ending') continue;
       // A venue flagged to cancel has now reached the end of its paid period: suspend it
       // (the kill-switch stops games) but keep the row so it can be reactivated later.
       if (v.cancel_at_period_end && v.status !== 'suspended') {
-        if (!(await vpbBillFollowsChange(env, v, bill, billedNow))) continue;   // C-M1: this bill paid for the period they are in
+        if ((await vpbInForce(env, v, bill, billedNow)) === false) continue;   // C-M1: this bill paid for the period they are in
         /* SAY WHY, AND WRITE IT DOWN. This turned a venue's games off and left
            suspended_reason null, so nothing afterwards could tell a venue stopped by its own
            cancellation from one stopped for not paying. That matters because the undo below
@@ -28863,9 +28864,10 @@ async function vpbApplyPendingOnInvoice(env, invoice) {
         continue;
       }
       if (v.pending_players != null) {
-        if (!v.cancel_at_period_end && !(await vpbBillFollowsChange(env, v, bill, billedNow))) continue;   // C-M1: paid at the old number, so the room stays
+        const cut = v.cancel_at_period_end ? (parseInt(v.pending_players, 10) || 0) : await vpbInForce(env, v, bill, billedNow);
+        if (cut === false) continue;   // C-M1: paid at the old number, so the room stays
         await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(v.id),
-          { max_players: parseInt(v.pending_players, 10) || 0, pending_players: null });
+          { max_players: cut, pending_players: cut === (parseInt(v.pending_players, 10) || 0) ? null : v.pending_players });
         changed = true;
       }
     }
