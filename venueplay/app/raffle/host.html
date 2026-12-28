@@ -102,10 +102,16 @@
 
   .presets{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
   .presets button{border:1px solid var(--line);background:var(--ink-3);color:var(--muted);border-radius:20px;padding:5px 11px;font-size:11.5px;font-weight:600;cursor:pointer;transition:.15s;touch-action:manipulation}
-  .presets button .pn{margin-left:5px;font-weight:800}
+  /* A CHIP NEVER MOVES UNDER THE FINGER (touch run 27 Dec 2026, Jobs rows 886 and 887): five quick taps on a phone added one, because
+     the chip grew a minus and a count, wrapped to the next row and the finger was then over empty space. The minus has its place on
+     every chip (hidden until the prize is on the list) and the count sits on the chip's corner, so a chip is the same size at x0,
+     x1 and x5. The minus's tap target is 44 x 44 px; the pill drawn inside it stays 22 px. */
+  .presets button{position:relative}
+  .presets button .pn{position:absolute;top:-8px;right:-4px;min-width:20px;height:18px;padding:0 5px;border-radius:9px;background:var(--pink);color:#fff;font-size:11px;line-height:18px;text-align:center;font-weight:800;pointer-events:none;box-sizing:border-box}
   .presets button .pn::before{content:"x" attr(data-n)}
-  .presets button .pm::before{content:"\2212"}
-  .presets button .pm{display:inline-flex;align-items:center;justify-content:center;margin-left:7px;min-width:22px;height:22px;border-radius:11px;background:rgba(0,0,0,.25);font-weight:800}
+  .presets button .pm::before{content:"\2212";display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:22px;border-radius:11px;background:rgba(0,0,0,.25)}
+  .presets button .pm{display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;margin:-11px -11px -11px -4px;font-weight:800}
+  .presets button .pm.off{visibility:hidden}
   .presets button:hover{border-color:var(--pink);color:#fff}
   .presets .empty{color:var(--faint);font-size:11.5px;padding:2px 0}
   .rafflepick button{font-size:13px;padding:8px 14px}
@@ -1031,7 +1037,7 @@
     var w=$("prizePresets"); w.innerHTML="";
     if(!G.savedPrizes.length){ var e=document.createElement("span"); e.className="empty"; e.textContent="None yet. Type a prize and it is saved for your venue."; w.appendChild(e); }
     for(var i=0;i<G.savedPrizes.length;i++){ var p=G.savedPrizes[i]; var n=undrawnCount(p); var b=document.createElement("button"); b.type="button"; b.setAttribute("data-p",p);
-      b.innerHTML=esc(p)+(n>1?'<span class="pn" data-n="'+n+'"></span>':'')+(n>0?'<span class="pm" data-minus="1" aria-hidden="true"></span>':'');   // the count and minus are drawn by CSS, so the chip's text stays the prize
+      b.innerHTML=esc(p)+(n>1?'<span class="pn" data-n="'+n+'"></span>':'')+(n>0?'<span class="pm" data-minus="1" aria-hidden="true"></span>':'<span class="pm off" aria-hidden="true"></span>');   // the count and minus are drawn by CSS, so the chip's text stays the prize
       b.setAttribute("aria-label", n>0 ? (p+", "+n+" on tonight's list. Tap to add another") : (p+". Tap to add to tonight's list"));
       if(n>0) b.className="on"; w.appendChild(b); }
   }

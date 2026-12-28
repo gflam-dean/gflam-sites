@@ -1426,6 +1426,7 @@ function musicalPrizeCap(v) {
     function heldSaid(w) { msg.textContent = w; heldGoOn = true; if (opts.first) save.textContent = "Not now, take me to the console"; }
     var save = F.btn(saveWords, "pink", "vpGsSave", function () {
       if (heldGoOn) return done(opts.first ? "later" : "held");
+      var low = belowLeast(rows); if (low) { msg.textContent = low; try { if (msg.scrollIntoView) msg.scrollIntoView({ block: "nearest" }); } catch (e) {} return; }   // rounds a night 0: said, and the screen stays (touch run 27 Dec 2026)
       save.disabled = true; msg.textContent = "";
       var vals = collect(), send = base ? changedOnly(vals, base) : vals;
       /* TRIVIA'S ROUNDS A NIGHT AND QUESTIONS A ROUND (18 Dec 2026, review 1 and 3). Sent only when one of them changed: a save of
@@ -1473,6 +1474,20 @@ function musicalPrizeCap(v) {
       F.foot.appendChild(save);
     }
     return rows;
+  }
+
+  /* A NUMBER UNDER ITS LEAST IS SAID, NOT DROPPED (touch run 27 Dec 2026, Jobs row 887 item 6): rounds a night 0 then Save closed
+     the screen with no word and nothing saved. The first number box typed under its least gives "Rounds a night must be at least
+     1" under the buttons and the screen stays open; an empty box is left to the usual rules. */
+  function belowLeast(rows) {
+    for (var i = 0; i < (rows || []).length; i++) {
+      var r = rows[i], s = r && r.s; if (!s || s.kind !== "number" || s.min == null) continue;
+      var b = r.input && r.input(); if (!b) continue;
+      if (b.offsetParent === null && b.getClientRects && !b.getClientRects().length) continue;   // a setting not shown now (showIf)
+      var v = String(b.value || "").trim(); if (!v) continue;
+      var n = parseInt(v, 10); if (!isNaN(n) && n < s.min) return s.label + " must be at least " + s.min;
+    }
+    return "";
   }
 
   // ---------------------------------------------------------------- the first run
