@@ -66,11 +66,12 @@ function goPage(hash, answer, verify) {
       if (/\/auth\/one-click\/resend$/.test(url)) { var ra = W.resendAnswer || { status: 200, body: { ok: true } };
         if (ra === 'offline') return Promise.reject(new TypeError('offline'));
         return Promise.resolve({ status: ra.status, json: function () { return Promise.resolve(ra.body); } }); }
-      var a = answer || { status: 200, body: { ok: true, token_hash: 'pkce_HASH', type: 'magiclink', venue_id: 'V9' } };
+      var a = (Array.isArray(answer) ? answer.shift() : answer) || { status: 200, body: { ok: true, token_hash: 'pkce_HASH', type: 'magiclink', venue_id: 'V9' } };
+      if (a === 'offline') return Promise.reject(new TypeError('offline'));
       return Promise.resolve({ status: a.status, json: function () { return Promise.resolve(a.body); } }); },
     supabase: { createClient: function () { return { auth: {
       signOut: function (o) { W.order.push('signout ' + (o && o.scope)); return Promise.resolve({ error: null }); },
-      verifyOtp: function (o) { W.verifies.push(o); W.order.push('verify'); return Promise.resolve(verify || { data: { session: { access_token: 'x' }, user: { id: 'u' } }, error: null }); } } }; } }
+      verifyOtp: function (o) { W.verifies.push(o); W.order.push('verify'); var vr = Array.isArray(verify) ? verify.shift() : verify; if (vr === 'offline') return Promise.reject(new TypeError('offline')); return Promise.resolve(vr || { data: { session: { access_token: 'x' }, user: { id: 'u' } }, error: null }); } } }; } }
   };
   if (!goPage.noShared) (new Function('window', SAMETAB))(W.window);
   (new Function('window', ONECLICK))(W.window);
@@ -150,6 +151,27 @@ G6.els.goBtn.click(); settle();
 check('rate-limited: told to wait, the button comes back, the link is not given up on', G6.replaced === null && !gone(G6) && /Wait a few minutes/.test(G6.els.goMsg.textContent) && G6.els.goBtn.disabled === false, G6.els.goMsg.textContent);
 
 /* ============ 2b. no second tap in the tab that just passed the text code (taps audit cut 2, Jobs row 486, 1 Dec 2026) ============ */
+/* A BLIP IS NOT A SPENT LINK (A9 S3, desk breaker 28 Dec 2026): a dropped connection or a Worker/Auth wobble read
+   "already been used or has expired" on the first screen a new venue sees. It keeps the button and says tap again. */
+var BLIP_WORDS = "We couldn't reach venueplay just then. Tap again.";
+function blip(W) { return !gone(W) && W.replaced === null && W.els.goMsg.textContent === BLIP_WORDS && W.els.goBtn.disabled === false && W.els.goBtn.textContent === 'Open my venueplay'; }
+var B1 = goPage('#t=' + TOKEN_A, ['offline']); B1.els.goBtn.click(); settle();
+check('no connection on the tap: not "used or expired"; the button stays and says tap again', blip(B1), [gone(B1), B1.els.goMsg.textContent]);
+B1.els.goBtn.click(); settle();
+check('and the second tap signs in', B1.replaced === '/app/' && B1.calls.length === 2, [B1.replaced, B1.calls.length]);
+var B2 = goPage('#t=' + TOKEN_A, { status: 503, body: { ok: false, retry: true } }); B2.els.goBtn.click(); settle();
+check('the Worker answers 503: the same, tap again', blip(B2), [gone(B2), B2.els.goMsg.textContent]);
+var B3 = goPage('#t=' + TOKEN_A, { status: 500, body: {} }); B3.els.goBtn.click(); settle();
+check('the Worker answers 500: the same, tap again', blip(B3), [gone(B3), B3.els.goMsg.textContent]);
+var B4 = goPage('#t=' + TOKEN_A, null, ['offline']); B4.els.goBtn.click(); settle();
+check('the connection drops at the sign-in step: tap again, never "used"', blip(B4), [gone(B4), B4.els.goMsg.textContent]);
+B4.els.goBtn.click(); settle();
+check('the second tap finishes with the hash already held: the link is not posted again (it may be spent)', B4.replaced === '/app/' && B4.calls.length === 1 && B4.verifies.length === 2 && !!B4.ls.vpShiftStart, [B4.replaced, B4.calls.length, B4.verifies.length]);
+var B5 = goPage('#t=' + TOKEN_A, null, [{ data: { session: null }, error: { name: 'AuthRetryableFetchError', status: 0, message: 'Failed to fetch' } }]); B5.els.goBtn.click(); settle();
+check('supabase-js hands a network fault back as AuthRetryableFetchError: tap again', blip(B5), [gone(B5), B5.els.goMsg.textContent]);
+var B6 = goPage('#t=' + TOKEN_A, null, [{ data: { session: null }, error: { name: 'AuthApiError', status: 403, message: 'Token has expired or is invalid' } }]); B6.els.goBtn.click(); settle();
+check('a real refusal from Auth (403) is still the spent-link page', gone(B6) && B6.replaced === null, [gone(B6), B6.els.goMsg.textContent]);
+
 section('2b. The tab that just passed the text code opens the console with no second tap; an emailed link still waits for one');
 var START_JS = readFile('venueplay/app/vp-start.js');
 var QUICK_JS = readFile('venueplay/app/vp-quick.js');
@@ -776,6 +798,24 @@ function freshLink(ttlMs, venueId, userId) {   // a second link for the same log
   check('...and without the letters the page is exactly as before: no call to us, the normal code', sc3.posts.length === 0 && sc3.otps.length === 1 && sc3.otps[0].phone === '+61433444555' && !sc3.otps[0].options, sc3);
   var GW = {}; (new Function('window', ONECLICK))(GW);
   check('the go page takes only the long one-tap token: the short letters are not a token there', GW.VPOneClick.parse('#t=ab2cd7kmnpqr').t === '' && GW.VPOneClick.parse('#t=' + TOKEN_A).t === TOKEN_A);
+
+  section('1d. A database or Auth wobble is a 503 "try again", never "used or expired", and never costs the link (A9 S3)');
+  world(); await vpaHandleProspect(as(ADMIN, CAZ), ENV, J);
+  var bt = tokenOf(sent[0].html); AUTH[0].phone = '61452510904';
+  var brow = function () { return DB.vp_signin_links[0]; };
+  FAIL['vp_signin_links:GET'] = 1;
+  var w1 = await vpaHandleOneClick(click(bt), ENV, J);
+  check('the link read fails: 503, the link unspent', w1.status === 503 && w1.body.ok === false && !brow().used_at, [w1, brow()]);
+  var keepFetch = globalThis.fetch;
+  globalThis.fetch = function (url, opts) { return String(url).indexOf('/auth/v1/admin/generate_link') !== -1 ? RS(500, {}) : keepFetch(url, opts); };
+  var w2 = await vpaHandleOneClick(click(bt), ENV, J);
+  check('Auth will not make the sign-in: 503, and the one-use link is put back', w2.status === 503 && w2.body.ok === false && !brow().used_at, [w2, brow()]);
+  globalThis.fetch = keepFetch;
+  FAIL['vp_venue_staff:GET'] = 1;
+  var w3 = await vpaHandleOneClick(click(bt), ENV, J);
+  check('the staff read fails: 503, the link put back', w3.status === 503 && !brow().used_at, [w3, brow()]);
+  var w4 = await vpaHandleOneClick(click(bt), ENV, J);
+  check('the next tap signs in, and spends it', w4.status === 200 && w4.body.ok === true && !!brow().used_at, w4);
 
   section('1c. Without migration 123 the prospect is still set up, and the button opens the page that emails them a link (never the email sign-in)');
   world(); MIG123 = false;

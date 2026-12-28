@@ -12237,6 +12237,9 @@ function vpaOneClickUrl(site, token, email) {
 }
 async function vpaHandleOneClick(request, env, json) {
   const GONE = { ok: false };
+  /* A BLIP IS NOT A SPENT LINK (A9 S3, 28 Dec 2026): a read or Auth that will not answer is 503, so /app/go says
+     "tap again"; 410 is only for a link that really will not open. */
+  const BLIP = { ok: false, retry: true };
   const ip = request.headers.get('cf-connecting-ip') || '';
   if (ip && !(await helpIpLimit(env, 'oneclick', ip, VPA_ONECLICK_PER_IP, 600))) return json({ ok: false, busy: true }, 429);
   const _b = await vpaBody(request, json);
@@ -12259,8 +12262,10 @@ async function vpaHandleOneClick(request, env, json) {
     const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_signin_links?' + live + '&select=auth_user_id,venue_id&limit=2', { headers: vpaHeaders(env) });
     if (res.ok) rows = await res.json().catch(() => null);
   } catch (_) { rows = null; }
-  if (!Array.isArray(rows) || rows.length !== 1) return json(GONE, 410);
+  if (!Array.isArray(rows)) return json(BLIP, 503);
+  if (rows.length !== 1) return json(GONE, 410);
   const owner = await vpaAuthGetUser(env, rows[0].auth_user_id);
+  let spent = false;
   if (!owner || !vpaDetailsPending(owner)) {
     rows = null;
     try {
@@ -12271,28 +12276,43 @@ async function vpaHandleOneClick(request, env, json) {
       });
       if (res.ok) rows = await res.json().catch(() => null);
     } catch (_) { rows = null; }
-    if (!Array.isArray(rows) || rows.length !== 1) return json(GONE, 410);
+    if (!Array.isArray(rows)) return json(BLIP, 503);
+    if (rows.length !== 1) return json(GONE, 410);
+    spent = true;
   }
   const link = rows[0];
+  /* Nothing was handed out: the use this request just made is put back, so the next tap still works. */
+  const tryAgain = async () => {
+    if (spent) {
+      try { await fetch(env.SUPABASE_URL + '/rest/v1/vp_signin_links?token_hash=eq.' + hash + '&used_at=eq.' + encodeURIComponent(nowIso),
+        { method: 'PATCH', headers: vpaHeaders(env), body: JSON.stringify({ used_at: null }) }); } catch (_) { /* stays used: the page offers a new link */ }
+    }
+    return json(BLIP, 503);
+  };
   /* THEY ACTED ON THE EMAIL (Dean, 4 Nov 2026): a tap on the link is recorded against the venue, no token in
      it, so the follow-ups stop at send time even if the sign-in that follows the tap never completes. */
   await vpaAudit(env, { actorId: null, label: 'self (sign-in link)', role: null }, 'signin_link_used', 'venue:' + link.venue_id, {}).catch(() => null);
   // Still on that venue's staff: HQ removing them since the email went out ends the link too.
-  const staff = await vpaSelect(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(link.auth_user_id) +
-    '&venue_id=eq.' + encodeURIComponent(link.venue_id) + '&select=role&limit=1');
+  let staff = null;
+  try {
+    staff = await vpaSelect(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(link.auth_user_id) +
+      '&venue_id=eq.' + encodeURIComponent(link.venue_id) + '&select=role&limit=1', true);
+  } catch (_) { return await tryAgain(); }
   if (!staff || staff.length !== 1) return json(GONE, 410);
   const user = (owner && owner.id === link.auth_user_id) ? owner : await vpaAuthGetUser(env, link.auth_user_id);
+  if (!user) return await tryAgain();
   const email = user && user.email ? String(user.email).trim().toLowerCase() : '';
   if (!email || (user.banned_until && Date.parse(user.banned_until) > Date.now())) return json(GONE, 410);
-  let d = null;
+  let d = null, refused = false;
   try {
     const gl = await fetch(env.SUPABASE_URL + '/auth/v1/admin/generate_link', {
       method: 'POST', headers: vpaHeaders(env), body: JSON.stringify({ type: 'magiclink', email: email }),
     });
     if (gl.ok) d = await gl.json().catch(() => null);
+    else refused = gl.status >= 400 && gl.status < 500 && gl.status !== 429;
   } catch (_) { d = null; }
   const p = (d && (d.properties || d)) || {};
-  if (!p.hashed_token || typeof p.hashed_token !== 'string') return json(GONE, 410);
+  if (!p.hashed_token || typeof p.hashed_token !== 'string') return refused ? json(GONE, 410) : await tryAgain();
   return json({ ok: true, token_hash: p.hashed_token, type: p.verification_type === 'email' ? 'email' : 'magiclink', venue_id: link.venue_id });
 }
 

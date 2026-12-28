@@ -21,7 +21,8 @@
    their name and mobile (vp-about-you.js), and from then on they sign in with a text code. Nothing
    here records "email" as this device's way in any more; the old key is cleared.
 
-   Anything that goes wrong (used, expired, unknown, removed from the venue, a network fault) ends
+   A NETWORK DROP OR A SERVER WOBBLE is not one of these (A9 S3, 28 Dec 2026): the button stays and says
+   tap again. A link that will not open (used, expired, unknown, removed from the venue) ends
    on THIS page, never on an email form: "That sign-in link has already been used or has expired",
    with "Sign in with my mobile" as the pink button (Dean, 3 Nov 2026: a text code to the mobile, never
    email by default) and "Send me a new link" as the quiet second one (POST /auth/one-click/resend, the old
@@ -128,25 +129,31 @@
 
     var btn = $("goBtn"), msg = $("goMsg");
     var busy = false;
+    var held = null;   // the Worker's answer, kept if the sign-in step itself drops: the link may already be spent
+    function tapAgain(words) {
+      busy = false; btn.disabled = false; btn.textContent = "Open my venueplay";
+      msg.textContent = words || "We couldn't reach venueplay just then. Tap again.";
+    }
     btn.addEventListener("click", function () {
       if (busy) return;   // one request per tap; the Worker refuses a second use anyway
       busy = true; btn.disabled = true; btn.textContent = "Opening..."; msg.textContent = "";
-      w.fetch(API + "/auth/one-click", { method: "POST", headers: { "Content-Type": "application/json" },
+      (held ? Promise.resolve(held) : w.fetch(API + "/auth/one-click", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ t: got.t }) })
         .then(function (res) {
           if (res.status === 429) { return { busy: true }; }
-          return res.json().catch(function () { return {}; });
-        })
+          if (res.status >= 500) { return { blip: true }; }
+          return res.json().catch(function () { return { blip: true }; });
+        }))
         .then(function (d) {
-          if (d && d.busy) {
-            busy = false; btn.disabled = false; btn.textContent = "Open my venueplay";
-            msg.textContent = "Too many tries just now. Wait a few minutes, then tap again.";
-            return null;
-          }
+          if (d && d.busy) { tapAgain("Too many tries just now. Wait a few minutes, then tap again."); return null; }
+          if (d && d.blip) { tapAgain(); return null; }
           if (!d || d.ok !== true || !d.token_hash) { showGone(); return null; }
+          held = d;
           return leaveOtherSession().then(function () { return sb().auth.verifyOtp({ token_hash: d.token_hash, type: d.type === "email" ? "email" : "magiclink" })
             .then(function (r) {
-              if (!r || r.error || !r.data || !r.data.session) { showGone(); return; }
+              var er = r && r.error;
+              if (er && (er.name === "AuthRetryableFetchError" || er.status === 0 || er.status >= 500 || er.status === 429)) { tapAgain(); return; }
+              if (!r || r.error || !r.data || !r.data.session) { held = null; showGone(); return; }
               try { ls.setItem("vpShiftStart", String(Date.now())); } catch (e) {}   // a fresh 4h shift starts now
               try { if (d.venue_id) ls.setItem("vpCurrentVenue", String(d.venue_id)); ls.removeItem("vpVenuePick"); } catch (e) {}
               /* The try-it demo, if they chose it on the done screen in the last 30 minutes (/app/vp-try-slot.js);
@@ -155,7 +162,7 @@
             });
           });
         })
-        .catch(function () { showGone(); });
+        .catch(function () { tapAgain(); });
     });
     /* NO SECOND TAP IN THE TAB THAT JUST PASSED THE TEXT CODE (taps audit cut 2; Jobs row 486, rebuilt 1 Dec 2026).
        The offer page (vp-start.js) and the quick game (vp-quick.js) get this page's link straight back from the
