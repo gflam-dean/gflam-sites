@@ -22947,6 +22947,11 @@ MUTATIONS = [
      '  const rec = vpaReviewRecommended(row);\n',
      "  const rec = vpaReviewRecommended(row); await vpaReviewPatch(env, 'folder=eq.' + encodeURIComponent(folder) + '&round=eq.' + round + '&decision=is.null', { decision: rec });\n",
      'opening the page records the recommended choice, so a mail scanner fetching the link decides for Dean'),
+    # HQ Remove login rotates the venue's screen key (audit A21-S1, 28 Dec 2026).
+    ('test-login-remove-rotates-28dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '  const resecured = venueId ? await vpbRotateScreenKeys(env, [venueId]) : 0;',
+     '  const resecured = 0;',
+     'A21-S1: a login removed by HQ keeps a working copy of the venue TV signing key'),
     # HQ removes a login that belongs to no other venue (Dean, 30 Oct 2026).
     ('test-remove-login-hq.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      "['owner']);\n  if (actor.error) return json({ error: actor.error }, actor.status);\n  const _b = await vpaBody(request, json);\n  if (!_b.ok) return _b.res;\n  const b = _b.body || {};\n  const id = String(b.auth_user_id",

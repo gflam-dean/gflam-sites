@@ -3798,5 +3798,9 @@
  "tools/test-both-owners-purge-22dec.js": {
   "checks": 13,
   "counted_by": "lines"
+ },
+ "tools/test-login-remove-rotates-28dec.js": {
+  "checks": 13,
+  "counted_by": "lines"
  }
 }
