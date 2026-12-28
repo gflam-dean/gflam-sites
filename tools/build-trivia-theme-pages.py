@@ -321,13 +321,20 @@ def signup(campaign):
     return '/?' + UTM + campaign + '#claim'
 
 
+def card_order():
+    # A19-S1 (28 Dec): Christmas trivia goes LAST in every card list and in the hub meta, so from
+    # January to November a theme night does not open on Christmas. The page itself and its sitemap
+    # entry stay (people search it from about October).
+    return [t for t in THEMES if t['slug'] != 'christmas-trivia'] + [t for t in THEMES if t['slug'] == 'christmas-trivia']
+
+
 def theme_page(t):
     rounds = '\n'.join(
         f'      <div class="card"><h3>{e(n)}</h3><p>{e(p)}</p><p class="term">Search for <b>{e(r[1])}</b></p></div>'
         for r in t['rounds'] for n, p in [(r[0], r[2])])
     music = f'\n    <p class="note">{e(t["music"])}</p>' if t['music'] else ''
     others = '\n'.join(f'      <a class="card" href="/{o["slug"]}"><h3>{e(o["name"])}</h3><p>{e(o["lede"].split(".")[0])}.</p></a>'
-                       for o in THEMES if o['slug'] != t['slug'])
+                       for o in card_order() if o['slug'] != t['slug'])
     first = t['rounds'][0][1]
     body = f"""
 <section class="hero" id="top">
@@ -408,7 +415,7 @@ def theme_page(t):
 
 def hub_page():
     cards = '\n'.join(f'      <a class="card" href="/{t["slug"]}"><h3>{e(t["name"])}</h3><p>{e(t["lede"].split(".")[0])}.</p></a>'
-                      for t in THEMES)
+                      for t in card_order())
     body = f"""
 <section class="hero" id="top">
   <div class="wrap">
@@ -437,7 +444,7 @@ def hub_page():
 </section>
 """
     return page('trivia-themes', 'Themed trivia nights for pubs and clubs',
-                'Themed trivia night ideas for pubs and clubs: Christmas, music, sport, 80s and 90s and Aussie trivia, with questions you can line up in minutes on venueplay.',
+                'Themed trivia night ideas for pubs and clubs: music, sport, 80s and 90s, Aussie and Christmas trivia, with questions you can line up in minutes on venueplay.',
                 'Themed trivia nights, ready in minutes.', body, [('Trivia themes', SITE + '/trivia-themes')])
 
 
