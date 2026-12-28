@@ -60200,6 +60200,15 @@ MUTATIONS = [
      '          if (!/[A-Za-z0-9_.-]/.test(before) && !/[A-Za-z0-9_.-]/.test(after)) return true;',
      '          return true;',
      'delta review: a longer name that only starts with the pack path keeps the file (not the exact ref)'),
+    # ---- 28 Dec 2026, A14-15 F3 (INBOX 1450): a reply from the Junk tab left the ticket in Junk.
+    ('test-help-desk.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (t.junk) { patch.junk = '';",
+     "  if (false) { patch.junk = '';",
+     "A14-15 F3: a ticket HQ answered from Junk stays in Junk, so the customer's answer is never seen"),
+    ('test-help-desk.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "if (g.body.close !== true) { patch.status = 'waiting'; patch.closed_at = null; }",
+     "patch.status = 'waiting'; patch.closed_at = null;",
+     'A14-15 F3: Send and close from a Junk ticket no longer closes it'),
 ]
 
 

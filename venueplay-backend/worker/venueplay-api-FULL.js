@@ -35200,6 +35200,10 @@ async function helpAdminReply(request, env, json) {
      other status change is. Otherwise a reply leaves the ticket waiting on them, as before. */
   if (g.body.close === true && t.status !== 'closed') { patch.status = 'closed'; patch.closed_at = helpNow(); }
   else if (t.status === 'new' || t.status === 'open') patch.status = 'waiting';
+  /* WE ANSWERED IT, SO IT IS NOT JUNK (A14-15 F3, 28 Dec 2026): a reply sent from the Junk tab left junk set, and the customer's answer
+     then hid in Junk. junk = '' as Not junk writes it. A junk ticket was closed on arrival by the sorter, not by a person, so unless
+     this is Send and close it now waits on them. */
+  if (t.junk) { patch.junk = ''; if (g.body.close !== true) { patch.status = 'waiting'; patch.closed_at = null; } }
   /* The email has gone: nothing after this answers an error, or HQ would offer to send it again (audit 18 Dec, M2). */
   let saved = !t.reply_note_failed;
   try {
