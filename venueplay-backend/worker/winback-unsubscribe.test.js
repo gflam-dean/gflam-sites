@@ -154,7 +154,9 @@ step(function () {
     ok('the page is branded venueplay', /<div class="brand"><svg [^>]*aria-label="venueplay"[^>]*>[^]*?<\/svg><\/div>/.test(r.body) && /<title>[^<]*\| venueplay<\/title>/.test(r.body));
     ok('the page posts back to the same signed URL', r.body.indexOf('method:"POST"') >= 0 && r.body.indexOf(VECTOR) >= 0 && r.body.indexOf('&c=winback') >= 0);
     ok('the page says "You\'re off the list" once it has posted', /You&#39;re off the list/.test(r.body));
-    ok('the page has a no-script button that does the same', /<noscript><button type="submit">/.test(r.body));
+    /* A12-4 (28 Dec 2026): the button is the ONLY way the page posts, so it is a real button, never only in <noscript>
+       (tools/test-unsub-tap-only-28dec.js runs the page's script and proves loading it posts nothing). */
+    ok('the page has a real button, and posts only from its submit handler', /<button type="submit">/.test(r.body) && r.body.indexOf('<noscript>') < 0 && /addEventListener\("submit"/.test(r.body));
     ok('the page has no em dash', r.body.indexOf('—') < 0);
     ok('the page is not cached and not indexed', r.headers['cache-control'] === 'no-store' && r.headers['x-robots-tag'] === 'noindex');
     ok('the GET writes nothing (link scanners)', calls.length === 0 && UNSUB.length === 0, calls.length + ' calls');
