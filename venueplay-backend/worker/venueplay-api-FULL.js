@@ -30788,9 +30788,27 @@ function vwnOn(env) { return !!env && env.WHATS_NEW === VWN_SWITCH; }
 function vwnCatalogue() {
   return [
     { id: 'trivia-double-points', game: 'trivia', shipped: '2026-09-28',
-      title: 'Double points to finish',
-      body: 'The last questions of every round score double, speed bonus included, so teams at the bottom can catch up. You pick how many. Turn it on in trivia\'s game setup, under Double points.',
+      title: 'Make one round count double',
+      body: 'Turn on double points and one round of trivia scores double, speed bonus included, so teams at the bottom can catch up. It is the last round unless you pick another. In the trivia console, open Advanced settings, switch on Last round counts double, then pick the round.',
       used_if: [{ kind: 'pref', game: 'trivia', key: 'double_points', equals: true }, { kind: 'column', column: 'trivia_double_points', equals: true }] },
+    /* INBOX 1390 (26 Dec 2026): features every venue already has live, as drafts for Dean. used_if [] is a feature with
+       nothing to switch on (every venue has it), so no venue counts as already using it and each may be told once. */
+    { id: 'trivia-paper-photo', game: 'trivia', shipped: '2026-12-21',
+      title: 'Paper teams, marked by photo',
+      body: 'For regulars without a phone: teams colour in a printed answer sheet, and after each round you photograph each sheet on a phone. venueplay reads the coloured boxes, you check what it read, and the scores go on the board. Turn it on in Your account, Game settings, under Trivia.',
+      used_if: [{ kind: 'pref', game: 'trivia', key: 'paper_photo', equals: true }] },
+    { id: 'trivia-double-sweep', game: 'trivia', shipped: '2026-12-23',
+      title: 'Double points: the pink sweep',
+      body: 'When a whole round of trivia counts double, the TV can open it with a pink band that sweeps across the screen with the round number and Double points, so the room knows. It is off until you choose it. Turn it on in Your account, Game settings, under Trivia.',
+      used_if: [{ kind: 'pref', game: 'trivia', key: 'double_sweep', equals: true }] },
+    { id: 'trivia-change-setup', game: 'trivia', shipped: '2026-12-18',
+      title: 'Change your game setup',
+      body: 'Every game has its own Change setup for the choices you made when you set it up. For trivia, that is rounds a night, questions a round and prizes. Find it under Advanced settings on the game\'s console, or in Your account, Game settings, under Your games\' setup. An owner or manager can use it whenever no game is running.',
+      used_if: [] },
+    { id: 'musical-winner-pin', game: 'musical', shipped: '2026-11-22',
+      title: 'A PIN to check every winner',
+      body: 'When players are on their phones, every winner gets a four digit PIN: the winning team in trivia, and each prize in musical bingo and bingo. The winner\'s phone shows it and so does your console, so you can check a winner at a glance before you hand over the prize. It never shows on the TV.',
+      used_if: [] },
   ];
 }
 /* Is the item still in the builders' list? An approved item that is not has no used_if to tell who already uses it:

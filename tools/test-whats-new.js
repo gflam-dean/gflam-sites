@@ -357,26 +357,34 @@ var W = win.VPWhatsNew;
     ENV.WHATS_NEW = 'off'; HQ_CALLS.length = 0;
     var h = await hqOpen('hq');
     var cs = h.cards();
-    check('every item in the builders\' list is a card, with the draft words', cs.length === CAT.items.length && field(cs[0], 'title').value === CAT.items[0].title, cs.length);
+    // the HQ list holds several items (drafts first, newest first in each game): the card under test is found by its id
+    function dpCard(l) { return l.filter(function (c) { return c.getAttribute('data-wn') === ITEM.id; })[0]; }
+    var c0 = dpCard(cs);
+    var CAT_DP = CAT.items.filter(function (x) { return x.id === ITEM.id; })[0];   // the builders' draft the card opens with
+    check('every item in the builders\' list is a card, with the draft words', cs.length === CAT.items.length && cs.every(function (c) { var it = CAT.items.filter(function (x) { return x.id === c.getAttribute('data-wn'); })[0]; return !!it && field(c, 'title').value === it.title; }), cs.length);
     check('the top says venues see nothing yet (WHATS_NEW off)', /Switched off: no venue sees anything yet/.test(h.d.getElementById('wnSwitch').textContent));
-    check('a draft says no venue sees it; Approve on, Take back greyed', /Not approved/.test(cs[0].textContent) && !btn(cs[0], 'approve').disabled && btn(cs[0], 'withdraw').disabled);
-    field(cs[0], 'body').value = 'Dean\'s own words.';
-    tap(btn(cs[0], 'approve')); await null; for (var q = 0; q < 20; q++) await null;
+    check('a draft says no venue sees it; Approve on, Take back greyed', /Not approved/.test(c0.textContent) && !btn(c0, 'approve').disabled && btn(c0, 'withdraw').disabled);
+    field(c0, 'body').value = 'Dean\'s own words.';
+    tap(btn(c0, 'approve')); await null; for (var q = 0; q < 20; q++) await null;
     check('Approve posts through the route with the words typed', HQ_CALLS.indexOf('approve') >= 0 && rows().length === 1 && !!rows()[0].approved_at && rows()[0].body === 'Dean\'s own words.', rows());
-    cs = h.cards();
-    check('the card then says approved, by Dean, and Approve is greyed', /Approved .* by Dean\. Venues see it\./.test(cs[0].textContent) && btn(cs[0], 'approve').disabled && !btn(cs[0], 'withdraw').disabled, cs[0].textContent);
-    field(cs[0], 'title').value = 'New \u2014 thing';
-    tap(btn(cs[0], 'save')); for (q = 0; q < 20; q++) await null;
-    check('a refused save says why, and keeps the stored words', /long dashes/.test(h.d.getElementById('wnMsg').textContent) && rows()[0].title === CAT.items[0].title, h.d.getElementById('wnMsg').textContent);
-    check('and Dean\'s typing stays in the box, with Save words back on', field(cs[0], 'title').value === 'New \u2014 thing' && !btn(cs[0], 'save').disabled && btn(cs[0], 'approve').disabled && !btn(cs[0], 'withdraw').disabled, [field(cs[0], 'title').value]);
-    cs = h.cards(); field(cs[0], 'title').value = CAT.items[0].title;
-    tap(btn(cs[0], 'withdraw')); for (q = 0; q < 20; q++) await null;
-    check('Take back: no longer approved, and the card says so', rows()[0].approved_at === null && /Not approved/.test(h.cards()[0].textContent));
+    cs = h.cards(); c0 = dpCard(cs);
+    check('the card then says approved, by Dean, and Approve is greyed', /Approved .* by Dean\. Venues see it\./.test(c0.textContent) && btn(c0, 'approve').disabled && !btn(c0, 'withdraw').disabled, c0.textContent);
+    field(c0, 'title').value = 'New \u2014 thing';
+    tap(btn(c0, 'save')); for (q = 0; q < 20; q++) await null;
+    check('a refused save says why, and keeps the stored words', /long dashes/.test(h.d.getElementById('wnMsg').textContent) && rows()[0].title === CAT_DP.title, h.d.getElementById('wnMsg').textContent);
+    check('and Dean\'s typing stays in the box, with Save words back on', field(c0, 'title').value === 'New \u2014 thing' && !btn(c0, 'save').disabled && btn(c0, 'approve').disabled && !btn(c0, 'withdraw').disabled, [field(c0, 'title').value]);
+    cs = h.cards(); c0 = dpCard(cs); field(c0, 'title').value = CAT_DP.title;
+    tap(btn(c0, 'withdraw')); for (q = 0; q < 20; q++) await null;
+    check('Take back: no longer approved, and the card says so', rows()[0].approved_at === null && /Not approved/.test(dpCard(h.cards()).textContent));
     rows().push({ id: 'gone-item', game: 'bingo', title: 'Old saved thing', body: '', approved_at: null });
     h = await hqOpen('staff');
     cs = h.cards();
     check('a stored item the list no longer names is still shown, and says so', cs.some(function (c) { return /No longer in the builders' list/.test(c.textContent); }));
-    check('in the house order: trivia before bingo', cs[0].getAttribute('data-wn') === 'trivia-double-points' && cs[1].getAttribute('data-wn') === 'gone-item');
+    var ids = cs.map(function (c) { return c.getAttribute('data-wn'); });
+    function gameOf(c) { var id = c.getAttribute('data-wn'), it = CAT.items.filter(function (x) { return x.id === id; })[0]; return ['trivia', 'musical', 'bingo', 'raffle', 'members'].indexOf(it ? it.game : (id === 'gone-item' ? 'bingo' : '')); }
+    check('every card sits in the house order of games (all of trivia, then musical bingo, then bingo)', cs.length === CAT.items.length + 1 && cs.every(function (c, k) { if (gameOf(c) < 0) return false; if (k === 0) return true;
+      return gameOf(c) >= gameOf(cs[k - 1]); }), cs.map(gameOf));
+    check('in the house order: trivia, then musical bingo, then bingo', ids.indexOf('trivia-double-points') >= 0 && ids.lastIndexOf('trivia-double-points') < ids.indexOf('musical-winner-pin') && ids.indexOf('musical-winner-pin') < ids.indexOf('gone-item') && ids.indexOf('gone-item') === ids.length - 1, ids);
     check('an HQ staff login sees every button and field greyed', cs.every(function (c) { return btn(c, 'approve').disabled && btn(c, 'save').disabled && field(c, 'title').disabled; }));
     TABLE = 'missing';
     h = await hqOpen('hq');
@@ -415,6 +423,57 @@ var W = win.VPWhatsNew;
     check('255 carries the TEST guard', /-- VP-STAGING-GUARD-BEGIN[\s\S]*-- VP-STAGING-GUARD-END/.test(SQL));
     check('the five games are the same in 255, the Worker and both pages', /game in \('trivia', 'musical', 'bingo', 'raffle', 'members'\)/.test(SQL) &&
           games.every(function (x) { return !vwnClean(withWords({ game: x })).error; }) && !!vwnClean(withWords({ game: 'darts' })).error && JSON.stringify(W.GAMES.map(function (x) { return x[0]; })) === JSON.stringify(games));
+
+    section('9. the builders\' list holds the live features venues already have (INBOX 1390, row 286, 26 Dec 2026), each as a draft for Dean');
+    var GW = readFile('venueplay-backend/worker/venueplay-game.js');
+    var SET = readFile('venueplay/app/settings.html');
+    var CONSOLES = SET + readFile('venueplay/app/trivia/host.html') + readFile('venueplay/app/musical/host.html') + IDX;
+    var WANT = { 'trivia-double-points': 'trivia', 'trivia-paper-photo': 'trivia', 'trivia-double-sweep': 'trivia', 'trivia-change-setup': 'trivia', 'musical-winner-pin': 'musical' };
+    function byId(id) { return CAT.items.filter(function (x) { return x.id === id; })[0] || null; }
+    function words(it) { return it.title + ' ' + it.body; }
+    check('5 to 7 items in the list (one pop-up is thin)', CAT.items.length >= 5 && CAT.items.length <= 7, CAT.items.length);
+    var missing = Object.keys(WANT).filter(function (id) { var it = byId(id); return !it || it.game !== WANT[id]; });
+    check('each live feature is there, under its own game', missing.length === 0, missing);
+    var dirty = CAT.items.filter(function (it) { var c = vwnClean(it); return c.error || c.item.title !== it.title || c.item.body !== it.body || c.item.id !== it.id || c.item.game !== it.game || c.item.shipped !== it.shipped; });
+    check('every item\'s draft words pass the house rules HQ holds Dean\'s words to, unchanged (dashes, Gflam, lowercase venueplay, roster, the ACT, links, 80 and 400 characters)', dirty.length === 0, dirty.map(function (it) { return [it.id, vwnClean(it).error || 'changed']; }));
+    check('every item says when it went live (a real date, not after today)', CAT.items.every(function (it) { return /^\d{4}-\d{2}-\d{2}$/.test(it.shipped || '') && it.shipped <= '2026-12-26'; }), CAT.items.map(function (it) { return it.shipped; }));
+    function testOk(t) {
+      if (!t || typeof t !== 'object') return false;
+      if (t.kind === 'pref') return games.indexOf(t.game) >= 0 && typeof t.key === 'string' && /^[a-z_]+$/.test(t.key) && typeof t.equals === 'boolean';
+      if (t.kind === 'column') return typeof t.column === 'string' && /^[a-z_]+$/.test(t.column) && typeof t.equals === 'boolean';
+      if (t.kind === 'device') return typeof t.key === 'string' && t.key.length > 0 && 'equals' in t;
+      if (t.kind === 'list') return t.column === 'raffles' && (t.min === undefined || (t.min | 0) >= 1);   // the console reads vp_venue_screen.raffles only
+      return false;
+    }
+    var badUse = CAT.items.filter(function (it) { return !Array.isArray(it.used_if) || !it.used_if.every(testOk); });
+    check('every used_if is a list of tests the console can read (pref, column, device, list), [] for a feature every venue has', badUse.length === 0, badUse.map(function (it) { return it.id; }));
+    var noKey = []; CAT.items.forEach(function (it) { (it.used_if || []).forEach(function (t) {
+      if (t.kind === 'pref' && !new RegExp('\\n\\s+' + t.key + ':\\s+').test(GW)) noKey.push(it.id + ': game Worker never saves ' + t.game + '.' + t.key);
+      if (t.kind === 'pref' && CONSOLES.indexOf('data-tk="' + t.key + '"') < 0 && CONSOLES.indexOf(t.key) < 0) noKey.push(it.id + ': no page switches ' + t.key + ' on');
+    }); });
+    check('every pref the used_if reads is one the game Worker saves and a venue page switches on', noKey.length === 0, noKey);
+    var PP = byId('trivia-paper-photo'), DS = byId('trivia-double-sweep'), CS = byId('trivia-change-setup'), PIN = byId('musical-winner-pin');
+    function setts(p) { return { settings: { game_prefs: { trivia: p } } }; }
+    check('paper photo: a venue with paper_photo on already uses it, one with it off does not', !!PP && W.isUsed(PP, setts({ paper_photo: true })) === true && W.isUsed(PP, setts({ paper_photo: false })) === false && W.isUsed(PP, {}) === null);
+    check('pink sweep: a venue with double_sweep on already uses it, one with it off does not', !!DS && W.isUsed(DS, setts({ double_sweep: true })) === true && W.isUsed(DS, setts({})) === false);
+    check('Change setup and the winner PIN have nothing to switch on: no venue counts as already using them', !!CS && !!PIN && W.isUsed(CS, setts({ paper_photo: true })) === false && W.isUsed(PIN, {}) === false);
+    check('every item is listed and the Worker hands the console its own used_if', CAT.items.every(function (it) { return vwnListed(it.id) && JSON.stringify(vwnUsedIf(it.id)) === JSON.stringify(it.used_if); }));
+    var rule = CAT.items.filter(function (it) { var t = words(it); return /\bAI\b/.test(t) || /[\u{1F300}-\u{1FAFF}☀-➿]/u.test(t) || /!/.test(t) ||
+      /\b(no longer|used to|now you can|finally|at last|amazing|game.?changer|revolutionary|seamless|unlock|powerful|effortless)\b/i.test(t) || /\bmusical\b(?! bingo)/i.test(t) || / - /.test(t) || /\bcolor/i.test(t) || /claim[^.]*\bbar\b/i.test(t); });
+    check('plain words: no AI, no emoji, no spaced hyphen for a dash, no hype, never admits an old limit, musical bingo in full, Australian spelling, winners claim from the host', rule.length === 0, rule.map(function (it) { return it.id; }));
+    var order = CAT.items.filter(function (it) { var t = it.body.toLowerCase(), at = [t.indexOf('trivia'), t.search(/musical bingo/), t.search(/(^|[^l] )bingo\b/)].filter(function (i) { return i >= 0; });
+      return at.some(function (i, k) { return k > 0 && i < at[k - 1]; }); });
+    check('games named in the words come in the house order (trivia, musical bingo, bingo)', order.length === 0, order.map(function (it) { return it.id; }));
+    var DP = byId('trivia-double-points'), TH = readFile('venueplay/app/trivia/host.html');
+    check('double points says one round doubles, never every round or the last N questions (INBOX 1398a), and names the console\'s real labels',
+          !!DP && /one round/.test(DP.body) && !/every round|last questions|how many/i.test(words(DP)) &&
+          /Last round counts double/.test(DP.body) && TH.indexOf('<label>Last round counts double</label>') >= 0 &&
+          /Advanced settings/.test(DP.body) && TH.indexOf('<summary><span>Advanced settings<small') >= 0, DP && DP.body);
+    var gi = CAT.items.map(function (it) { return games.indexOf(it.game); });
+    check('the list itself is in the house order of games', gi.every(function (g, k) { return k === 0 || g >= gi[k - 1]; }), gi);
+    var OFF = /signup pack|keep the basics|\$10|free month|pause|mobile change|lapsed|purchase raffle|monthly report|what's new|VPA_SIGNUP_PACK|VPH_MOBILE_CHANGE_SMS|VPH_FREE_MONTH_PAUSE|VPB_KEEP_PLAN|LAPSED_SCREENS|WHATS_NEW|MONTHLY_REPORTS/i;
+    var off = CAT.items.filter(function (it) { return OFF.test(words(it)) || OFF.test(it.id) || (it.used_if || []).some(function (t) { return OFF.test(JSON.stringify(t)); }) || 'switch' in it; });
+    check('nothing promotes a feature behind a switch that is off (signup pack, keep the basics, host pause, mobile change text, lapsed screens, purchase raffle, monthly reports)', off.length === 0, off.map(function (it) { return it.id; }));
   } catch (e) { check('the scenes ran without throwing', false, String(e && e.stack || e)); }
   print('');
   print(fails ? (fails + ' FAILED, ' + ran + ' run') : ('ALL ' + ran + ' CHECKS PASSED'));

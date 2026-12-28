@@ -2412,7 +2412,7 @@
   "counted_by": "lines"
  },
  "tools/test-whats-new.js": {
-  "checks": 128,
+  "checks": 144,
   "counted_by": "lines"
  },
  "tools/test-whats-on.js": {
