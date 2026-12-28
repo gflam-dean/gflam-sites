@@ -348,7 +348,7 @@
   "counted_by": "lines"
  },
  "tools/help-is-safe.test.py": {
-  "checks": 337,
+  "checks": 340,
   "counted_by": "lines"
  },
  "tools/help-desk-pages.test.py": {
@@ -796,7 +796,7 @@
   "counted_by": "lines"
  },
  "tools/seo-77.test.py": {
-  "checks": 44,
+  "checks": 45,
   "counted_by": "lines"
  },
  "tools/session-lifecycle-in-chrome.test.py": {
@@ -972,7 +972,7 @@
   "counted_by": "lines"
  },
  "tools/test-audit-search.js": {
-  "checks": 66,
+  "checks": 68,
   "counted_by": "lines"
  },
  "tools/test-billing-musts-28dec.js": {
@@ -1820,7 +1820,7 @@
   "counted_by": "lines"
  },
  "tools/test-prospect-welcome-v2.js": {
-  "checks": 160,
+  "checks": 163,
   "counted_by": "lines"
  },
  "tools/test-prospects-tab.js": {
@@ -1900,7 +1900,7 @@
   "counted_by": "lines"
  },
  "tools/test-remove-a-player.js": {
-  "checks": 26,
+  "checks": 30,
   "counted_by": "lines"
  },
  "tools/test-remove-login-hq.js": {
@@ -2032,7 +2032,7 @@
   "counted_by": "lines"
  },
  "tools/test-self-serve-restart.js": {
-  "checks": 222,
+  "checks": 225,
   "counted_by": "lines"
  },
  "tools/test-session-lifecycle-client.js": {
@@ -2068,7 +2068,7 @@
   "counted_by": "lines"
  },
  "tools/test-signin-in-thread.js": {
-  "checks": 139,
+  "checks": 141,
   "counted_by": "lines"
  },
  "tools/test-signing-15-oct.js": {
@@ -2824,7 +2824,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/billing-emails.test.js": {
-  "checks": 142,
+  "checks": 144,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/bingo-server-draw.test.js": {
@@ -2896,7 +2896,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/help-block-sender.test.js": {
-  "checks": 43,
+  "checks": 49,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/help-venue-reply.test.js": {
@@ -3408,7 +3408,7 @@
   "counted_by": "lines"
  },
  "tools/test-yearly-credit-16nov.js": {
-  "checks": 45,
+  "checks": 54,
   "counted_by": "lines"
  },
  "tools/stamp-workers.test.py": {
@@ -3720,7 +3720,7 @@
   "counted_by": "lines"
  },
  "tools/test-hq-group-unbilled-count.js": {
-  "checks": 81,
+  "checks": 84,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-free-month-reminder-17dec.test.js": {
@@ -3884,7 +3884,7 @@
   "counted_by": "lines"
  },
  "tools/test-email-template-notes.js": {
-  "checks": 87,
+  "checks": 89,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-gameon-draws-28dec.test.js": {
