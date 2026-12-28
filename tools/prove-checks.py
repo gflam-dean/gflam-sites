@@ -16494,10 +16494,11 @@ MUTATIONS = [
      'the receipt throws a ReferenceError on every payment and the catch swallows it'),
     ('billing-emails.test.js',
      'venueplay-backend/worker/venueplay-api-FULL.js',
+     # 28 Dec 2026 (A12-1): the Resend post now carries Idempotency-Key 'receipt:<invoice>', so the anchor says it too.
      # Anchored on the RECEIPT's subject: since 25 Sep the upcoming-payment email records its outcome with
      # the identical say(...) line, and a bare match broke whichever came first in the file.
-     "    const heldTo = vpaBillingHold(msg);   // the receipt: 7am to 5pm Brisbane (Dean, 9 Nov 2026)\n    const res = await fetch('https://api.resend.com/emails', {\n      method: 'POST',\n      headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },\n      body: JSON.stringify(msg),\n    });\n    let resendId = null;\n    try { const j = await res.json(); resendId = (j && j.id) || null; } catch (_) {}\n    await say(res && res.ok ? 'sent' : 'not sent: Resend refused it',",
-     "    const heldTo = vpaBillingHold(msg);   // the receipt: 7am to 5pm Brisbane (Dean, 9 Nov 2026)\n    const res = await fetch('https://api.resend.com/emails', {\n      method: 'POST',\n      headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },\n      body: JSON.stringify(msg),\n    });\n    let resendId = null;\n    try { const j = await res.json(); resendId = (j && j.id) || null; } catch (_) {}\n    await Promise.resolve(res && res.ok ? 'sent' : 'not sent',",
+     "    const heldTo = vpaBillingHold(msg);   // the receipt: 7am to 5pm Brisbane (Dean, 9 Nov 2026)\n    const res = await fetch('https://api.resend.com/emails', {\n      method: 'POST',\n      headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json',\n                 ...(invoice.id ? { 'Idempotency-Key': ('receipt:' + String(invoice.id)).slice(0, 250) } : {}) },   // A12-1: one receipt per invoice\n      body: JSON.stringify(msg),\n    });\n    let resendId = null;\n    try { const j = await res.json(); resendId = (j && j.id) || null; } catch (_) {}\n    await say(res && res.ok ? 'sent' : 'not sent: Resend refused it',",
+     "    const heldTo = vpaBillingHold(msg);   // the receipt: 7am to 5pm Brisbane (Dean, 9 Nov 2026)\n    const res = await fetch('https://api.resend.com/emails', {\n      method: 'POST',\n      headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json',\n                 ...(invoice.id ? { 'Idempotency-Key': ('receipt:' + String(invoice.id)).slice(0, 250) } : {}) },   // A12-1: one receipt per invoice\n      body: JSON.stringify(msg),\n    });\n    let resendId = null;\n    try { const j = await res.json(); resendId = (j && j.id) || null; } catch (_) {}\n    await Promise.resolve(res && res.ok ? 'sent' : 'not sent',",
      'a receipt sends or fails and leaves no record either way'),
 
     # ---- 11 Sep: the plan upgrade, which nothing had ever run ----
@@ -57585,6 +57586,31 @@ MUTATIONS = [
      "    else if (vpaIsExtrasInvoice(inv) && inv.customer && (await vpaSettledNow(env, 'invoices', inv.id, (now) => now !== 'open', inv.customer))) {",
      '    else if (false) {',
      'review r1 S2: an extras invoice read that fails falls through to the mover and the email (a paid customer told it did not go through, lines billed twice)'),
+    # ---- 28 Dec 2026 (audit A12-1, builds/audit-28dec/A12-emails-texts-r1.md): one receipt per invoice, tools/test-receipt-once-a12.js
+    ('test-receipt-once-a12.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "        if (Array.isArray(earlier) && earlier.length) return;   // already sent for this invoice: nothing sent, nothing written",
+     "        if (false) return;   // already sent for this invoice: nothing sent, nothing written",
+     'A12-1: a redelivered invoice.paid sends the receipt again'),
+    ('test-receipt-once-a12.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "                 ...(invoice.id ? { 'Idempotency-Key': ('receipt:' + String(invoice.id)).slice(0, 250) } : {}) },   // A12-1: one receipt per invoice",
+     "                 },",
+     'A12-1: the receipt goes to Resend with no Idempotency-Key'),
+    ('test-receipt-once-a12.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "          + '&detail->>outcome=eq.sent&select=id&limit=1', true);",
+     "          + '&select=id&limit=1', true);",
+     'A12-1: a refused first receipt (a not sent row) blocks the retry for good'),
+    ('test-receipt-once-a12.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "      } catch (_) { earlierCheck = 'unreadable'; }",
+     "      } catch (_) { return; }",
+     'A12-1: an unreadable audit table drops the receipt, and nothing ever retries it'),
+    ('test-receipt-once-a12.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     " + '&detail->>invoice=eq.' + encodeURIComponent(String(invoice.id))\n",
+     "\n",
+     'A12-1: any earlier receipt blocks the next invoice\'s receipt'),
+    ('test-receipt-once-a12.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "        const earlier = await vpaSelect(env, 'vp_admin_audit', 'action=eq.invoice_receipt_email&target=eq.'\n          + encodeURIComponent('customer:' + String(invoice.customer || '')) + '&detail",
+     "        const earlier = await vpaSelect(env, 'vp_admin_audit', 'action=eq.invoice_receipt_email' + '&detail",
+     'A12-1: another customer\'s receipt with the same invoice id blocks this one'),
     # ---- 20 Dec 2026 (breaker, messages S1): a once-ever note is freed by a definite Resend refusal, 3 tries, tools/test-note-retry-20dec.js
     ('test-note-retry-20dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '  return (c.rows.length > r.rows.length || r.rows.length >= VPA_ONCE_TRIES) ? -1 : r.rows.length;',

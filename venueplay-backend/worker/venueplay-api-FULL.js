@@ -19680,6 +19680,25 @@ async function vpaFireInvoiceEmail(env, invoice) {
   try {
     if (!env.RESEND_API_KEY) { await say('not sent: no Resend key on this Worker'); return; }
     if (!invoice || Number(invoice.amount_paid || 0) <= 0) return;    // $0 trial invoice: no receipt is correct
+    /* ONE RECEIPT PER INVOICE (audit 28 Dec 2026, A12-1). This runs part way through invoice.paid; a later step
+       (vpaReactivateOnPayment) throws on purpose when a Stripe or database read fails, the ledger frees the event, Stripe
+       sends it again, and the venue got a second "Your venueplay receipt" with the same number. Now the receipt's own
+       audit rows are the record: an earlier 'sent' row for THIS invoice means nothing more is sent (and nothing written,
+       so Billing health keeps one green "Emailed a receipt"). A row that says 'not sent' does not count: a failed first
+       send is tried again on the redelivery. If the record cannot be read the receipt STILL goes (fail open, as the
+       other reads here: nothing retries a receipt that was held back, since the event is marked done), and the sent row
+       says earlier_check 'unreadable'; Resend's Idempotency-Key 'receipt:<invoice>' below then stops a repeat inside
+       24 h, which is when Stripe's retries come thickest. The key is also the lock for a sent row that failed to write. */
+    let earlierCheck = 'none';
+    if (invoice.id) {
+      try {
+        const earlier = await vpaSelect(env, 'vp_admin_audit', 'action=eq.invoice_receipt_email&target=eq.'
+          + encodeURIComponent('customer:' + String(invoice.customer || '')) + '&detail->>invoice=eq.' + encodeURIComponent(String(invoice.id))
+          + '&detail->>outcome=eq.sent&select=id&limit=1', true);
+        if (Array.isArray(earlier) && earlier.length) return;   // already sent for this invoice: nothing sent, nothing written
+        earlierCheck = 'checked';
+      } catch (_) { earlierCheck = 'unreadable'; }
+    }
     const email = invoice.customer_email;
     if (!email) { await say('not sent: the customer has no email address'); return; }
     if (await vpaNcAccountHoldsByCustomer(env, invoice.customer)) { await say("not sent: Don't contact is on for every venue on the account"); return; }   // row 248
@@ -19749,13 +19768,14 @@ async function vpaFireInvoiceEmail(env, invoice) {
     const heldTo = vpaBillingHold(msg);   // the receipt: 7am to 5pm Brisbane (Dean, 9 Nov 2026)
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
-      headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' },
+      headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json',
+                 ...(invoice.id ? { 'Idempotency-Key': ('receipt:' + String(invoice.id)).slice(0, 250) } : {}) },   // A12-1: one receipt per invoice
       body: JSON.stringify(msg),
     });
     let resendId = null;
     try { const j = await res.json(); resendId = (j && j.id) || null; } catch (_) {}
     await say(res && res.ok ? 'sent' : 'not sent: Resend refused it',
-              { to: email, amount: amount, sent: !!(res && res.ok), resend_id: resendId,
+              { to: email, amount: amount, sent: !!(res && res.ok), resend_id: resendId, earlier_check: earlierCheck,
                 status: (res && res.status) || null, held_until: heldTo ? new Date(heldTo).toISOString() : null });
   } catch (e) {
     // Best effort still, but no longer silent: a receipt that threw is a receipt nobody got.

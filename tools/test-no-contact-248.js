@@ -400,7 +400,8 @@ async function sw(body, who) { return call('/admin/venue/no-contact', body, AS(w
   check('CONTROL: the switch off, the receipt goes', to('one@onevenue.example') === 1, to('one@onevenue.example'));
   ncSet(U(702), true);
   NC_MODE = 'down';
-  await vpaFireInvoiceEmail(ENV, inv('cus_one', 'one@onevenue.example'));
+  /* its NEXT bill: the CONTROL above already sent in_cus_one's receipt, and a receipt goes once per invoice (A12-1, 28 Dec) */
+  await vpaFireInvoiceEmail(ENV, Object.assign(inv('cus_one', 'one@onevenue.example'), { id: 'in_cus_one_next', number: 'N-2' }));
   NC_MODE = '';
   check('THE ONE PLACE AN UNREADABLE SWITCH STILL SENDS, on purpose: a Stripe email is sent once with no retry, so a read that fails still sends the receipt', to('one@onevenue.example') === 2, to('one@onevenue.example'));
   /* plan moved up (three big nights): the event is recorded against the venue first */
