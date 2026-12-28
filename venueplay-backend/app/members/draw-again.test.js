@@ -73,6 +73,9 @@ eval(lift(H, 'activeMembers'));
 eval(lift(H, 'alreadyDrawnTonight'));
 eval(lift(H, 'drawBtnIdle'));
 eval(lift(H, 'startDraw'));
+/* The winner is saved on the device from the tap (rig audit D1, 29 Dec 2026). No localStorage here: the page allows for that. */
+eval(lift(H, 'saveDrawing')); eval(lift(H, 'roundOf')); eval(lift(H, 'mdKey')); eval(lift(H, 'clearRound'));
+var MD_OPEN_MAX_AGE = 10 * 60 * 1000;
 /* The question is asked ON THE PAGE since 16 Oct 2026 (a native confirm() blocks a kiosk tablet
    behind its lock screen), so the lock is the in-page box and its two buttons. */
 var _m = /var _drawAgainOk=false;/.exec(H); if (!_m) throw new Error('cannot find _drawAgainOk in host.html'); eval(_m[0]);
