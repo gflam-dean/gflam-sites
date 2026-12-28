@@ -204,6 +204,45 @@ function world() {
         sl === 'Parma night, $22:220|Live music Saturday:80|Members draws board:50|A picture slide no longer on your screen:10', sl);
   check('September\'s 40 are September\'s, and the comparison says so', s.ads.shows === 40 && rep.compare.ad_shows.now === 360 && rep.compare.ad_shows.was === 40);
   check('another venue\'s slides are not in it', JSON.stringify(rep).indexOf('Anchor Secret Promo') === -1);
+  /* ROW 168, per ad: where each slide ran. HAND COUNT first (October 2026; night keys are the stored ones, the venue clock is the database's).
+     a.jpg   10-30 tvA 10 (120 s) | 10-31 tvA 30 (600 s) + tvB 20 (300 s)   = 60 plays, 1,020 s = 17 min, 2 nights, most screens one night 2
+             (11-01 tvC 99 and 09-30 tvC 77 are the neighbours' months and are not in October)
+     Happy Hour (text)  10-30 tvA 40 (900 s) = 40 plays, 15 min, 1 night, 1 screen (tvB's row has 0 plays: not a screen)
+     b.jpg   10-15 tvA 5 + tvB 5 + tvC 5 (60 s each) | 10-16 tvA 5 (60 s)  = 20 plays, 240 s = 4 min, 2 nights, 3 screens
+     draws board (auto) 10-15 tvA 15 (180 s) = 15 plays, 3 min, 1 night
+     Total 135 plays, 2,340 s = 39 min, 4 nights (15, 16, 30, 31), 3 screens (the 15th). Per ad plays add up to the total. */
+  var R168 = [
+    { night: '2026-10-31', screen_id: 'tvA', slide_key: 'i:a.jpg', shows: 30, seconds: 600 }, { night: '2026-10-31', screen_id: 'tvB', slide_key: 'i:a.jpg', shows: 20, seconds: 300 },
+    { night: '2026-10-30', screen_id: 'tvA', slide_key: 'i:a.jpg', shows: 10, seconds: 120 }, { night: '2026-10-30', screen_id: 'tvA', slide_key: 't:Happy Hour', shows: 40, seconds: 900 },
+    { night: '2026-10-30', screen_id: 'tvB', slide_key: 't:Happy Hour', shows: 0, seconds: 0 },
+    { night: '2026-11-01', screen_id: 'tvC', slide_key: 'i:a.jpg', shows: 99, seconds: 999 }, { night: '2026-09-30', screen_id: 'tvC', slide_key: 'i:a.jpg', shows: 77, seconds: 777 },
+    { night: '2026-10-15', screen_id: 'tvA', slide_key: 'auto:draws', shows: 15, seconds: 180 },
+    { night: '2026-10-15', screen_id: 'tvA', slide_key: 'i:b.jpg', shows: 5, seconds: 60 }, { night: '2026-10-15', screen_id: 'tvB', slide_key: 'i:b.jpg', shows: 5, seconds: 60 },
+    { night: '2026-10-15', screen_id: 'tvC', slide_key: 'i:b.jpg', shows: 5, seconds: 60 }, { night: '2026-10-16', screen_id: 'tvA', slide_key: 'i:b.jpg', shows: 5, seconds: 60 }];
+  var ad168 = vprAds({ shows: R168, labels: { 'i:a.jpg': 'Alpha', 'i:b.jpg': 'Beta', 't:Happy Hour': 'Happy Hour' } }, '2026-10');
+  var by168 = {}; ad168.slides.forEach(function (x) { by168[x.key] = x; });
+  check('row 168: per ad, a.jpg 60 plays 17 min on 2 nights, up to 2 screens (11-01 and 09-30 are not October)', by168['i:a.jpg'].shows === 60 && by168['i:a.jpg'].minutes === 17 && by168['i:a.jpg'].nights === 2 && by168['i:a.jpg'].screens === 2, by168['i:a.jpg']);
+  check('row 168: Happy Hour 40 plays on 1 night on 1 screen (a row with 0 plays is not a screen)', by168['t:Happy Hour'].shows === 40 && by168['t:Happy Hour'].nights === 1 && by168['t:Happy Hour'].screens === 1, by168['t:Happy Hour']);
+  check('row 168: b.jpg 20 plays 4 min on 2 nights, 3 screens on one night; the draws board 15 plays 1 night', by168['i:b.jpg'].shows === 20 && by168['i:b.jpg'].minutes === 4 && by168['i:b.jpg'].nights === 2 && by168['i:b.jpg'].screens === 3 && by168['auto:draws'].shows === 15 && by168['auto:draws'].nights === 1, by168);
+  check('row 168: the totals a venue already saw do not move: 135 plays, 39 min, 4 nights, 3 screens, and the per ad plays add up to 135',
+        ad168.shows === 135 && ad168.minutes === 39 && ad168.nights === 4 && ad168.screens === 3 && ad168.slides.reduce(function (t, x) { return t + x.shows; }, 0) === 135, ad168);
+  /* The same answer a second way: no Sets, no per night maps, just filters over the raw rows. */
+  var inOct = R168.filter(function (r) { return r.shows > 0 && r.night.indexOf('2026-10') === 0; });
+  function uniq(a) { return a.filter(function (v, i) { return a.indexOf(v) === i; }); }
+  var indep = uniq(inOct.map(function (r) { return r.slide_key; })).every(function (k) {
+    var rs = inOct.filter(function (r) { return r.slide_key === k; }), ns = uniq(rs.map(function (r) { return r.night; }));
+    var most = 0; ns.forEach(function (n) { var c = uniq(rs.filter(function (r) { return r.night === n; }).map(function (r) { return r.screen_id; })).length; if (c > most) most = c; });
+    var sum = 0; rs.forEach(function (r) { sum += r.shows; });
+    return by168[k].shows === sum && by168[k].nights === ns.length && by168[k].screens === most;
+  });
+  check('row 168: an independent recount over the raw rows gives the same plays, nights and screens for every ad', indep);
+  check('row 168: the same screen on two nights is 1 screen, two screens on one night are 2 (a.jpg: tvA on both nights, tvB on one)', by168['i:a.jpg'].screens === 2 && by168['i:a.jpg'].nights === 2);
+  check('row 168: before migration 135 (null) or with no rows, no per ad counts and no screens', vprAds({ shows: null }, '2026-10') === null && vprAds({ shows: [] }, '2026-10').shows === 0 && vprAds({ shows: [] }, '2026-10').slides.length === 0);
+  check('row 168: words per ad: a.jpg "on 2 days, up to 2 screens", Happy Hour "on 1 day", the draws board nothing, an old stored copy nothing',
+        vprSlideWhere(by168['i:a.jpg']) === ', on 2 days, up to 2 screens' && vprSlideWhere(by168['t:Happy Hour']) === ', on 1 day' && vprSlideWhere(by168['auto:draws']) === '' && vprSlideWhere({ key: 'i:x.jpg', label: 'X', shows: 4, minutes: 1 }) === '' && vprSlideWhere(null) === '');
+  check('row 168: the words say plays and days, never people (no viewers, reach, seen by, dashes)', !/viewer|reach|seen by|people|-|–|—/i.test(vprSlideWhere(by168['i:a.jpg']) + vprSlideWhere(by168['i:b.jpg'])));
+  var pageSrc = read('venueplay/app/report.html');
+  check('row 168: the venue page builds the same words from the same fields (screens, nights, "up to", auto slides left out)', /function where\(x\)/.test(pageSrc) && /"on 1 day":"on "\+ni\+" days"/.test(pageSrc) && /", up to "\+sc\+" screens"/.test(pageSrc) && /indexOf\("auto:"\)===0\) return ""/.test(pageSrc) && /on screen"\+where\(x\)/.test(pageSrc));
   var drawnOnly = vprFigures({ id: 'x', timezone: 'Australia/Brisbane' }, { sessions: [{ id: 'R1', created_at: '2026-10-07T08:00:00Z' }],
     games: [{ id: 'gr', session_id: 'R1', format: 'raffle', started_at: '2026-10-07T09:00:00Z' }], players: [], boards: [], cards: [], reports: [], optins: [] }, '2026-10');
   check('a night of only a raffle is a night, said as drawn for the room, and in no per-game average', drawnOnly.nights === 1 && drawnOnly.night_list[0].drawn === true && drawnOnly.avg_per_game === 0, drawnOnly.night_list);
@@ -330,6 +369,7 @@ function world() {
   check('slides shown in the totals: 360 at the Royal, the Anchor\'s 999, test venues out', hb.totals.ad_shows === 1359 && hb.totals.ad_venues === 2 && byId[VA].ads.shows === 360, [hb.totals.ad_shows, hb.totals.ad_venues]);
   READS = 0;
   var again = await call(vpaHandleMonthReport, ADMIN, { month: '2026-10' });
+  check('row 168: HQ carries the screens too (the Royal 2), the same number the venue sees', byId[VA].ads.screens === 2 && byId[VA].ads.nights === 2, byId[VA].ads);
   check('opening HQ again reads the login and ONE stored row, and it is the same answer', READS === 2 && again.body.stored === true && again.body.totals.player_visits === 1554, [READS, again.body.stored]);
   check('a staff login can open the stored copy', (await call(vpaHandleMonthReport, STAFF_ADMIN, { month: '2026-10' })).body.totals.player_visits === 1554);
   vprForget();
@@ -369,6 +409,8 @@ function world() {
   /* 18 Nov 2026 (Jobs row 452): the one-line "said yes to hearing from you" is replaced by "Your subscribers", by source,
      counted by hand in tools/test-subscribers-by-source.js. This world ticks nobody's box, so neither is in its email. */
   check('opt-ins as a count', !/said yes to hearing from you/.test(h) && !/Your subscribers/.test(h));
+  check('row 168: in the email each own slide says where it ran: Parma 220 times on 1 day up to 2 screens, Live music on 1 day, the draws board nothing extra',
+        /Parma night, \$22[\s\S]{0,200}220 times, on 1 day, up to 2 screens/.test(h) && /Live music Saturday[\s\S]{0,200}80 times, on 1 day</.test(h) && /Members draws board[\s\S]{0,200}50 times</.test(h), h.slice(h.indexOf('Parma') - 50, h.indexOf('Parma') + 400));
   check('the screen: 360 times, 45 minutes, 2 nights, 2 screens, the Parma picture first', /on screen <b>360 times<\/b>, about <b>45 minutes<\/b> in all, across 2 days and up to 2 screens/.test(h) && /Parma night, \$22[\s\S]{0,200}220 times/.test(h));
   var noName = await vprEmailHtml(ENV, DB.vp_venues[0], repA, { to: 'owner@royalhotel.com.au', contactName: 'Manager' });
   check('with no first name the greeting still reads naturally', /Good (morning|afternoon|evening), team at The Royal Hotel\./.test(noName.html));

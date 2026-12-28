@@ -1428,7 +1428,7 @@
   "counted_by": "lines"
  },
  "tools/test-monthly-report.js": {
-  "checks": 153,
+  "checks": 165,
   "counted_by": "lines"
  },
  "tools/test-monthly-sweep-skip.js": {
