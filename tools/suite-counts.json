@@ -3376,7 +3376,7 @@
   "counted_by": "lines"
  },
  "tools/test-hq-feedback.js": {
-  "checks": 64,
+  "checks": 71,
   "counted_by": "lines"
  },
  "tools/test-hq-menu.js": {

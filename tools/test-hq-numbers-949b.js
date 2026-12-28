@@ -152,7 +152,7 @@ async function fbRoute(body) { var r = await vpaHandleFeedbackHq(RQ9(Object.assi
   var PAGE = readFile('venueplay/app/vp-feedback-hq.js');
   check('the page asks with HQ\'s own Show test venues each time it loads', /S\.includeTest = !!H\.showTest\(\);\n    H\.post\("\/admin\/feedback", requestFor\(S\)\)/.test(PAGE));
   check('and paints the left-out line under the totals', /var lw = leftOutWords\(r\);\n    if \(lw\) \{ var lo = el\("div", "note", lw\); lo\.id = "fbLeftOut"; tot\.appendChild\(lo\); \}/.test(PAGE));
-  check('hq.html hands it Show test venues', /VPFeedbackHQ\.init\(\{ post:workerPost, venues:function\(\)\{ return S\.venues\|\|\[\]; \}, showTest:function\(\)\{ return !!S\.showTest; \} \}\)/.test(HQ));
+  check('hq.html hands it Show test venues', /VPFeedbackHQ\.init\(\{ post:workerPost, venues:function\(\)\{ return \(S\.venues\|\|\[\]\)\.map\(function\(v\)\{ return \{ id:v\.id, name:v\.name, slug:v\.slug, test:notCustomer\(v\) \}; \}\); \}, showTest:function\(\)\{ return !!S\.showTest; \} \}\)/.test(HQ));
   check('and ticking Show test venues reloads an open Feedback pane',
     /S\.showTest = this\.checked;[\s\S]{0,300}if\(window\.VPFeedbackHQ && window\.VPFeedbackHQ\.reload\) window\.VPFeedbackHQ\.reload\(\);/.test(HQ));
 

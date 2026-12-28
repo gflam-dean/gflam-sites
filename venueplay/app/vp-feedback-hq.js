@@ -133,6 +133,7 @@
       + '<select id="fbGame" aria-label="Game">' + games + '</select>'
       + '<button class="mini" id="fbRefresh" type="button">Refresh</button>'
       + '</div>'
+      + '<div class="note" id="fbHidden" style="margin:0 0 8px;display:none"></div>'
       + '<div class="panel pad" id="fbTotals" style="margin-bottom:10px"><div class="note" style="margin:0">Reading&hellip;</div></div>'
       + '<div id="fbList"></div>'
       + '<p class="note">Newest first. Ratings with no words are counted above and not listed. "Wants a reply" means the player ticked the box and left an email; '
@@ -143,13 +144,20 @@
     $("fbGame").addEventListener("change", function () { S.game = this.value; load(); });
     $("fbRefresh").addEventListener("click", load);
   }
+  /* Test and house venues (v.test, set by hq.html's list from the same rule as the rows) are out of the dropdown unless
+     "Show test venues" is ticked, as they are out of the totals. A venue with no flag shows. Rebuilt on every load, so the tick changes it. */
   function fillVenues() {
     var sel = $("fbVenue"); if (!sel) return;
-    var have = sel.options.length > 1, list = (H.venues() || []).filter(function (v) { return v && v.id; });
-    if (have || !list.length) return;
+    var show = !!H.showTest(), all = (H.venues() || []).filter(function (v) { return v && v.id; }), list = all.filter(function (v) { return show || !v.test; });
+    var hint = $("fbHidden");
+    if (hint) { var n = all.length - list.length; hint.textContent = n > 0 ? "Test venues are hidden. Tick Show test venues to see them." : ""; hint.style.display = n > 0 ? "" : "none"; }
+    while (sel.options.length > 1) sel.removeChild(sel.options[sel.options.length - 1]);
     list.slice().sort(function (a, b) { return String(a.name || "").localeCompare(String(b.name || "")); }).forEach(function (v) {
       var o = doc.createElement("option"); o.value = String(v.id); o.textContent = String(v.name || "(no name)"); sel.appendChild(o);
     });
+    var keep = list.some(function (v) { return String(v.id) === String(S.venue || ""); });
+    if (!keep) S.venue = "";
+    sel.value = S.venue || "";
   }
   function venueName(id) {
     var list = H.venues() || [];
