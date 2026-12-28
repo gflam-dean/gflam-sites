@@ -890,7 +890,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
       if(_ac) _opts.signal=_ac.signal;
       return fetch(VP_GAME_API+path,_opts).then(function(r){ clearTimeout(_to); return r; },
         function(e){ clearTimeout(_to); var te=new Error("venueplay did not answer. Check the venue wifi and try again."); te.status=0; throw te; });
-    }).then(function(res){ return res.json().catch(function(){ return {}; }).then(function(data){ if(res.status===402 && data && data.needs_overage_ack){ var extra=data.extra||0, cap=data.plan_cap||0; var ackAndGo=function(){ return apiPost("/host/overage/ack",{ session_id: body.session_id }).then(function(){ return apiPost(path, body); }); }; if(data.free_month) return ackAndGo();   /* the Worker decides the free month, not our own calendar maths */ return confirmOverage(cap, extra, data.extra_rate_dollars, data.billed_to).then(function(ok){ if(!ok){ var ec=new Error("Over plan - game not started."); ec.status=402; throw ec; } return ackAndGo(); }); } if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,data&&data.error,data):(data&&data.error))||("That did not go through. Check your connection and try again.")); e.already=(data&&data.already)||""; e.status=res.status; e.code=(data&&data.code)||""; e.running=(data&&data.running)||[]; throw e; } return data; }); }); }
+    }).then(function(res){ return res.json().catch(function(){ return {}; }).then(function(data){ if(res.status===402 && data && data.needs_overage_ack){ var extra=data.extra||0, cap=data.plan_cap||0; var ackAndGo=function(){ return apiPost("/host/overage/ack",{ session_id: body.session_id }).then(function(){ return apiPost(path, body); }); }; if(data.free_month) return ackAndGo();   /* the Worker decides the free month, not our own calendar maths */ return confirmOverage(cap, extra, data.extra_rate_dollars, data.billed_to).then(function(ok){ if(!ok){ var ec=new Error("Over plan - game not started."); ec.status=402; throw ec; } return ackAndGo(); }); } if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,data&&data.error,data):(data&&data.error))||("That did not go through. Check your connection and try again.")); e.already=(data&&data.already)||""; e.ago=data&&data.resolved_ago; e.status=res.status; e.code=(data&&data.code)||""; e.running=(data&&data.running)||[]; throw e; } return data; }); }); }
 
   // TWO broadcast channels for instant UX (the DB is the source of truth), same as the
   // bingo/trivia host:
@@ -1148,13 +1148,14 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   var WORKER_TO_PAT={ any_line:"any", one_line:"one", two_lines:"two", four_corners:"corners", full_house:"full" };
   function musicKey(){ return "vpMusicGame-"+(G.venueId||""); }
   function saveMusic(){
-    try{ if(G.gameId && G.sessionId && G.status==="running"){ localStorage.setItem(musicKey(), JSON.stringify({ v:1, ts:Date.now(), sessionId:G.sessionId, won:G.wonNow||null, cid:G.consoleId, rev:(G.nowSong && G.revealed) ? songKey(G.nowSong) : "" })); clearLobby(); } }catch(e){}
+    try{ if(G.gameId && G.sessionId && G.status==="running"){ localStorage.setItem(musicKey(), JSON.stringify({ v:1, ts:Date.now(), sessionId:G.sessionId, paid:G.paid||null, tried:G.tried||null, won:G.wonNow||null, cid:G.consoleId, rev:(G.nowSong && G.revealed) ? songKey(G.nowSong) : "" })); clearLobby(); } }catch(e){}
   }
   function clearMusic(){ try{ localStorage.removeItem(musicKey()); }catch(e){} }
   /* A WIN WAITING ON THE HOST SURVIVES A RELOAD (rig audit M3, 29 Dec 2026). Confirm winner tells the server and puts up the
      "won" box (what to play for next); the box lived in memory only, so a reload left a game nobody could win. The win is kept
      with this device's save from the tap (sure:0, not answered yet) to the pick for the next round. */
   function holdWin(list, sure){
+    if(list && !sure) G.wonWas=(G.wonNow && G.wonNow.sure && G.wonNow.gid===G.gameId && G.wonNow.pat===G.pattern) ? G.wonNow : null;   // the box already up, put back if this Confirm fails
     G.wonNow=list ? { gid:G.gameId, pat:G.pattern, sure:sure?1:0, w:list.map(function(c){ return { pid:c.pid, name:c.name, cardNo:c.cardNo, claimId:c.claimId }; }) } : null;
     saveMusic();
   }
@@ -1254,6 +1255,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
         else G.revealed=!!G.nowSong;
         G.queue=shuffledQueue(); G.qIdx=-1;   // peekNextInQueue skips already-played titles, so a fresh shuffle is fine
         G.won=false; clearClaims(); G.status="running"; G._nextPat=""; G._nextPats=[]; endBtnHold(false);
+        G.paid=(p.paid && p.paid.gid===G.gameId && Array.isArray(p.paid.ids)) ? p.paid : null; G.tried=p.tried||null;
         G.wonNow=(p.won && p.won.gid===G.gameId && Array.isArray(p.won.w) && p.won.w.length) ? p.won : null;   // before saveMusic below, or a second reload loses it
         if(G.joinCode) openGameChannel(G.joinCode);   // re-subscribe the players' channel
         VP_HOLD.release($("playNextBtn")); $("playNextBtn").disabled=false; syncPlayBtn();
@@ -2180,11 +2182,47 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     var chain=Promise.resolve();
     w.w.forEach(function(c){ chain=chain.then(function(){ return confirmClaim(c, true); }); });
     chain.then(function(){ clearClaims(); afterWin(w.w); renderClaimQueue(); })
-      .catch(function(e){ holdWin(null); hostError(e.message); }).then(function(){ G.busy=false; });
+      .catch(confirmFailed).then(function(){ G.busy=false; });
+  }
+  /* A CLAIM ALREADY PAID NEVER WINS AGAIN (review M-1, 29 Dec 2026). A winner's phone that missed "winner" says its claim again,
+     even in the next round, and the server's "already confirmed" was read as a fresh win. It counts only when this console is
+     finishing its own Confirm of that claim, in this game and this pattern: it tried before and got no answer (tried), and the
+     server says the claim was answered since that try, not before it. */
+  function landed(c, e, t){
+    return !!(e && e.status===409 && e.already==="confirmed" && t && t.k===G.gameId+"|"+G.pattern && typeof e.ago==="number" && e.ago*1000<=Date.now()-t.at+5000);
+  }
+  function notePaid(winners){   // kept with the save: which claims this game has paid, and the last win
+    if(!G.paid || G.paid.gid!==G.gameId) G.paid={ gid:G.gameId, ids:[] };
+    winners.forEach(function(w){ G.paid.ids.push(w.claimId); });
+    G.paid.pat=G.pattern; G.paid.w=winners.map(function(c){ return { pid:c.pid, name:c.name, cardNo:c.cardNo }; });
+  }
+  function isPaid(id){ return !!(G.paid && G.paid.gid===G.gameId && G.paid.ids.indexOf(id)>=0); }
+  /* One phone missed what happened to its claim: it won, or the room has moved on to the next round. only: every other phone ignores it. */
+  function tellWhere(pid){
+    var m, p=G.paid;
+    if(p && p.gid===G.gameId && p.pat===G.pattern && p.w.some(function(w){ return w.pid===pid; })) m=winnerMsg(p.w);
+    else m={ t:"carryon", pattern:G.pattern, prize:wallPrize(G.prize), played:playedArray() };
+    m.only=pid; gsend(m);
+  }
+  /* A claim that was answered before this console got to it: off the list, no win said, and its phone told where things are. */
+  function dropAnswered(c, already){
+    G.claims=G.claims.filter(function(x){ return x!==c; }); G.claim=G.claims.length?G.claims[0]:null;
+    if(already==="confirmed"){ tellWhere(c.pid); if(!replayWin()) send({ t:"resume", pid:c.pid, more:G.claims.length }); }
+    else bcast({ t:"resume", pid:c.pid, more:G.claims.length });
+    if(G.claims.length) bcast(claimPendingMsg()); else resumeAfterClaim();
+    renderClaimQueue();
+  }
+  function confirmFailed(e){
+    G.wonNow=G.wonWas||null; G.wonWas=null; saveMusic();
+    if(e && e.answered) dropAnswered(e.answered, e.already);
+    hostError(e.answered ? "That claim was already "+(e.already==="confirmed" ? "confirmed as a winner" : "answered as not a winner")+", so it is off the list." : e.message);
   }
   function confirmClaim(c, more){   // more: keeps the game running on the server for a next round
+    var t=G.tried && G.tried[c.claimId], k=G.gameId+"|"+G.pattern;
+    if(!t || t.k!==k){ if(!G.tried) G.tried={}; G.tried[c.claimId]={ k:k, at:Date.now() }; saveMusic(); }   // before the call, so a reload in the middle still knows
     return apiPost("/host/claim/resolve",{ claim_id:c.claimId, decision:"confirm", continue:(more?true:false) }).catch(function(e){
-      if(e && e.status===409 && e.already==="confirmed") return;   // an earlier try landed and its answer was lost
+      if(landed(c, e, t)) return;   // an earlier try landed and its answer was lost
+      if(e && e.status===409 && e.already){ e.answered=c; delete G.tried[c.claimId]; }
       throw e;
     });
   }
@@ -2194,6 +2232,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     var np=nextPat(G.pattern);
     G.prizesWon.push({ pattern:PATTERN_NAMES[G.pattern]||G.pattern, prize:G.prize, winner_name:joinNames(names), card_no:cards.join(", "), shared:winners.length>1, songs:G.playedOrder.length });
     // celebrate on the TV + phones. pid/name/cardNo stay for older phones; pids/names carry a split.
+    notePaid(winners);
     if(np && G.status==="running") holdWin(winners, true);
     bcast(winnerMsg(winners));
     if(np && G.status==="running"){
@@ -2242,7 +2281,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
       others.forEach(function(o){ apiPost("/host/claim/resolve",{ claim_id:o.claimId, decision:"reject" }).catch(function(){}); });
       afterWin([c]);
       renderClaimQueue();
-    }).catch(function(e){ holdWin(null); hostError(e.message); }).then(function(){ G.busy=false; });
+    }).catch(confirmFailed).then(function(){ G.busy=false; });
   }
   // Two or more valid claims on the same song: confirm every one and split the prize. Each
   // confirm is its own Worker call; the game itself only finishes once (the Worker patches
@@ -2261,7 +2300,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
       clearClaims();
       afterWin(list);
       renderClaimQueue();
-    }).catch(function(e){ holdWin(null); hostError(e.message); }).then(function(){ G.busy=false; });
+    }).catch(confirmFailed).then(function(){ G.busy=false; });
   }
   /* THE NIGHT'S RECORD. Bingo files a report row per game; musical never did, so an owner could
      not see how many played, how many songs it took, who won or what went out. Posted ONCE at
@@ -2326,8 +2365,13 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     clearErrForAction();
     var c=G.claims[idx]||G.claims[0]; G.busy=true;
     apiPost("/host/claim/resolve",{ claim_id:c.claimId, decision:"reject" }).catch(function(e){
-      if(!(e && e.status===409 && e.already==="rejected")) throw e;   // an earlier try landed: take it off the list and tell that phone
-    }).then(function(){
+      if(!(e && e.status===409 && e.already==="rejected")){   // rejected: an earlier try landed, so take it off the list and tell that phone
+        if(!(e && e.status===409 && e.already==="confirmed")) throw e;
+        if(landed(c, e, G.tried && G.tried[c.claimId])) throw new Error("Your Confirm winner on that claim did go through. Tap Confirm winner again to finish it.");
+        dropAnswered(c, "confirmed"); return true;
+      }
+    }).then(function(done){
+      if(done===true) return;
       G.claims=G.claims.filter(function(x){ return x!==c; });
       G.claim=G.claims.length?G.claims[0]:null;
       // pid: only THAT phone is told "not yet". Every waiting phone used to get it, so the
@@ -2453,6 +2497,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
       // claim_id from /player/claim). The host confirms/rejects that claim_id via the Worker,
       // which re-checks ownership + venue before it writes.
       if(G.status!=="running" || G.won || !m.claim_id) return;
+      if(isPaid(m.claim_id)){ tellWhere(m.pid); return; }   // it won already and its phone missed it: never listed again, and the TV is left alone
       for(var ci=0;ci<G.claims.length;ci++){
         if(G.claims[ci].claimId===m.claim_id || (m.pid && G.claims[ci].pid===m.pid)) return;   // the same phone, again
       }

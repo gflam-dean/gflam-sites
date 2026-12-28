@@ -108,7 +108,7 @@ print('\n== 3. musical: the console\'s dropdown and the words painted before the
 
 print('\n== 4. musical: the carry-on buttons after a win ==');
 (function () {
-  var src = lift(HOST, 'nextPat', 'console') + lift(HOST, 'nextPatOptions', 'console') + ['afterWin', 'winnerMsg', 'showWonBox', 'holdWin'].map(function (n) { return lift(HOST, n, 'console'); }).join('');
+  var src = lift(HOST, 'nextPat', 'console') + lift(HOST, 'nextPatOptions', 'console') + ['afterWin', 'winnerMsg', 'showWonBox', 'holdWin', 'notePaid'].map(function (n) { return lift(HOST, n, 'console'); }).join('');
   function el() { return { hidden: true, value: '', textContent: '', innerHTML: '', disabled: false, focus: function () {}, classList: { add: function () {}, remove: function () {} } }; }
   var els = {};
   var env = { G: { pattern: 'one', prize: 'Meat tray', prizesWon: [], playedOrder: [], claims: [], status: 'running' }, PATTERN_NAMES: lit('PATTERN_NAMES', HOST, 'console'),

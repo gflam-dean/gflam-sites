@@ -1537,6 +1537,7 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
       if(m.t==="rollcall" && P.claimPending && P.claimMsg && P.claimMsg.claim_id===P.claimId && !P.won && !P.ended) send(P.claimMsg);
       return;
     }
+    if(m.only && m.only!==P.pid) return;   // a winner or carry on said again for one phone that missed it (console tellWhere)
     if(m.t==="session"){ return; }   // host<->TV handoff; players ignore it
     if(m.t==="mode"){ return; }
     if(m.t==="state"){

@@ -109,7 +109,7 @@ function musical(ls, w) {
     "var ch=null, client={ channel:function(){ return { on:function(){}, subscribe:function(f){ P.tvUp=f; } }; } }, TVA={ heard:function(){}, pair:function(){} }, _hboost=1, _tvApp='', _leaving=false; function noteTvAudio(){} function syncMonitorBtn(){} function flushQueue(){} function syncRoomCode(){} function onMsg(){}\n" +
     "function renderConsole(){ syncCarry(); } function musicalPrizeCap(s){ return String(s||''); } function wallPrize(s){ return s; } function playedArray(){ return []; } function playerCount(){ return 3; } function shuffledQueue(){ return []; } function esc(s){ return String(s); } function songKey(s){ return s.song_id||s.title; } function taKey(a,b){ return a+'|'+b; } function normTitle(s){ return s; } function findSong(){ return null; } function playedMsg(){ return { t:'played', replay:1 }; } function rosterJoin(){ return true; }\n" +
     ['clearClaims', 'sortClaims', 'claimPendingMsg', 'musicKey', 'saveMusic', 'clearMusic', 'readMusicSave', 'revealedAfterRestore', 'restoreMusicFrom', 'nextPat', 'nextPatOptions', 'syncCarry', 'joinNames', 'afterWin', 'hostConfirm', 'hostConfirmAll', 'carryOn', 'hostReject', 'endGameNow', 'reassertToTv', 'tvHere', 'connect'].map(function (n) { return lift(UH, n); }).join('') +
-    ['confirmClaim', 'holdWin', 'backToWin', 'replayWin', 'winnerMsg', 'showWonBox', 'sayCarryOn'].map(function (n) { return lift(UH, n, true); }).join('') +
+    ['confirmClaim', 'holdWin', 'backToWin', 'replayWin', 'winnerMsg', 'showWonBox', 'sayCarryOn', 'notePaid', 'isPaid', 'tellWhere', 'dropAnswered', 'landed', 'confirmFailed'].map(function (n) { return lift(UH, n, true); }).join('') +
     "function claimIn(m){ " + claimBranch() + " }\n" +
     "P.G=G; P.confirm=hostConfirm; P.confirmAll=hostConfirmAll; P.carry=carryOn; P.reject=hostReject; P.claim=claimIn; P.save=saveMusic; P.reassert=reassertToTv; P.end=endGameNow; P.tvHere=tvHere; P.pair=connect; P.boot=function(){ return restoreMusicFrom(readMusicSave()); }; return P;";
   return new Function('P', 'w', '$', 'localStorage', 'clone', 'Promise', src)(P, w, P.$, ls, clone, Promise);
@@ -219,7 +219,7 @@ var done = false;
   show('f. CONTROL: once it is paid, leaving hands the TV back as before', types(P.raw).join() === 'to_ads', types(P.raw).join());
   ls = store(); P = members(ls, { api: never }); P.start(); await flush();
   Q = members(ls, { api: function () { return Promise.resolve(WON); }, drawnToday: 1 }); r = Q.restore();
-  show('g. reloaded before the answer came back: the console says a draw was running and what Draw does', r === false && /draw was running/.test(Q.$('drawNote').textContent) && /nobody new/.test(Q.$('drawNote').textContent), Q.$('drawNote').textContent);
+  show('g. reloaded before the answer came back: the console says a draw was running and what Draw does', r === false && /draw was running/.test(Q.$('drawNote').textContent) && /another device has already settled/.test(Q.$('drawNote').textContent) && !/nobody new/.test(Q.$('drawNote').textContent), Q.$('drawNote').textContent);
   Q.start(); await flush();
   show('h. ...and Draw goes straight to the server (which hands back the waiting member), not "draw again?"', Q.asks === 0 && Q.calls.length === 1, Q.asks + ' ' + Q.calls.length);
   Q = members(store(), { api: never, drawnToday: 1 }); Q.restore(); Q.start();
@@ -235,6 +235,21 @@ var done = false;
   i = Object.keys(ls.s)[0]; r = JSON.parse(ls.s[i]); r.ts -= 11 * 60 * 1000; ls.s[i] = JSON.stringify(r);
   Q = members(ls, { api: never, drawnToday: 1 }); Q.restore(); Q.start();
   show('m. CONTROL: ten minutes on, that note is too old to trust: Draw asks as usual', Q.asks === 1 && Q.calls.length === 0, Q.asks + ' ' + Q.calls.length);
+
+  ls = store(); P = members(ls, { api: never }); P.start(); await flush();
+  Q = members(ls, { api: function () { return no(429); }, drawnToday: 1 }); Q.restore(); Q.start(); await flush(); Q.start(); await flush();
+  show('n. a quick Draw after that reload is told to wait (429): the note stays, and the next Draw still does not ask "draw again?" (review S-1)', Q.asks === 0 && Q.calls.length === 2 && Object.keys(ls.s).length === 1, Q.asks + ' ' + Q.calls.length + ' ' + JSON.stringify(ls.s));
+  P = members(ls, { api: never, drawnToday: 1 }); P.restore(); P.start(); await flush();
+  show('n2. ...and after another reload too', P.asks === 0 && P.calls.length === 1, P.asks + ' ' + P.calls.length);
+  ls = store(); Q = members(ls, { api: function () { return no(429); } }); Q.start(); await flush();
+  show('n3. CONTROL: a 429 with no cut off draw of our own leaves no note', Object.keys(ls.s).length === 0 && !Q.G.drawOpen, JSON.stringify(ls.s));
+  ls = store(); P = members(ls, { api: never }); P.start(); await flush();
+  Q = members(ls, { api: function () { return no(429); }, drawnToday: 1 }); Q.restore(); NOWMS += 11 * 60 * 1000; Q.start(); await flush();
+  show('n4. the page sat for over ten minutes: Draw asks (review S-5)', Q.asks === 1 && Q.calls.length === 0, Q.asks + ' ' + Q.calls.length); NOWMS -= 11 * 60 * 1000;
+  ls = store(); P = members(ls, { api: never }); P.start(); await flush(); NOWMS += 6 * 60 * 1000;
+  Q = members(ls, { api: function () { return no(429); }, drawnToday: 1 }); Q.restore(); Q.start(); await flush(); NOWMS += 6 * 60 * 1000; Q.start(); await flush();
+  P = members(ls, { api: never, drawnToday: 1 }); P.restore(); P.start(); await flush();
+  show('n5. a wait does not make the note young again, on this page or after another reload', Q.asks === 1 && Q.calls.length === 1 && P.asks === 1 && P.calls.length === 0, [Q.asks, Q.calls.length, P.asks, P.calls.length].join()); NOWMS -= 12 * 60 * 1000;
 
   print('M1. Musical bingo: the console is reloaded with a claim waiting');
   function phone(o) {
@@ -278,7 +293,7 @@ var done = false;
   show('h. CONTROL: a reload after that is the running round, no old box', box(Q) === '' && !Q.G._nextPat && Q.room.length === 0, box(Q) + ' ' + types(Q.room).join());
 
   ls = store(); P = live(ls, { api: never }); P.claim(CL); P.confirm(0);
-  Q = musical(ls, { snap: MS, api: function () { return no(409, { already: 'confirmed' }); } }); await Q.boot(); await flush();
+  Q = musical(ls, { snap: MS, api: function () { return no(409, { already: 'confirmed', ago: 0 }); } }); await Q.boot(); await flush();
   show('i. the page went before the Confirm was answered (it had landed): the box, and now the phones are told', /Mia won!/.test(box(Q)) && types(Q.room).indexOf('winner') >= 0 && Q.calls.length === 1 && Q.calls[0][1].continue === true, JSON.stringify([box(Q), types(Q.room), Q.calls]));
   Q = musical(ls = store(), {}); P = live(ls, { api: never }); P.claim(CL); P.confirm(0);
   Q = musical(ls, { snap: MS, api: ok }); await Q.boot(); await flush();
@@ -307,14 +322,57 @@ var done = false;
   var NEW = clone(MS); NEW.game.game_id = 'm2';
   Q = musical(ls, { snap: NEW, api: ok }); await Q.boot(); await flush();
   show('o. CONTROL: a different game never shows the old box', box(Q) === '' && Q.calls.length === 0, box(Q));
-  var tries = 0; P = live(store(), { api: function () { tries++; return tries === 1 ? no(0) : no(409, { already: 'confirmed' }); } }); P.claim(CL); P.confirm(0); await flush();
+  var tries = 0; P = live(store(), { api: function () { tries++; return tries === 1 ? no(0) : no(409, { already: 'confirmed', ago: 0 }); } }); P.claim(CL); P.confirm(0); await flush();
   show('p. Confirm lost its answer: an error, the claim still listed', P.errs.length === 1 && P.G.claims.length === 1 && box(P) === '', JSON.stringify([P.errs, P.G.claims.length]));
   P.confirm(0); await flush();
   show('q. ...Confirm again, already on the record as confirmed: it is a win, not "already resolved"', /Mia won!/.test(box(P)), box(P) + ' ' + JSON.stringify(P.errs));
   P = live(store(), { api: function () { return no(409, { already: 'rejected' }); } }); P.claim(CL); P.confirm(0); await flush();
-  show('r. CONTROL: already waved off on another console: never a win', box(P) === '' && P.errs.length === 1, box(P));
-  P.reject(0); await flush();
-  show('r2. ...and Not a winner takes it off the list and tells that phone', P.G.claims.length === 0 && P.room.filter(function (m) { return m.t === 'resume' && m.pid === 'p1'; }).length === 1, JSON.stringify([P.G.claims.length, types(P.room)]));
+  show('r. already waved off on another console: never a win, off the list, and that phone is told not yet', box(P) === '' && P.errs.length === 1 && P.G.claims.length === 0 && P.room.filter(function (m) { return m.t === 'resume' && m.pid === 'p1'; }).length === 1, box(P) + P.G.claims.length + types(P.room).join());
+  P = live(store(), { api: function () { return no(409, { already: 'rejected' }); } }); P.claim(CL); P.reject(0); await flush();
+  show('r2. Not a winner on one already waved off: off the list, that phone told', P.G.claims.length === 0 && P.errs.length === 0 && P.room.filter(function (m) { return m.t === 'resume' && m.pid === 'p1'; }).length === 1, JSON.stringify([P.G.claims.length, types(P.room)]));
+
+  print('M-1. A claim already paid never wins the next round (review, 29 Dec 2026)');
+  function server() { var done = {}; return function (p, b) { if (p !== '/host/claim/resolve') return ok(); if (done[b.claim_id]) return no(409, { already: done[b.claim_id].s, ago: (NOWMS - done[b.claim_id].at) / 1000 }); done[b.claim_id] = { s: b.decision === 'confirm' ? 'confirmed' : 'rejected', at: NOWMS }; return ok(); }; }
+  function wins(p) { return p.room.concat(p.tv).filter(function (m) { return m.t === 'winner' && !m.only; }).length; }
+  function toMia(p) { return p.room.filter(function (m) { return m.only === 'p1'; }); }
+  async function round1(ls, pick) { var p = live(ls, { api: server() }); p.claim(CL); p.confirm(0); await flush(); if (pick) { p.$('carryPrize').value = 'Seafood platter'; p.carry(pick); await flush(); } NOWMS += 60000; p.tv.length = p.room.length = p.errs.length = 0; return p; }
+  var picks = ['two', 'full'];
+  for (var pk = 0; pk < 2; pk++) {
+    P = await round1(store(), picks[pk]); P.claim(CL); var listed = P.G.claims.length; P.confirm(0); await flush();
+    show('a' + (pk + 1) + '. ' + picks[pk] + ': the paid claim said again, Confirm: no winner, no box, no new prize row, no end timer', wins(P) === 0 && box(P) === '' && P.G.prizesWon.length === 1 && !P.timers.some(function (t) { return t.ms === 9000; }), JSON.stringify([wins(P), box(P), P.G.prizesWon.length]));
+    show('b' + (pk + 1) + '. ...it is not even listed, the TV is left alone, and that phone alone is told the round being played', listed === 0 && P.tv.length === 0 && toMia(P).length === 1 && toMia(P)[0].t === 'carryon' && toMia(P)[0].pattern === picks[pk] && P.room.length === 1, JSON.stringify([listed, types(P.tv), P.room]));
+  }
+  ls = store(); await round1(ls, 'two'); Q = musical(ls, { snap: MT, api: ok }); await Q.boot(); await flush(); Q.claim(CL);
+  show('c. the same after a reload in the next round', Q.G.claims.length === 0 && toMia(Q).length === 1 && toMia(Q)[0].t === 'carryon', JSON.stringify([Q.G.claims.length, types(Q.room)]));
+  P = await round1(store()); P.claim(CL);
+  show('d. the box still up (review S-2): not listed, the TV keeps the winner, and that phone alone is told it won', P.G.claims.length === 0 && P.tv.length === 0 && P.room.length === 1 && toMia(P)[0].t === 'winner' && toMia(P)[0].pid === 'p1' && /Mia won!/.test(box(P)), JSON.stringify([P.G.claims.length, types(P.tv), P.room]));
+  P = live(store(), { api: server() }); P.G.pattern = 'full'; P.claim(CL); P.confirm(0); await flush(); P.room.length = 0; P.claim(CL);
+  show('e. the same in the 9 seconds after a full house', P.G.claims.length === 0 && P.room.length === 1 && toMia(P)[0].t === 'winner', JSON.stringify(P.room));
+  function stale(ago) { return live(store(), { api: function () { return no(409, { already: 'confirmed', ago: ago }); } }); }
+  P = stale(300); P.claim(CL); P.confirm(0); await flush();
+  show('f. a claim another console already paid: Confirm gives no win, says so, and takes it off the list and off the TV', wins(P) === 0 && box(P) === '' && P.errs.length === 1 && P.G.claims.length === 0 && types(P.tv).pop() === 'resume' && toMia(P).length === 1, JSON.stringify([box(P), P.errs, P.G.claims.length, types(P.tv)]));
+  show('g. ...and that phone is not told its winning card was no good', !P.room.some(function (m) { return m.t === 'resume'; }), types(P.room).join());
+  P = stale(2); P.claim(CL); P.confirm(0); await flush();
+  show('g2. ...paid a moment ago on the other console: the same', wins(P) === 0 && P.G.claims.length === 0, wins(P) + ' ' + P.G.claims.length);
+  P = stale(300); P.claim(CL); P.reject(0); await flush();
+  show('h. Not a winner on it: off the list too', P.G.claims.length === 0 && !P.room.some(function (m) { return m.t === 'resume'; }) && toMia(P).length === 1, P.G.claims.length + types(P.room).join());
+  var n = 0; P = live(store(), { api: function () { return n++ ? no(409, { already: 'confirmed', ago: 300 }) : no(0); } }); P.claim(CL); P.confirm(0); await flush(); NOWMS += 20000; P.confirm(0); await flush();
+  show('i. a first try that got no answer, but the claim was paid long before that try: not a win', wins(P) === 0 && P.G.claims.length === 0, wins(P) + ' ' + P.G.claims.length);
+  ls = store(); n = 0; var lost = function () { return n++ ? no(409, { already: 'confirmed', ago: 19 }) : no(0); }; P = live(ls, { api: lost }); P.claim(CL); P.confirm(0); await flush(); NOWMS += 20000;
+  Q = musical(ls, { snap: MS, api: lost }); await Q.boot(); await flush(); Q.claim(CL); Q.confirm(0); await flush();
+  show('j. CONTROL: Confirm landed, its answer was lost, the page reloaded, Confirm again: a win', /Mia won!/.test(box(Q)), box(Q) + JSON.stringify(Q.errs));
+  n = 0; P = live(store(), { api: lost }); P.claim(CL); P.confirm(0); await flush(); NOWMS += 20000; P.errs.length = 0; P.reject(0); await flush();
+  show('k. Confirm landed with no answer, then Not a winner: it stays listed and the host is told to tap Confirm winner', P.G.claims.length === 1 && /Confirm winner/.test(P.errs[0]) && P.room.every(function (m) { return m.t !== 'resume'; }), JSON.stringify([P.G.claims.length, P.errs]));
+  P = live(store(), { api: function (p, b) { return b.claim_id === 'k1' ? no(409, { already: 'confirmed', ago: 300 }) : ok(); } }); P.claim(CL); P.claim({ t: 'claim', claim_id: 'k2', pid: 'p2', name: 'Bob', cardNo: 3, cells: [1] }); P.confirmAll(); await flush();
+  show('l. Confirm all with one already paid: no split with it, it goes, Bob stays for the host', wins(P) === 0 && P.G.claims.length === 1 && P.G.claims[0].pid === 'p2' && P.G.claim.pid === 'p2', JSON.stringify([wins(P), P.G.claims.length]));
+  ls = store(); P = live(ls, { api: function (p, b) { return b.claim_id === 'k2' ? no(409, { already: 'confirmed', ago: 300 }) : ok(); } }); P.claim(CL); P.confirm(0); await flush(); P.claim({ t: 'claim', claim_id: 'k2', pid: 'p2', name: 'Bob', cardNo: 3, cells: [1] }); P.tv.length = 0; P.confirm(0); await flush();
+  Q = musical(ls, { snap: MS, api: ok }); await Q.boot(); await flush();
+  show('l2. an answered claim tapped while the box is up: the TV goes back to the winner, and the box still survives a reload', types(P.tv).pop() === 'winner' && /Mia won!/.test(box(P)) && /Mia won!/.test(box(Q)), JSON.stringify([types(P.tv), box(Q)]));
+  function ph(o) { var X = { sent: [], got: [] }, src = "var P={ joined:true, pid:'p1', cells:[1], active:true, claimPending:true };for(var k in o) P[k]=o[k];\nvar window={}; function hideBingoNote(){} function closePlayedSheet(){} function askPin(){} function route(){ X.got.push('route'); } function celebrate(){} function autoDaub(){} function renderCard(){} function show(){} function flashPrizeStrip(){} function noPrize(p){ return p; } function $(){ return {}; }\n" + lift(UP, 'onMsg') + 'X.on=onMsg; X.P=P; return X;'; return new Function('X', 'o', src)(X, o || {}); }
+  i = ph(); i.on({ t: 'winner', pid: 'p9', only: 'p9' }); i.on({ t: 'carryon', pattern: 'two', only: 'p9' });
+  show('m. a phone ignores a word meant for another phone: its own claim still waits', i.P.claimPending === true && !i.P.ended && i.P.pattern !== 'two', JSON.stringify(i.P));
+  i = ph(); i.on({ t: 'winner', pid: 'p1', only: 'p1' }); r = i.P.won; i.on({ t: 'carryon', pattern: 'two', only: 'p1' });
+  show('n. the phone it is for takes it: won, or on to the next round with its claim cleared', r === true && i.P.claimPending === false && i.P.won === false && i.P.pattern === 'two', JSON.stringify(i.P));
 
   print('The Worker says what an answered claim was answered with');
   var CID = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1';
@@ -322,14 +380,14 @@ var done = false;
   DB.vp_claims = [{ id: CID, game_id: G1, player_id: 'p', card_id: 'c', status: 'pending' }];
   BODY = { claim_id: CID, decision: 'confirm', continue: true };
   r = await handleClaimResolve(null, ENV, json); var r2 = await handleClaimResolve(null, ENV, json);
-  show('s. confirm, then confirm again: 409 with already "confirmed", the game still running', r.status === 200 && r2.status === 409 && r2.body.already === 'confirmed' && g1().status === 'running', JSON.stringify([r, r2]));
+  show('s. confirm, then confirm again: 409 with already "confirmed", the game still running', r.status === 200 && r2.status === 409 && r2.body.already === 'confirmed' && r2.body.resolved_ago === 0 && g1().status === 'running', JSON.stringify([r, r2]));
   world(); DB.vp_games = [{ id: G1, session_id: S, seq: 1, format: 'musical_bingo', status: 'running', config: {} }]; DB.vp_claims = [{ id: CID, game_id: G1, player_id: 'p', card_id: 'c', status: 'pending' }];
-  var _pr = sbPatchReturning; sbPatchReturning = async function (env, t, q, o) { if (t === 'vp_claims') { DB.vp_claims[0].status = 'rejected'; return []; } return _pr.apply(this, arguments); };
+  var _pr = sbPatchReturning; sbPatchReturning = async function (env, t, q, o) { if (t === 'vp_claims') { DB.vp_claims[0].status = 'rejected'; DB.vp_claims[0].resolved_at = new Date(NOWMS - 7000).toISOString(); return []; } return _pr.apply(this, arguments); };
   r = await handleClaimResolve(null, ENV, json); sbPatchReturning = _pr;
-  show('s2. another console answers in the same moment: 409 with what it said', r.status === 409 && r.body.already === 'rejected', JSON.stringify(r));
+  show('s2. another console answers in the same moment: 409 with what it said', r.status === 409 && r.body.already === 'rejected' && r.body.resolved_ago === 7 && LOG.some(function (l) { return /^GET vp_claims\?.*select=status,resolved_at/.test(l); }), JSON.stringify(r));
   r = await new Function('window', 'getToken', 'fetch', 'VP_GAME_API', 'AbortController', 'setTimeout', 'clearTimeout', lift(UH, 'apiPost') + (lift(UH, 'readApi', true)) + 'return apiPost("/x",{}).then(function(){ return null; }, function(e){ return e; });')(
-    {}, function () { return Promise.resolve('t'); }, function () { return Promise.resolve({ ok: false, status: 409, json: function () { return Promise.resolve({ error: 'x', already: 'confirmed' }); } }); }, '', undefined, function () { return 0; }, function () {});
-  show('t. the musical console\'s error carries it', r && r.status === 409 && r.already === 'confirmed', r && JSON.stringify([r.status, r.already]));
+    {}, function () { return Promise.resolve('t'); }, function () { return Promise.resolve({ ok: false, status: 409, json: function () { return Promise.resolve({ error: 'x', already: 'confirmed', resolved_ago: 12 }); } }); }, '', undefined, function () { return 0; }, function () {});
+  show('t. the musical console\'s error carries it', r && r.status === 409 && r.already === 'confirmed' && r.ago === 12, r && JSON.stringify([r.status, r.already]));
 
   print('The musical TV');
   function tv() {

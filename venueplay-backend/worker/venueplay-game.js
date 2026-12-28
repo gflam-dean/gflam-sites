@@ -14064,6 +14064,8 @@ async function handlePlayerScore(request, env, json) {
  * Host confirms or rejects a claim (prize handover is a human act on top of the
  * mathematical auto_verdict).
  */
+/* Seconds since a stamp, null when there is none. The console reads it against its own first try, so no clock has to agree. */
+function secsSince(iso) { const t = Date.parse(iso || ''); return isNaN(t) ? null : Math.max(0, Math.round((Date.now() - t) / 1000)); }
 async function handleClaimResolve(request, env, json) {
   const authUserId = await verifyHostJwt(request, env);          // ENFORCED: valid host JWT
   const b = await readJson(request);
@@ -14079,7 +14081,7 @@ async function handleClaimResolve(request, env, json) {
   // Idempotency: an already-resolved claim cannot be re-resolved or re-broadcast.
   // Without this, a host double-tap would flip status again and fire a second
   // bingo.claim_result to the TV overlay.
-  if (claim.status !== 'pending') return json({ error: 'This claim has already been resolved', already: claim.status }, 409);   // already: a console whose first answer was lost can tell it landed (29 Dec 2026)
+  if (claim.status !== 'pending') return json({ error: 'This claim has already been resolved', already: claim.status, resolved_ago: secsSince(claim.resolved_at) }, 409);   // already: a console whose first answer was lost can tell it landed (29 Dec 2026)
 
   const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(claim.game_id) + '&select=id,session_id,format');
   if (!games.length) return json({ error: 'Game not found' }, 404);
@@ -14104,8 +14106,8 @@ async function handleClaimResolve(request, env, json) {
     status, resolved_by: staff.id || null, resolved_at: new Date().toISOString(),
   });
   if (!done.length) {
-    const now = await sbGet(env, 'vp_claims', 'id=eq.' + enc(claimId) + '&select=status').catch(() => []);
-    return json({ error: 'This claim has already been resolved', already: (now[0] && now[0].status) || '' }, 409);
+    const now = await sbGet(env, 'vp_claims', 'id=eq.' + enc(claimId) + '&select=status,resolved_at').catch(() => []);
+    return json({ error: 'This claim has already been resolved', already: (now[0] && now[0].status) || '', resolved_ago: secsSince(now[0] && now[0].resolved_at) }, 409);
   }
 
   // WRITE THE RESULT. There is no separate bingo winners table: the confirmed
