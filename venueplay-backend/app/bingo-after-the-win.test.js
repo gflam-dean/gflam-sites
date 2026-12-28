@@ -194,6 +194,11 @@ var overageAcked = false, overageApproved = 0;
 
 var G;
 eval(PAT_NAMES_SRC); eval(ALL_PAT_SRC);
+var END_SRC = grabLine("var END_ARM_MS=");
+ok("the End game double tap times are still there", /END_BOUNCE_MS=\d+/.test(END_SRC || ""));
+eval(END_SRC || "");
+/* The second tap of End game counts only after END_BOUNCE_MS (28 Dec 2026): a deliberate tap comes later than that. */
+function laterTap(){ G._endAsked -= END_BOUNCE_MS + 100; endGame(); }
 // eval at GLOBAL scope: inside a callback these become locals and the page's own functions
 // cannot see each other, which reads exactly like a missing function.
 eval(NEED.map(function(n){ return SRC[n]; }).join("\n"));
@@ -592,7 +597,7 @@ print("== ending the night with nothing confirmed announces nothing ==");
 room({ p1: { name:"Kate", card:CARD_A, no:332 } });
 onMsg({ t:"claim", pid:"p1", cardNo:332 });   // shouted, never confirmed
 MSGS = [];
-endGame(); endGame();   // twice: since 21 Sep 2026 the first tap stops to say somebody is waiting on a check
+endGame(); laterTap();   // twice: since 21 Sep 2026 the first tap stops to say somebody is waiting on a check
 ok("an unconfirmed shout is not turned into a winner by ending the night", !lastOf("winner"),
    MSGS.map(function(m){ return m.t; }).join(","));
 ok("the TV still goes back to the ads", !!lastOf("idle"));
@@ -619,6 +624,8 @@ endGame();
 ok("the first tap does NOT end the night", !lastOf("idle") && G.claims.length === 1, MSGS.map(function(m){return m.t;}).join(","));
 ok("and the host is told WHO is waiting on a check", toasts.length === 1 && /Kate/.test(toasts[0]) && /not been checked/.test(toasts[0]), toasts.join(" / "));
 endGame();
+ok("the second tap of a double tap does not end it either", !lastOf("idle") && G.claims.length === 1, MSGS.map(function(m){return m.t;}).join(","));
+laterTap();
 ok("a second tap means it: the night ends", !!lastOf("idle"), MSGS.map(function(m){return m.t;}).join(","));
 var dropped = sent("claim_dropped");
 ok("and her phone is TOLD the claim was never checked, by name", dropped.length === 1 && dropped[0].pid === "p1", dropped);

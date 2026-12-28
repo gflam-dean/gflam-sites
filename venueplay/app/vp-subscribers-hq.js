@@ -220,7 +220,6 @@
       : again ? "Send \"" + dr.subject + "\" again to the " + n + " maybe sent you ticked?\n\nOnly these " + n + ", nobody else. Only if Resend's log shows they did not go: anyone Resend did take gets it twice."
       : "Send \"" + dr.subject + "\" to " + n + " " + (n === 1 ? "person" : "people") + " now?\n\nThis cannot be undone. Each person gets it once this month.";
     if (again && !n) return Promise.resolve({ cancelled: true, sent: 0 });
-    if (!ask(q)) return Promise.resolve({ cancelled: true, sent: 0 });
     var total = 0, rounds = 0;
     function step() {
       var body = { action: rounds === 0 && retry ? "retry" : "send", confirm: true, subject: dr.subject, body: dr.body, month: d.month };
@@ -238,8 +237,11 @@
         return step();
       });
     }
-    return step();
+    /* Asked on the page (vp-ask.js), so the answer comes later; only a plain yes sends. */
+    return Promise.resolve(ask(q)).then(function (y) { return y === true ? step() : { cancelled: true, sent: 0 }; });
   }
+  /* On the page, never a native confirm() (release-check). No vp-ask.js = no answer = nothing done. */
+  function meAsk(q, yes) { return root.vpAsk ? Promise.resolve(root.vpAsk(q, { yes: yes, no: "Cancel", focusNo: true })).then(function (y) { return y === true; }) : Promise.resolve(false); }
   /* The Finish confirm: honest about what it does (sends nothing) and what it leaves (refused ones stay refused). */
   function meFinishAsk(d) {
     var f = (d && d.failed) || 0;
@@ -305,19 +307,25 @@
       var dk = S.me, mk = S.meMaybe;
       var tk = meTicked(mk);
       if (!dk || !mk || !tk.length) return;
-      if (!root.confirm("Mark these " + tk.length + " as sent?\n\nOnly if Resend's log shows each one went. They are not sent it again this month.")) { meSay("Nothing changed."); return; }
-      S.meBusy = true; meSay("Marking them as sent...");
-      return post("/admin/monthly-email", { action: "maybe_sent", month: dk.month, confirm: true, emails: tk }).then(function (r) {
-        S.meBusy = false; S.meMaybe = null; S.meMsg = meMarkedText(r); return meLoad();
+      S.meBusy = true;
+      return meAsk("Mark these " + tk.length + " as sent?\n\nOnly if Resend's log shows each one went. They are not sent it again this month.", "Mark as sent").then(function (y) {
+        if (!y) { S.meBusy = false; meSay("Nothing changed."); return; }
+        meSay("Marking them as sent...");
+        return post("/admin/monthly-email", { action: "maybe_sent", month: dk.month, confirm: true, emails: tk }).then(function (r) {
+          S.meBusy = false; S.meMaybe = null; S.meMsg = meMarkedText(r); return meLoad();
+        });
       });
     }
     if (t.id === "vpmeFinish") {
       var dz = S.me;
       if (!dz || !meCanFinish(dz)) return;
-      if (!root.confirm(meFinishAsk(dz))) { meSay("Nothing changed."); return; }
-      S.meBusy = true; meSay("Finishing this month...");
-      return post("/admin/monthly-email", { action: "finish", month: dz.month, confirm: true }).then(function (r) {
-        S.meBusy = false; S.meMsg = r.error ? r.error : (r.note || "This month's email is marked finished."); return meLoad();
+      S.meBusy = true;
+      return meAsk(meFinishAsk(dz), "Finish this month").then(function (y) {
+        if (!y) { S.meBusy = false; meSay("Nothing changed."); return; }
+        meSay("Finishing this month...");
+        return post("/admin/monthly-email", { action: "finish", month: dz.month, confirm: true }).then(function (r) {
+          S.meBusy = false; S.meMsg = r.error ? r.error : (r.note || "This month's email is marked finished."); return meLoad();
+        });
       });
     }
     if (t.id === "vpmeSend" || t.id === "vpmeRetry" || t.id === "vpmeMaybeAgain") {
@@ -327,7 +335,7 @@
       var kind = t.id === "vpmeRetry" ? "retry" : t.id === "vpmeMaybeAgain" ? "maybe_again" : "send";
       if (kind === "maybe_again" && !meTicked(S.meMaybe).length) return;
       S.meBusy = true;
-      return sendAll(d, function (q) { return root.confirm(q); }, post, function (n, left) { meSay(n + " sent so far" + (left ? ", " + left + " to go..." : ".")); }, kind, kind === "maybe_again" ? meTicked(S.meMaybe) : null).then(function (r) {
+      return sendAll(d, function (q) { return meAsk(q, "Send"); }, post, function (n, left) { meSay(n + " sent so far" + (left ? ", " + left + " to go..." : ".")); }, kind, kind === "maybe_again" ? meTicked(S.meMaybe) : null).then(function (r) {
         S.meBusy = false; S.meMaybe = null;
         S.meMsg = meResult(r);
         return meLoad();

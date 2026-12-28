@@ -13,7 +13,7 @@ counts, a neighbour's does not), found by walking out from the centre one pixel 
     answer points, the double-points round drop-down: at least 44 wide and 44 tall
   raffle console: Tickets not sold Add, Time to claim, Jackpot amount (with the jackpot on), First / Last number sold, the
     skip-list box and the prize box: at least 44 wide and 44 tall
-  Last round counts double: every option the drop-down can hold ("The last round", "Round 2", "The last 20 questions") fits the select's
+  Last round counts double: every option the drop-down can hold ("The last round", "Round 2", "The last 100 questions") fits the select's
     own text area (measured with the select's font, so the "The last r..." clip of the phone shows), and its On/Off switch is still the
     same size as the Speed bonus switch (one even group, 9 Nov 2026)
 
@@ -26,7 +26,7 @@ import json, os, sys, time
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'browser-rig'))
-SIZES = (('phone', 390, 844), ('ipad', 820, 1180))
+SIZES = (('phone', 390, 844), ('ipad', 820, 1180))   # 320 px was measured once by hand at the R16 assembly (28 Dec 2026)
 SET = '5e75e75e-0000-4000-8000-000000000416'
 ran = bad = 0
 R = None
@@ -94,7 +94,7 @@ def seed():
 FIT = r'''(function(){ var s=document.getElementById("cfgDoubleRound"); if(!s) return null; var keep=s.innerHTML, cs=getComputedStyle(s);
  var c=document.createElement("canvas").getContext("2d"); c.font=cs.fontStyle+" "+cs.fontWeight+" "+cs.fontSize+" "+cs.fontFamily;
  var avail=s.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight), worst=0, name="";
- ["The last round","Round 2","Round 12","The last 20 questions"].forEach(function(t){ var w=c.measureText(t).width; if(w>worst){ worst=w; name=t; } });
+ ["The last round","Round 2","Round 12","The last 20 questions","The last 100 questions"].forEach(function(t){ var w=c.measureText(t).width; if(w>worst){ worst=w; name=t; } });
  return {avail:Math.round(avail), worst:Math.round(worst), name:name, selW:Math.round(s.getBoundingClientRect().width), selH:Math.round(s.getBoundingClientRect().height),
    dbl:Math.round(document.getElementById("cfgDouble").getBoundingClientRect().width), spd:Math.round(document.getElementById("cfgSpeed").getBoundingClientRect().width)}; })()'''
 

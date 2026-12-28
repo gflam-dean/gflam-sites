@@ -1420,7 +1420,7 @@
   "counted_by": "lines"
  },
  "tools/test-members-end-warning.js": {
-  "checks": 82,
+  "checks": 84,
   "counted_by": "lines"
  },
  "tools/test-members-owner-manager-only.js": {
@@ -2652,7 +2652,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/app/bingo-after-the-win.test.js": {
-  "checks": 150,
+  "checks": 152,
   "counted_by": "lines"
  },
  "venueplay-backend/app/bingo-console.test.js": {
@@ -3279,6 +3279,18 @@
   "checks": 34,
   "counted_by": "lines"
  },
+ "tools/trivia-batch-11jan.test.py": {
+  "checks": 33,
+  "counted_by": "lines"
+ },
+ "tools/trivia-batch-28dec.test.py": {
+  "checks": 25,
+  "counted_by": "lines"
+ },
+ "tools/trivia-batch-4jan.test.py": {
+  "checks": 35,
+  "counted_by": "lines"
+ },
  "tools/trivia-batch-21dec.test.py": {
   "checks": 34,
   "counted_by": "lines"
@@ -3335,7 +3347,7 @@
   "checks": 209,
   "counted_by": "lines"
  },
- "tools/test-canary-access-token-26dec.py": {
+ "tools/canary-access-token-26dec.test.py": {
   "checks": 130,
   "counted_by": "lines"
  },
@@ -3628,7 +3640,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/paused-host-members-277.test.js": {
-  "checks": 83,
+  "checks": 85,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/stale-host-game-850-17dec.test.js": {

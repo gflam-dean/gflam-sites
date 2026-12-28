@@ -323,20 +323,20 @@ var chain = (async function () {
     WHO = uid; DB = fixture(); ENV.VPH_HOST_PLAN = '1';
     var drawRow = DB.vp_member_draws.filter(function (x) { return x.venue_id === venue; })[0];
     var members = (await (async function () { var q = await runConsole(uid, venue); return q.rows || []; })());
-    var T = { sent: [], errors: [], api: [], won: null, tvClaimed: 0 };
+    var T = { sent: [], errors: [], api: [], won: null, tvClaimed: 0, order: [] };
     var factory = (0, eval)('(function (T, G, apiPost) {' +
       ' var $ = function (id) { return T[id] || (T[id] = { disabled: false, textContent: "", classList: { toggle: function () {}, add: function () {}, remove: function () {} } }); };' +
       ' var setTimeout = function (fn) { Promise.resolve().then(fn); return 1; };' +
       ' var _drawAgainOk = false, subscribed = true, CD = undefined, VPDrawStyle = undefined, VPRoom = undefined, VP_GAME_API = "", _roomSlug = "", LOAD_FAIL_MSG = "load failed";' +
-      ' var TVC = { whenShowing: function (fn) { T.tvClaimed++; fn(true); } };' +
+      ' var TVC = { whenShowing: function (fn) { T.tvClaimed++; T.order.push("claim"); T.busyAtClaim = G.busy && !G.tvWait; fn(true); } };' +
       ' function alreadyDrawnTonight() { return false; } function askDrawAgain() {}' +
       ' function curDraw() { return G.draws[0]; } function activeMembers() { return G.members.filter(function (m) { return m.status === "valid"; }); }' +
       ' function hostError(m) { T.errors.push(m); } function send(m) { T.sent.push(m); } function sendState() { T.sent.push({ t: "state" }); } function sendIdle() { T.sent.push({ t: "idle" }); }' +
       ' function clearTimers() {} function hideWinnerCard() {} function syncStep() {} function drawBtnIdle() {} function rulesAgain() {}' +
-      ' function revealWinner(r) { T.won = r; G.busy = false; }\n' + SD + '\n return startDraw; })');
+      ' function revealWinner(r) { T.order.push("reveal"); T.won = r; G.busy = false; }\n' + SD + '\n return startDraw; })');
     var G2 = { busy: false, round: null, loadFailed: false, canManage: canManage, draws: [drawRow], members: members };
     var startDraw = factory(T, G2, function (path, body) {
-      T.api.push(path);
+      T.api.push(path); T.order.push('api');
       return (async function () {
         var g = await membersRulesGate(ENV, json, uid, body.draw_id);
         if (g) { var e = new Error(g.body.error); e.status = g.status; throw e; }
@@ -352,13 +352,16 @@ var chain = (async function () {
   check('the paused host taps Draw on an empty list: the Worker is asked', k1.T.api.indexOf('/host/members/draw') >= 0, k1.T.api);
   check('and the host sees the Worker\'s paused words, never "Enable at least one member"',
     k1.T.errors.length === 1 && k1.T.errors[0] === PAUSED_WORDS, k1.T.errors);
-  check('and nothing went to the TV: no claim, no spin, no state, no idle', k1.T.sent.length === 0 && k1.T.tvClaimed === 0, k1.T.sent);
+  check('and nothing took the TV: no claim, no spin, no state, no idle; only count_off, so a countdown at 0:00 leaves the wall',
+    k1.T.sent.length === 1 && k1.T.sent[0].t === 'count_off' && k1.T.tvClaimed === 0, k1.T.sent);
   /* Paused mid-night: tonight's draw was picked from an hour ago. The Worker's carry-on (review 856 S2) lets the pick go on. */
   var k2 = await console2(H_PAUSE, V_PAUSE, false);
   var dV = k2.DBref.vp_member_draws.filter(function (x) { return x.venue_id === V_PAUSE; })[0].id;
   k2.DBref.vp_member_draw_results.push({ id: 'late', draw_id: dV, member_id: 'm1-2', member_number: 2, winner_name: 'F12 L', outcome: 'rolled_over', drawn_at: new Date(Date.now() - 3600000).toISOString() });
   k2.startDraw(); await settle();
   check('a host paused mid-night, page reloaded, list empty: the Worker\'s carry-on still lets tonight\'s draw pick', !!k2.T.won && k2.T.errors.length === 0, [k2.T.errors, k2.T.won]);
+  check('and the TV is claimed once, AFTER the Worker\'s yes and before the winner is shown', k2.T.tvClaimed === 1 && k2.T.order.join() === 'api,claim,reveal', k2.T.order);
+  check('while the TV comes over the picked draw counts as running (busy, not tvWait): End game cannot drop the winner', k2.T.busyAtClaim === true, k2.T.busyAtClaim);
   var k3 = await console2(OWNER, V_PAUSE, true);
   k3.G.members = [];
   k3.startDraw(); await settle();

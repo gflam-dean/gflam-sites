@@ -99,6 +99,7 @@
   .seg.mini{display:inline-flex;padding:3px;gap:3px;border-radius:9px}
   .seg.mini button{flex:none;min-height:30px;min-width:44px;padding:4px 12px;font-size:12.5px;border-radius:7px}   /* 44 px wide each way: the tap target is the button, 44 tall by the ::after below (Jobs row 886) */
   @media (max-width:900px){ #doubleField .two{grid-template-columns:minmax(0,1fr)} #doubleField .two .seg{width:calc(50% - 6px)} }   /* the round drop-down gets the whole row, so "The last round" and "The last 20 questions" read in full on a phone; the switch stays the same half-size as the rows above it (Jobs row 886) */
+  @media (max-width:340px){ #cfgDoubleRound{padding-left:8px;padding-right:30px !important} #cfgSpeed,#cfgDouble{padding-left:1px;padding-right:1px} }   /* 320 px phones: "The last 100 questions" reads in full and each half of the two switches stays 44 px wide (R16 assembly, 28 Dec 2026) */
   .seg.mini button{position:relative}.seg.mini button::after{content:"";position:absolute;left:0;right:0;top:-7px;bottom:-7px}   /* a 44 px tall tap target on the 30 px switch, the row stays compact (touch run 27 Dec 2026, item 5) */
 
   .stat{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}

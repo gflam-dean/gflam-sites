@@ -460,7 +460,7 @@ try:
                 ok('the maybe sent list at %d px: a tick for each address, all ticked to start, each row at least 44 px tall and inside the card' % w,
                    [t.get('e') for t in T] == ['maybe.two@the-long-name-hotel-and-bowls-club.com.au', 'maybe1@pub.com.au'] and all(t['on'] for t in T)
                    and all(t['h'] >= 44 - 0.5 and t['l'] >= t['cl'] - 0.5 and t['r'] <= t['cr'] + 0.5 and t['bl'] >= t['cl'] for t in T), T)
-                S.js(sid, 'window.confirm=function(){return true;};document.querySelector(\'input.vpmeTick[data-vpme-email="maybe.two@the-long-name-hotel-and-bowls-club.com.au"]\').click();true')
+                S.js(sid, 'window.vpAsk=function(){return Promise.resolve(true);};document.querySelector(\'input.vpmeTick[data-vpme-email="maybe.two@the-long-name-hotel-and-bowls-club.com.au"]\').click();true')
                 one = S.until(sid, '(document.getElementById("vpmeMaybeSent")||{}).textContent||""', 5)
                 again = S.js(sid, '(document.getElementById("vpmeMaybeAgain")||{}).textContent||""')
                 S.js(sid, 'document.getElementById("vpmeMaybeSent").click();true')
@@ -480,7 +480,7 @@ try:
                 S.close_tab(tid)
                 tid, sid = hq_card(w, h, mob)
                 S.js(sid, 'window.__mePosts=[];(function(f){window.fetch=function(u,o){try{if(/monthly-email/.test(String(u))&&o&&o.body)window.__mePosts.push(JSON.parse(o.body));}catch(e){}return f.apply(this,arguments);};})(window.fetch);'
-                          'window.confirm=function(){return true;};document.getElementById("vpmeMaybe").click();true')
+                          'window.vpAsk=function(){return Promise.resolve(true);};document.getElementById("vpmeMaybe").click();true')
                 S.until(sid, '!!document.querySelector(\'input.vpmeTick[data-vpme-email="maybe.two@the-long-name-hotel-and-bowls-club.com.au"]\')', 10)
                 S.js(sid, 'document.querySelector(\'input.vpmeTick[data-vpme-email="maybe.two@the-long-name-hotel-and-bowls-club.com.au"]\').click();true')
                 again1 = S.until(sid, '(document.getElementById("vpmeMaybeAgain")||{}).textContent||""', 5)

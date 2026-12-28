@@ -242,7 +242,7 @@ var gates, draws, tmrs;
 function buildG(G, CD, gateMode) {
   if (missing.length || !bm || !gdSrc || !gwm) return null;
   gates = []; draws = 0; tmrs = [];
-  var win = { VPGaming: { gateFor: function (fmt, go, opts) { if (gateMode === 'throw') throw new Error('gate broke'); gates.push({ fmt: fmt, go: go, opts: opts }); } } };
+  var win = { VPGaming: { gateFor: function (fmt, go, opts) { if (gateMode === 'throw') throw new Error('gate broke'); if (gateMode === 'now') { go(); return; } gates.push({ fmt: fmt, go: go, opts: opts }); } } };
   var f = new Function('G', 'CD', '$', 'send', 'TVC', 'vpAsk', 'vpTell', 'renderCd', 'drawBtnIdle', 'setTimeout', 'clearTimeout', 'Date', 'nice', 'document', 'window', 'VPGaming', 'startDraw',
     bm[0] + '\nvar _endAskAt=0, _endAsking=false;\n' + gwm[0] + '\n' + SRC + gdSrc +
     'return { endPending:endPending, endGameTap:endGameTap, endGameNow:endGameNow, gatedDraw:gatedDraw };');
@@ -303,9 +303,24 @@ if (env) {
   tmrs[0].off = true; tmrs[0].fn();
   show('a second tap owns the flag: the first tap\'s timer does not clear it', Gg.gateWait === true, Gg.gateWait);
   gates[0].go();
-  show('nor does the first tap\'s gate coming back', Gg.gateWait === true, Gg.gateWait);
+  show('the first tap\'s gate going on to the draw clears it (the rules may have dropped the second tap: its gate never comes back)', Gg.gateWait === false && draws === 1, [Gg.gateWait, draws]);
   gates[1].go();
-  show('the second tap\'s gate clears it', Gg.gateWait === false, Gg.gateWait);
+  show('the second tap\'s gate leaves it clear', Gg.gateWait === false, Gg.gateWait);
+}
+reset();
+Gg = { round: null, busy: false, endGen: 0 };
+env = buildG(Gg, noCD());
+if (env) {
+  env.gatedDraw({}); Gg.endGen = 1; Gg.gateWait = false;   // End anyway, then the next game's Draw while the old gate is still out
+  env.gatedDraw({}); gates[0].go();
+  show('a gate End game called off leaves the NEW tap\'s flag on, and draws nothing', Gg.gateWait === true && draws === 0, [Gg.gateWait, draws]);
+}
+reset();
+Gg = { round: null, busy: false, endGen: 0 };
+env = buildG(Gg, noCD(), 'now');
+if (env) {
+  env.gatedDraw({});
+  show('a gate that calls back at once (rules already accepted) leaves the flag clear, not stuck for 20 s', draws === 1 && Gg.gateWait === false && tmrs.every(function (t) { return t.off; }), [draws, Gg.gateWait]);
 }
 reset();
 var G5 = { round: null, busy: false, endGen: 0 }, on5 = true;

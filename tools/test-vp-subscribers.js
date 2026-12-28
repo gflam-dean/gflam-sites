@@ -1401,11 +1401,11 @@ var VPS_CONSENT_TEXT = K('VPS_CONSENT_TEXT'), VPS_CONSENT_VERSION = K('VPS_CONSE
   (new Function('window', 'document', hqSrc))(finWin, finDoc);
   var hqF = finWin.VPSubscribers._t;
   hqF.S.me = finD; hqF.S.meBusy = false;
-  finWin.confirm = function (q) { finAsked = q; return false; };
+  finWin.vpAsk = function (q) { finAsked = q; return Promise.resolve(false); };
   finWin.fetch = function (u, o) { finPosts.push(JSON.parse(o.body)); return Promise.resolve({ status: 200, ok: true, json: function () { return Promise.resolve({ ok: true, done: true, note: 'Marked finished.' }); } }); };
   await hqF.meClick({ id: 'vpmeFinish' });
   var finNo = finPosts.length;
-  finWin.confirm = function () { return true; };
+  finWin.vpAsk = function () { return Promise.resolve(true); };
   await hqF.meClick({ id: 'vpmeFinish' });
   check('round 5 R5-2: tapping Finish asks first (a No posts nothing), and a Yes posts action finish with the month and confirm',
     finNo === 0 && /This sends nothing/.test(finAsked) && finPosts.length >= 1 && finPosts[0].action === 'finish' && finPosts[0].month === MON && finPosts[0].confirm === true, [finNo, finPosts]);

@@ -952,7 +952,9 @@
        answer for it (a host cannot enable members), and a host paused mid-night lost the Worker's carry-on for tonight's
        draw after a reload. So a host's empty list goes to the Worker, which answers with its own words: the paused words,
        "No valid members to draw from", or tonight's winner (the pick is the Worker's, on its own reads). Nothing goes to
-       the TV until the Worker has said yes. An owner, a manager or HQ, who can enable members, is told so here as before. */
+       the TV until the Worker has said yes; then the TV is claimed as for any draw (a TV left on the ads or another game would
+       miss the winner). If it says no, a countdown that reached 0:00 is taken off the TV (count_off: the TV ignores idle while
+       it counts, and does nothing with count_off when it does not). An owner, a manager or HQ, who can enable members, is told so here as before. */
     var noList = activeMembers(d).length < 1;
     if(noList && G.canManage){ hostError("No active members to draw from. Enable at least one member."); return; }
     /* DRAW TAKES THE TV, AND WAITS A MOMENT FOR IT (12 Nov 2026; FINDINGS D2, the TV racing to catch up). If the
@@ -983,8 +985,14 @@
     var wait=new Promise(function(res){ setTimeout(res, len); });
     apiPost("/host/members/draw", { draw_id:d.id, road:((typeof VPRoom!=="undefined" && VPRoom.roadFor) ? VPRoom.roadFor(VP_GAME_API, _roomSlug, "members") : "supabase") })
       .then(function(r){ if(styled && r) send({ t:"pick", number:r.member_number, name:r.winner_name }); return wait.then(function(){ return r; }); })
+      .then(function(r){
+        /* The winner is picked and on the record by now, so this wait is NOT one End game can call off: busy stays on without
+           tvWait, and End game says "A draw is running" for the few seconds at most the TV takes to come over. */
+        if(!noList || !r || typeof TVC==="undefined") return r;
+        return new Promise(function(res){ TVC.whenShowing(function(){ res(r); }); });
+      })
       .then(function(r){ revealWinner(r); })
-      .catch(function(e){ G.busy=false; drawBtnIdle(); hostError(e.message||"The draw did not go through. Reload the page to see the current draw, then try again."); if(!noList) sendIdle(); rulesAgain(e); });
+      .catch(function(e){ G.busy=false; drawBtnIdle(); hostError(e.message||"The draw did not go through. Reload the page to see the current draw, then try again."); if(noList) send({ t:"count_off" }); else sendIdle(); rulesAgain(e); });
   }
   /* ONE WINNER MESSAGE FOR EVERY SEND (first send, a restored round, the replay to a TV that reloaded or opened mid-claim). Besides the
      number and name it carries what the screen only ever learned from "drawing" and "state": the draw look, the draw's name, the jackpot
@@ -1532,12 +1540,14 @@
      once and the draw still ran after, taking the TV back. Now the tap records endGen and the draw is skipped if End game
      (or a new draw) ran meanwhile, and G.gateWait makes End game ask "A draw is about to start". The flag is cleared on
      every way out: the gate going on, the gate throwing, and a gate that never calls back (venue switched off, rules
-     closed) by GATE_WAIT_MS; a later tap owns the flag (gateTok), so an old tap's timer never clears a new one's. */
+     closed) by GATE_WAIT_MS; a later tap owns the flag (gateTok), so an old tap's timer never clears a new one's. A gate that
+     goes ON to the draw clears it whichever tap owns it (the rules drop the second tap of a double tap, so its own gate never
+     comes back): startDraw's busy and tvWait take over from there. A gate End game called off leaves a newer tap's flag alone. */
   var GATE_WAIT_MS=20000;
   function gatedDraw(opts){
     var gen=G.endGen|0, tok=G.gateTok=(G.gateTok|0)+1, t=null;
     function done(){ if(t!==null){ clearTimeout(t); t=null; } if(G.gateTok===tok) G.gateWait=false; }
-    function go(){ done(); if((G.endGen|0)!==gen) return; startDraw(); }
+    function go(){ done(); if((G.endGen|0)!==gen) return; G.gateWait=false; startDraw(); }
     if(!window.VPGaming){ startDraw(); return; }
     G.gateWait=true; t=setTimeout(done, GATE_WAIT_MS);
     try{ VPGaming.gateFor("members", go, opts); }catch(e){ done(); throw e; }
