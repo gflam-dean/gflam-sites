@@ -2258,6 +2258,7 @@
     G.prPub=G.pr.nextBoard(secs); G.prFeed=[];
     if(!G.prPub){ hostError("There are no boards to play."); return; }
     G.status="question";
+    clearTimeout(G.prBoardT);   // the last board's scores, still waiting their 7 s, must never cover this board (audit 28 Dec 2026, P1)
     bcast(G.prPub);
     clearTimeout(G.prEndT);
     G.prEndT=setTimeout(prEnd, secs*1000+1500);     // the room gets the whole clock, then the board ends itself

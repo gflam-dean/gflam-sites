@@ -60549,6 +60549,11 @@ MUTATIONS = [
      '          if (!/[A-Za-z0-9_.-]/.test(before) && !/[A-Za-z0-9_.-]/.test(after)) return true;',
      '          return true;',
      'delta review: a longer name that only starts with the pack path keeps the file (not the exact ref)'),
+    # ---- 29 Dec 2026 (r16/bingo-device-29dec, audit G round 1): Punters Reckon timers and the saved board
+    ('test-pr-timers-29dec.js', 'venueplay/app/trivia/host.html',
+     '    clearTimeout(G.prBoardT);   // the last board\'s scores, still waiting their 7 s, must never cover this board (audit 28 Dec 2026, P1)\n',
+     '',
+     'Punters Reckon P1: Next board inside 7 s of a board ending, and the old scores cover the live board on the TV'),
     # ---- 28 Dec 2026 (INBOX 1433, Jobs row 890, touch run 2): Punters Reckon tap guard
     ('test-pr-tapguard.js', 'venueplay/app/trivia/host.html',
      '    try{ if(G.pr) k+=":pr"+(G.pr.round|0)+":"+(G.pr.board?1:0); }catch(e){ k=G.status+":"+(G.gameId||"")+":"+((G.current && G.current.qseq)||0); }\n',

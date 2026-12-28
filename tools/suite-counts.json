@@ -1763,6 +1763,10 @@
   "checks": 25,
   "counted_by": "lines"
  },
+ "tools/test-pr-timers-29dec.js": {
+  "checks": 8,
+  "counted_by": "lines"
+ },
  "tools/test-praffle-one-winner.js": {
   "checks": 9,
   "counted_by": "lines"
