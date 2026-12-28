@@ -212,9 +212,9 @@ try:
         ok('%s: every line of links is centred, and no dot is left at the end of a line' % name,
            f.get('links', 0) >= 4 and f.get('lineCount', 0) >= 1 and all(abs(x - mid) <= 3 for x in f.get('lineMids', [])) and f.get('dots') == 0, f)
         LT = f.get('lineTexts') or []
-        ok('%s: the footer links sit on three centred lines, grouped as page links / FAQs, Help, Contact / Privacy, Terms (Dean, 5 Nov 2026)' % name,
+        ok('%s: the footer links sit on three centred lines, grouped as page links / (Function nights,) FAQs, Help, Contact / Privacy, Terms (Dean, 5 Nov 2026; Function nights added 28 Dec 2026)' % name,
            len(LT) == 3 and LT[2] == 'Privacy | Terms' and LT[0].split(' | ')[0] in ('Play', 'Home')
-           and (LT[1] == 'FAQs | Help | Contact' or (page in ('/terms.html', '/privacy.html') and LT[1] == 'Help')), LT)
+           and (LT[1] in ('FAQs | Help | Contact', 'Function nights | FAQs | Help | Contact') or (page in ('/terms.html', '/privacy.html') and LT[1] == 'Help')), LT)
         ok('%s: the copyright line is on ONE line at 390, in a font of 11px or more' % name,
            f.get('oneLine') is True and f.get('copyW', 999) <= f.get('vw', 0) - 24 and f.get('copyFs', 0) >= 11, (f.get('copyW'), f.get('copyFs'), f.get('oneLine')))
         # 2 Nov 2026: the Acknowledgement of Country line now sits UNDER the copyright line, so it is the
