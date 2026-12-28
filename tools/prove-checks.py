@@ -60234,6 +60234,18 @@ MUTATIONS = [
      "  if (at <= endMs) at = vpaLocalWallToMs(vpaAddDays(day, 1), VPA_PAUSE_LOCAL_HOUR, zone);",
      "  if (at < endMs) at = vpaLocalWallToMs(vpaAddDays(day, 1), VPA_PAUSE_LOCAL_HOUR, zone);",
      'A11-M2: an end at exactly 3am local pauses at that same instant'),
+    ('test-free-month-local-end-a11m2.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "    if (!(nowMs >= vpaProspectPauseFromMs(vpaProspectMonthEndMs(p), vpaProspectPauseTz(v)))) continue;\n",
+     "",
+     'A11-M2: a free month cancelled part way switches off at the first tick after the Brisbane end again (10pm Perth)'),
+    ('test-trial-end-note.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "    if (!(nowMs >= vpaProspectPauseFromMs(vpaProspectMonthEndMs(p), vpaProspectPauseTz(v)))) continue;\n",
+     "",
+     'A11-M2: Bodalla (NSW, cancelled) switched off at midnight Brisbane, not 3am Sydney'),
+    ('test-free-month-local-end-a11m2.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "    if (await vpaVenueSessionOpen(env, v.id)) continue;\n",
+     "",
+     'A11-M2: a cancelled free month is switched off with a game running'),
 ]
 
 

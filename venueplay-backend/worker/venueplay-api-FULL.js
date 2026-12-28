@@ -10519,8 +10519,8 @@ async function vpaProspectTrialResume(env, prow, venue, nowMs, actorLabel) {
   return true;
 }
 /* THE SWITCH-OFF AT THE END DATE (rule 1), from the hourly sweep. Cancelled rows whose month has ended in the last
-   VPB_RETENTION_DAYS (older ones are past the 90 days anyway), venue still on, no card: off now, the 90-day clock
-   starting now. Filtered on status=active, so a second run changes nothing. */
+   VPB_RETENTION_DAYS (older ones are past the 90 days anyway), venue still on, no card: off from the first 3am on its own
+   clock after the end at the first tick with no session open (A11-M2), the 90-day clock starting then. Filtered on status=active, so a second run changes nothing. */
 async function vpaProspectTrialSwitchOff(env, nowMs) {
   const out = [];
   let rows;
@@ -10533,11 +10533,15 @@ async function vpaProspectTrialSwitchOff(env, nowMs) {
   } catch (e) { return out; }
   for (const p of rows || []) {
     if (!(nowMs > vpaProspectMonthEndMs(p))) continue;
-    const vr = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(p.venue_id) + '&select=id,name,status,suspended_reason,group_id,founding_id&limit=1');
+    const vr = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(p.venue_id) + '&select=id,name,status,suspended_reason,group_id,founding_id,au_state,postcode,timezone&limit=1');
     const v = vr && vr[0];
     if (!v || v.status !== 'active') continue;
     const fr = v.founding_id ? await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(v.founding_id) + '&select=id,status,stripe_subscription_id,bill_by_invoice&limit=1') : [];
     if (vpaProspectSignedUp(v, fr && fr[0])) continue;   // a card (or comp, invoice, group) since: theirs to keep
+    /* A11-M2 (28 Dec 2026), the same gate as the no-card pause: "runs until midnight on <ends>" keeps the whole last evening on
+       the venue's own clock. Not before the first 3am there after the end, and never with a session open (next tick). */
+    if (!(nowMs >= vpaProspectPauseFromMs(vpaProspectMonthEndMs(p), vpaProspectPauseTz(v)))) continue;
+    if (await vpaVenueSessionOpen(env, v.id)) continue;
     await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(v.id) + '&status=eq.active',
       { status: 'suspended', suspended_reason: 'cancelled', closed_at: now });
     await vpaAudit(env, { actorId: null, label: 'automatic (free month ended after a cancel)' }, 'prospect_switched_off', 'venue:' + v.id,

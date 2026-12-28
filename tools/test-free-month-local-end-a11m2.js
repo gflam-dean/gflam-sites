@@ -194,6 +194,37 @@ function localWall(ms, tz) { return new Intl.DateTimeFormat('en-AU', { timeZone:
     link.status === 200 && link.body.free_month_ends_at === iso(END) && /1 January/.test(String(link.body.ends_words || '')) && !link.body.paused, link.body);
   check('the last day named (1 Jan) is the venue\'s own last evening: the pause is on 2 Jan on its clock', localWall(vpaProspectPauseFromMs(END, 'Australia/Perth'), 'Australia/Perth').indexOf('02/01/2027') === 0);
 
+  section('7. A free month CANCELLED part way (vpaProspectTrialSwitchOff): the same gate');
+  function offAt(P) { return P.v.status === 'suspended' && P.v.suspended_reason === 'cancelled' ? P.v.closed_at : null; }
+  async function walkUntilOff(P, fromMs, toMs) {
+    for (var t = fromMs; t <= toMs; t += H) { await withClock(t, function () { return vpaProspectReminderSweep(ENV, t); }); if (offAt(P)) return t; }
+    return null;
+  }
+  var xcases = [['Perth', '6000', utc(2027, 1, 1, 19)], ['Brisbane', '4000', utc(2027, 1, 1, 17)], ['Sydney', '2000', utc(2027, 1, 1, 16)], ['Adelaide', '5000', utc(2027, 1, 1, 17)]];
+  for (var j = 0; j < xcases.length; j++) {
+    world(); var X = await signedIn(xcases[j][0] + ' Cancelled Inn', xcases[j][1]);
+    X.row().cancelled_at = iso(utc(2026, 12, 10, 1));
+    var xAt = await walkUntilOff(X, utc(2027, 1, 1, 12), utc(2027, 1, 2, 12));
+    check('cancelled, ' + xcases[j][0] + ': still on at the first tick after the end, switched off as cancelled at ' + iso(xcases[j][2]) + ' (from 3am on its own clock), closed_at that tick, audited once',
+      xAt === xcases[j][2] && X.v.closed_at === iso(xAt) && DB.vp_admin_audit.filter(function (a) { return a.action === 'prospect_switched_off' && a.target === 'venue:' + X.v.id; }).length === 1,
+      [xAt && iso(xAt), X.v.status, X.v.suspended_reason]);
+  }
+  world(); var XL = await signedIn('Cancelled Late Night', '6000');
+  XL.row().cancelled_at = iso(utc(2026, 12, 10, 1));
+  DB.vp_sessions.push({ id: 'ses-x', venue_id: XL.v.id, status: 'running', ended_at: null, is_demo: false });
+  await withClock(utc(2027, 1, 1, 19), function () { return vpaProspectReminderSweep(ENV, utc(2027, 1, 1, 19)); });
+  check('cancelled, a game RUNNING at the 3am Perth tick: still on', XL.v.status === 'active', XL.v.status);
+  DB.vp_sessions[0].status = 'ended'; DB.vp_sessions[0].ended_at = iso(utc(2027, 1, 1, 19, 20));
+  await withClock(utc(2027, 1, 1, 20), function () { return vpaProspectReminderSweep(ENV, utc(2027, 1, 1, 20)); });
+  check('and switched off at the next tick once it ended', offAt(XL) === iso(utc(2027, 1, 1, 20)), [XL.v.status, XL.v.closed_at]);
+  world(); var XF = await signedIn('Cancelled Blip', '4000');
+  XF.row().cancelled_at = iso(utc(2026, 12, 10, 1));
+  FAIL['vp_sessions:GET'] = 1;
+  await withClock(utc(2027, 1, 1, 17), function () { return vpaProspectReminderSweep(ENV, utc(2027, 1, 1, 17)); });
+  check('cancelled, the session read does not answer: still on, off at the next tick', XF.v.status === 'active', XF.v.status);
+  await withClock(utc(2027, 1, 1, 18), function () { return vpaProspectReminderSweep(ENV, utc(2027, 1, 1, 18)); });
+  check('cancelled: then off at the next tick', offAt(XF) === iso(utc(2027, 1, 1, 18)), [XF.v.status, XF.v.closed_at]);
+
   if (bad) throw new Error('free month local end (A11-M2): ' + bad + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
 })().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });
