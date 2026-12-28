@@ -10294,6 +10294,88 @@ function vpaAddDays(day, n) { return new Date(Date.parse(day + 'T00:00:00Z') + n
 function vpaWeekday(day) { return new Date(Date.parse(day + 'T00:00:00Z')).getUTCDay(); }   // 0 Sunday .. 6 Saturday
 /* The free month's last moment: 11:59:59pm Brisbane on the 30th day after the first sign-in. */
 function vpaFreeMonthEnd(firstMs) { return vpaBneDayStartMs(vpaAddDays(vpaBneDay(firstMs), VPA_FREE_MONTH_DAYS + 1)) - 1000; }
+/* A11-M2 (audit 28 Dec 2026): THE PAUSE COMES IN THE VENUE'S OWN EARLY MORNING, NEVER MID-GAME. free_month_ends_at stays
+   11:59:59pm Brisbane on day 30 (every date the venue is shown, the offer grace and HQ count from it), but that is 9:59pm in
+   Perth and 12:29am in Adelaide, so a pause on the next hourly tick cut a WA trivia night on its last free evening. The same
+   boundary as a cancelled paid venue (sweepEndingVenues in the game Worker): not before the first 3am ON ITS OWN CLOCK after
+   the end, so the venue keeps the whole evening of its last day on every clock. From then the first hourly tick with NO
+   session open at the venue (lobby, running or paused, not ended) pauses it; a session open waits for the next tick. (The
+   game Worker closes every session at 3am local, so that is normally the 3am or 4am tick. A missed run, or an HQ hold let go
+   in the afternoon, pauses at the next quiet tick rather than waiting a whole day for 3am.) The venue's clock: its
+   timezone, else its postcode's, else its state's, else Brisbane's. */
+const VPA_PAUSE_LOCAL_HOUR = 3;
+function vpaProspectPauseTz(v) {
+  if (v && v.timezone) return v.timezone;
+  if (v && v.postcode) { const t = vpaTimezoneFromPostcode(v.postcode); if (t && (t !== 'Australia/Brisbane' || !v.au_state)) return t; }
+  return vpaSendTz(v && v.au_state);
+}
+/* The instant (ms) it is hour:00 on day ymd (YYYY-MM-DD) on tz's clock; NaN when the zone cannot be read. */
+function vpaLocalWallToMs(ymd, hour, tz) {
+  try {
+    const want = Date.parse(ymd + 'T' + ('0' + hour).slice(-2) + ':00:00Z');
+    if (!isFinite(want)) return NaN;
+    let t = want - VPA_BNE_MS;
+    for (let i = 0; i < 3; i++) t += want - vpbWallMs(t, tz);
+    return vpbWallMs(t, tz) === want ? t : NaN;
+  } catch (e) { return NaN; }
+}
+/* The first 3am on the venue's own clock AFTER the free month's end: the earliest the pause may come. A zone that cannot be
+   read is Brisbane's. */
+function vpaProspectPauseFromMs(endMs, tz) {
+  if (!isFinite(endMs)) return NaN;
+  let zone = tz || 'Australia/Brisbane';
+  let day = vpaLocalDate(Math.floor(endMs / 1000), zone);   // vpaLocalDate takes SECONDS
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(day || ''))) { zone = 'Australia/Brisbane'; day = vpaBneDay(endMs); }
+  let at = vpaLocalWallToMs(day, VPA_PAUSE_LOCAL_HOUR, zone);
+  if (!isFinite(at)) { zone = 'Australia/Brisbane'; day = vpaBneDay(endMs); at = vpaBneDayStartMs(day) + VPA_PAUSE_LOCAL_HOUR * 3600000; }
+  if (at <= endMs) at = vpaLocalWallToMs(vpaAddDays(day, 1), VPA_PAUSE_LOCAL_HOUR, zone);
+  return at;
+}
+/* Is a game session open at the venue? 'open' (a session row), 'read_failed' (the read did not answer: counted as open, so
+   the pause waits for the next tick), or false. */
+async function vpaVenueSessionOpen(env, venueId) {
+  try {
+    const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_sessions?venue_id=eq.' + encodeURIComponent(venueId)
+      + '&status=in.(lobby,running,paused)&ended_at=is.null&select=id&limit=1', { headers: vpaHeaders(env) });
+    if (!res || !res.ok) return 'read_failed';   // not answered: held
+    const open = await res.json();
+    if (!Array.isArray(open)) return 'read_failed';
+    return open.length > 0 ? 'open' : false;
+  } catch (e) { return 'read_failed'; }
+}
+/* THE BACKSTOP (review M1 of r16, 28 Dec 2026): nothing may hold a pause for ever. A session row stuck open, a vp_sessions read
+   that never answers, or a 3am that cannot be worked out (NaN) would keep the venue free indefinitely. So 30 HOURS AFTER THE
+   END ITSELF (measured from the end, never from the computed 3am, so a NaN cannot move it) the pause or switch-off goes ahead
+   whatever the session read says, and the audit row says why. 11:59:59pm Brisbane + 30h is 5:59am Brisbane, 3:59am Perth,
+   6:59am Sydney in daylight saving, 6:29am Adelaide: early morning on every clock, a day after the first chance at 3am. */
+const VPA_PAUSE_BACKSTOP_MS = 30 * 3600000;
+/* THE BACKSTOP'S HOURS (review N1, Dean's yes 29 Dec 2026): it only goes ahead from 3:00 to 10:59am on the venue's own clock
+   (Brisbane's when that clock cannot be worked out), so even a game that really is running is never cut by it. A hand-set end
+   whose +30h lands at 7pm waits for 3am the next morning. The normal 3am pause is not touched by this. */
+const VPA_BACKSTOP_FROM_HOUR = 3, VPA_BACKSTOP_TO_HOUR = 10;
+function vpaLocalHourAtMs(ms, tz) {
+  try {
+    const w = vpbWallMs(ms, tz || 'Australia/Brisbane');
+    if (isFinite(w)) return new Date(w).getUTCHours();
+  } catch (e) { /* below */ }
+  return new Date(ms + VPA_BNE_MS).getUTCHours();
+}
+function vpaBackstopHourOk(ms, tz) {
+  const h = vpaLocalHourAtMs(ms, tz);
+  return h >= VPA_BACKSTOP_FROM_HOUR && h <= VPA_BACKSTOP_TO_HOUR;
+}
+/* The one gate for the no-card pause and the cancelled switch-off: { go: false, why: 'waits' | 'live' } or
+   { go: true, backstop: null | 'backstop_session_open' | 'backstop_read_failed' | 'backstop_no_3am' }. */
+async function vpaPauseGate(env, v, endMs, nowMs) {
+  const tz = vpaProspectPauseTz(v);
+  const from = vpaProspectPauseFromMs(endMs, tz);
+  const late = isFinite(endMs) && nowMs >= endMs + VPA_PAUSE_BACKSTOP_MS && vpaBackstopHourOk(nowMs, tz);
+  if (!(nowMs >= from)) return late ? { go: true, backstop: 'backstop_no_3am' } : { go: false, why: 'waits' };
+  const open = await vpaVenueSessionOpen(env, v.id);
+  if (!open) return { go: true, backstop: null };
+  if (late) return { go: true, backstop: open === 'open' ? 'backstop_session_open' : 'backstop_read_failed' };
+  return { go: false, why: 'live' };
+}
 /* THE 5-DAY OFFER GRACE (Dean, 5 Nov 2026, builds INBOX 24): "when a prospect's free month ends with no card, the
    account pauses (as today), and they have 5 DAYS after that date to add a card and still keep their offer price
    ($2.50). After 5 days, the offer is gone and the standard rate applies."
@@ -10517,8 +10599,8 @@ async function vpaProspectTrialResume(env, prow, venue, nowMs, actorLabel) {
   return true;
 }
 /* THE SWITCH-OFF AT THE END DATE (rule 1), from the hourly sweep. Cancelled rows whose month has ended in the last
-   VPB_RETENTION_DAYS (older ones are past the 90 days anyway), venue still on, no card: off now, the 90-day clock
-   starting now. Filtered on status=active, so a second run changes nothing. */
+   VPB_RETENTION_DAYS (older ones are past the 90 days anyway), venue still on, no card: off from the first 3am on its own
+   clock after the end at the first tick with no session open (A11-M2), the 90-day clock starting then. Filtered on status=active, so a second run changes nothing. */
 async function vpaProspectTrialSwitchOff(env, nowMs) {
   const out = [];
   let rows;
@@ -10531,15 +10613,19 @@ async function vpaProspectTrialSwitchOff(env, nowMs) {
   } catch (e) { return out; }
   for (const p of rows || []) {
     if (!(nowMs > vpaProspectMonthEndMs(p))) continue;
-    const vr = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(p.venue_id) + '&select=id,name,status,suspended_reason,group_id,founding_id&limit=1');
+    const vr = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(p.venue_id) + '&select=id,name,status,suspended_reason,group_id,founding_id,au_state,postcode,timezone&limit=1');
     const v = vr && vr[0];
     if (!v || v.status !== 'active') continue;
     const fr = v.founding_id ? await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(v.founding_id) + '&select=id,status,stripe_subscription_id,bill_by_invoice&limit=1') : [];
     if (vpaProspectSignedUp(v, fr && fr[0])) continue;   // a card (or comp, invoice, group) since: theirs to keep
+    /* A11-M2 (28 Dec 2026), the same gate as the no-card pause: "runs until midnight on <ends>" keeps the whole last evening on
+       the venue's own clock. Not before the first 3am there after the end, and never with a session open (next tick). */
+    const gate = await vpaPauseGate(env, v, vpaProspectMonthEndMs(p), nowMs);
+    if (!gate.go) continue;
     await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(v.id) + '&status=eq.active',
       { status: 'suspended', suspended_reason: 'cancelled', closed_at: now });
     await vpaAudit(env, { actorId: null, label: 'automatic (free month ended after a cancel)' }, 'prospect_switched_off', 'venue:' + v.id,
-      { name: v.name || null, cancelled_at: p.cancelled_at, free_month_ends_at: p.free_month_ends_at });
+      Object.assign({ name: v.name || null, cancelled_at: p.cancelled_at, free_month_ends_at: p.free_month_ends_at }, gate.backstop ? { backstop: gate.backstop } : {}));
     out.push(v.id);
   }
   return out;
@@ -11611,7 +11697,7 @@ async function vpaProspectReminderSweep(env, nowMs) {
   catch (e) { return Object.assign(out, { why: 'migration 127 not run' }); }
   for (const p of rows) {
     if (!('first_signin_at' in p)) return Object.assign(out, { why: 'migration 127 not run' });
-    const vr = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(p.venue_id) + '&select=id,name,status,suspended_reason,group_id,founding_id,au_state,postcode&limit=1');
+    const vr = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(p.venue_id) + '&select=id,name,status,suspended_reason,group_id,founding_id,au_state,postcode,timezone&limit=1');
     const v = vr && vr[0];
     if (!v || vpaProspectGone(v)) continue;
     const fr = v.founding_id ? await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(v.founding_id) + '&select=id,status,stripe_subscription_id,bill_by_invoice&limit=1') : [];
@@ -11639,6 +11725,11 @@ async function vpaProspectReminderSweep(env, nowMs) {
         const hold = await vpaPauseHeldForHq(env, p, v, endMs);
         if (hold.held) { (out.held = out.held || []).push(v.id); continue; }
       }
+      /* A11-M2: an ACTIVE venue is paused no earlier than the first 3am on its own clock after the end, and never with a
+         session open (vpaPauseGate), with a backstop 30h after the end (VPA_PAUSE_BACKSTOP_MS). Until then it keeps playing and is sent nothing (its month has ended: no reminder is due). */
+      const gate = v.status === 'active' ? await vpaPauseGate(env, v, endMs, nowMs) : { go: true, backstop: null };
+      if (!gate.go) { const k = gate.why === 'live' ? 'pause_live' : 'pause_waits'; (out[k] = out[k] || []).push(v.id); continue; }
+      if (gate.backstop) (out.pause_backstop = out.pause_backstop || []).push(v.id);
       if (v.status === 'active') {
         await fetch(env.SUPABASE_URL + '/rest/v1/vp_venues?id=eq.' + encodeURIComponent(v.id) + '&status=eq.active', {
           /* closed_at starts the 90-day clock (INBOX item 33, 5 Nov 2026): a paused prospect who never comes back
@@ -11648,11 +11739,11 @@ async function vpaProspectReminderSweep(env, nowMs) {
       }
       await vpaProspectPatch(env, p.venue_id, { paused_at: new Date(nowMs).toISOString() });
       await vpaAudit(env, { actorId: null, label: 'automatic (free month ended)' }, 'prospect_paused', 'venue:' + v.id, { name: v.name, offer_rate: p.offer_rate || null,
-        offer_kept_until: vpaProspectOfferRate(p) ? new Date(vpaOfferGraceEnd(p)).toISOString() : null });
+        offer_kept_until: vpaProspectOfferRate(p) ? new Date(vpaOfferGraceEnd(p)).toISOString() : null, backstop: gate.backstop || undefined });
       out.paused.push(v.id);
       continue;
     }
-    /* The pause above is on time, at any hour (it sends nothing). An EMAIL waits for DEAN'S SEND WINDOW at the venue
+    /* The pause above comes from the first 3am on the venue's own clock after the end, never mid-game (A11-M2; it sends nothing). An EMAIL waits for DEAN'S SEND WINDOW at the venue
        (vpaSendAllowedAt: Monday to Friday, 9 to 12 and 2 to 5, its own local time): outside it the reminder stays due
        (nothing is marked sent), so the first sweep inside a window sends it, once. */
     /* DEAN'S PROSPECT PROCESS (INBOX 1015, behind VPA_PROSPECT_PROCESS): the Mac sends the day6 / save3 messages instead, so no card

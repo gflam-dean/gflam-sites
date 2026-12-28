@@ -238,8 +238,8 @@ async function newProspect(name, offerOpen) {
   section('3. The boundary, to the millisecond, through Checkout');
   MONTH_WARNED = true;
   var B = await newProspect('Boundary Hotel');
-  await withClock(at(3, 0, 5), function () { return vpaProspectReminderSweep(ENV, at(3, 0, 5)); });
-  check('paused by the sweep just after midnight of day 1', B.v.status === 'suspended' && !!B.row().paused_at);
+  await withClock(at(3, 3, 5), function () { return vpaProspectReminderSweep(ENV, at(3, 3, 5)); });   // A11-M2: the pause waits for 3am on the venue's own clock
+  check('paused by the sweep just after 3am of day 1 (A11-M2: never before 3am on its own clock)', B.v.status === 'suspended' && !!B.row().paused_at);
   var b1 = await checkoutAt(B, at(7, 23, 59, 58, 0)), b2 = await checkoutAt(B, at(7, 23, 59, 59, 999)), b3 = await checkoutAt(B, at(8, 0, 0, 0, 0)), b4 = await checkoutAt(B, at(8, 0, 0, 1, 0));
   check('Mon 7 Dec 11:59:58pm and 11:59:59.999pm Brisbane: the offer price', b1.offer && b2.offer && !b1.standard && !b2.standard, [b1.offer, b2.offer]);
   check('Tue 8 Dec 12:00:00.000am and 12:00:01am Brisbane: the standard price', b3.standard && b4.standard && !b3.offer && !b4.offer, [b3.standard, b4.standard]);

@@ -205,8 +205,8 @@ var SYD_FRI_9AM = Date.parse('2026-12-03T22:00:00Z');   // Fri 4 Dec 9:00am in S
   check('to the account email, from hello@ (the same sender as the reminders)', notes.length && notes[0].msg.to[0] === A.row().email && /hello@send\.venueplay\.com\.au/.test(notes[0].msg.from), notes[0] && [notes[0].msg.to, notes[0].msg.from]);
   check('nothing else at all went to the venue after the cancel (no card reminder, no other email)', w.filter(function (x) { return !/^venueplay · /.test(x.msg.subject || ''); }).length === 1, w.map(function (x) { return x.msg.subject; }));
   check('one trial_end_note row (the once-ever lock) and one trial_end_note_sent', noteAudits(A.v.id).length === 1 && audits('trial_end_note_sent', A.v.id).length === 1);
-  check('switched off after 10 Dec: suspended as cancelled, the 90-day clock from the first sweep after the end, audited once', A.v.status === 'suspended' && A.v.suspended_reason === 'cancelled' &&
-    A.v.closed_at === '2026-12-10T14:00:00.000Z' && audits('prospect_switched_off', A.v.id).length === 1, [A.v.status, A.v.suspended_reason, A.v.closed_at]);
+  check('switched off after 10 Dec: suspended as cancelled, the 90-day clock from the first sweep from 3am Sydney on 11 Dec (A11-M2: never before 3am on its own clock), audited once', A.v.status === 'suspended' && A.v.suspended_reason === 'cancelled' &&
+    A.v.closed_at === '2026-12-10T16:00:00.000Z' && audits('prospect_switched_off', A.v.id).length === 1, [A.v.status, A.v.suspended_reason, A.v.closed_at]);
   check('cancelled_at was kept as it was', A.row().cancelled_at === new Date(B_CX).toISOString());
   var m = notes.length ? notes[0].msg : {}, txt = String(m.html || '').replace(/<[^>]+>/g, ' ').replace(/&middot;/g, '·').replace(/\s+/g, ' ');
   check('the words: "Hi Paul", Bodalla\'s venue name, the date, nothing charged', /Hi Paul,/.test(txt) && /first month of venueplay at Test Bravo runs until Thursday 10 December/.test(txt) && /Nothing has been charged\./.test(txt) && !/nothing will be/.test(txt), txt.slice(0, 600));

@@ -210,11 +210,11 @@ async function hq(P, ms) { var r = await withClock(ms, function () { return call
   check('still on one minute before the end', A.v.status === 'active');
 
   section('3. Switched off after the end date');
-  await vpaProspectReminderSweep(ENV, END + 3600000);
-  check('the first sweep after the end: off as "cancelled", the 90-day clock from then, audited once', A.v.status === 'suspended' && A.v.suspended_reason === 'cancelled' &&
-    A.v.closed_at === new Date(END + 3600000).toISOString() && audits('prospect_switched_off', A.v.id).length === 1, A.v);
-  await vpaProspectReminderSweep(ENV, END + 2 * 3600000);
-  check('a second sweep changes nothing (no second audit, the clock not moved)', audits('prospect_switched_off', A.v.id).length === 1 && A.v.closed_at === new Date(END + 3600000).toISOString());
+  await vpaProspectReminderSweep(ENV, END + 4 * 3600000);
+  check('the first sweep from 3am on its own clock after the end (A11-M2): off as "cancelled", the 90-day clock from then, audited once', A.v.status === 'suspended' && A.v.suspended_reason === 'cancelled' &&
+    A.v.closed_at === new Date(END + 4 * 3600000).toISOString() && audits('prospect_switched_off', A.v.id).length === 1, A.v);
+  await vpaProspectReminderSweep(ENV, END + 5 * 3600000);
+  check('a second sweep changes nothing (no second audit, the clock not moved)', audits('prospect_switched_off', A.v.id).length === 1 && A.v.closed_at === new Date(END + 4 * 3600000).toISOString());
   check('it was never "paused" (that is a month that ran out with no cancel)', !A.row().paused_at);
   var hEnd = await hq(A, END + 3 * 3600000);
   check('HQ after the end: Cancelled, no "on until"', hEnd.status === 'cancelled' && !hEnd.on_until, hEnd);
@@ -237,7 +237,7 @@ async function hq(P, ms) { var r = await withClock(ms, function () { return call
   section('5. The offer holds only inside its own period');
   var O = await bravo('OFFER-DEC-2026');
   await link(O, dayN(5), 'POST');
-  await vpaProspectReminderSweep(ENV, END + 3600000);
+  await vpaProspectReminderSweep(ENV, END + 4 * 3600000);
   check('CONTROL: off after the end date', O.v.status === 'suspended' && O.v.suspended_reason === 'cancelled');
   var co5 = await checkoutAt(O, bne(2026, 12, 10, 10, 0));
   check('back 10 Dec, inside its December offer\'s period: the offer rate, still no trial', co5.offer && !co5.standard && co5.trial === null, co5);
@@ -260,7 +260,7 @@ async function hq(P, ms) { var r = await withClock(ms, function () { return call
   check('"Keep my free month going" on day 10: the cancel undone, the venue on, the SAME end date', r6.state === 'resumed' && /carries on until 6 December/.test(r6.text) &&
     !B.row().cancelled_at && B.v.status === 'active' && B.row().free_month_ends_at === new Date(END).toISOString() && B.row().first_signin_at === new Date(FIRST).toISOString(), [r6, B.row()]);
   check('audited as undone', audits('prospect_cancel_undone', B.v.id).length === 1);
-  var w6 = await walk(dayN(10), END + 3600000, 3600000);
+  var w6 = await walk(dayN(10), END + 4 * 3600000, 3600000);   // A11-M2: to the 3am tick, when the pause comes
   check('the reminders carry on (the newest one due goes) and the month ends on its old date with the usual pause, never a new month',
     REM().length >= 1 && !!B.row().paused_at && B.v.suspended_reason === 'free_month_ended' && B.row().free_month_ends_at === new Date(END).toISOString(), [REM().length, B.v]);
   var r6b = await link(B, END + 2 * 3600000, 'POST', '&action=resume');
@@ -272,14 +272,14 @@ async function hq(P, ms) { var r = await withClock(ms, function () { return call
   C.founding().stripe_subscription_id = 'sub_c';
   await withClock(dayN(12) + 60000, function () { return vpaProspectCardAdded(ENV, C.v.founding_id); });
   check('and when it lands, the cancel is undone: still on, the same month', !C.row().cancelled_at && C.v.status === 'active' && audits('prospect_cancel_undone', C.v.id).length === 1);
-  await vpaProspectReminderSweep(ENV, END + 3600000);
+  await vpaProspectReminderSweep(ENV, END + 4 * 3600000);
   check('with a card, the end date never switches it off', C.v.status === 'active' && audits('prospect_switched_off', C.v.id).length === 0);
   var G = await bravo();
   await link(G, dayN(5), 'POST');
   G.founding().stripe_subscription_id = 'sub_g';
   await withClock(END + 30 * 60000, function () { return vpaProspectCardAdded(ENV, G.v.founding_id); });
   check('CONTROL: a card that lands just after the end date, before the sweep, cannot carry the month on (it is over)', !!G.row().cancelled_at && G.v.status === 'active');
-  await vpaProspectReminderSweep(ENV, END + 3600000);
+  await vpaProspectReminderSweep(ENV, END + 4 * 3600000);
   check('and the sweep still leaves it on: a card on file is theirs to keep', G.v.status === 'active' && audits('prospect_switched_off', G.v.id).length === 0, G.v);
 
   section('7. The account page: the same rules, the same words');
@@ -298,7 +298,7 @@ async function hq(P, ms) { var r = await withClock(ms, function () { return call
   var un = await withClock(dayN(8), function () { return call('/account/cancel-venue', { venue_id: D.v.id, undo: true }, AS(D.login, D.v.id)); });
   check('"Keep my free month going" from Your account on day 8: the same month carries on', un.status === 200 && !D.row().cancelled_at && /carries on until 6 December/.test(un.body.text || ''), un.body);
   await withClock(dayN(9), function () { return call('/account/cancel-venue', { venue_id: D.v.id }, AS(D.login, D.v.id)); });
-  await vpaProspectReminderSweep(ENV, END + 3600000);
+  await vpaProspectReminderSweep(ENV, END + 4 * 3600000);
   var un2 = await withClock(END + DAY, function () { return call('/account/cancel-venue', { venue_id: D.v.id, undo: true }, AS(D.login, D.v.id)); });
   check('after the end date the undo refuses: coming back is a paid plan', un2.status === 409 && /paid plan/.test(un2.body.error || '') && D.v.status === 'suspended', un2.body);
   var BILL = readFile('venueplay/app/billing.html');
@@ -403,7 +403,7 @@ async function hq(P, ms) { var r = await withClock(ms, function () { return call
   var S1 = await withClock(bne(2026, 12, 3, 12, 30), function () { return prospect({ name: 'Nocancel Signed In Comeback Hotel' }); }); recordAs(S1, 'OFFER-DEC-2026');
   await withClock(bne(2026, 12, 4, 10, 0), function () { return call('/account/prospect-start', { venue_id: S1.v.id }, AS(S1.login, S1.v.id)); });
   await link(S1, bne(2026, 12, 10, 10, 0), 'POST');
-  await vpaProspectReminderSweep(ENV, vpaFreeMonthEnd(bne(2026, 12, 4, 10, 0)) + 3600000);
+  await vpaProspectReminderSweep(ENV, vpaFreeMonthEnd(bne(2026, 12, 4, 10, 0)) + 4 * 3600000);   // A11-M2: from 3am on its own clock
   var coS = await checkoutAt(S1, bne(2027, 1, 15, 10, 0));
   check('(e) signed in 4 Dec at $2.50, cancelled 10 Dec, off after the month, card added 15 Jan: the standard rate, as on the base (the plain tip: the offer, January\'s period)',
     S1.row().offer_rate === 2.5 && S1.v.status === 'suspended' && coS.standard && !coS.offer, [S1.row().offer_rate, S1.v.status, coS]);
