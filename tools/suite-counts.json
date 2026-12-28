@@ -3822,5 +3822,9 @@
  "tools/test-free-month-local-end-a11m2.js": {
   "checks": 49,
   "counted_by": "lines"
+ },
+ "tools/test-prospect-update-owner-28dec.js": {
+  "checks": 35,
+  "counted_by": "lines"
  }
 }
