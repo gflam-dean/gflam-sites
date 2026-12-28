@@ -322,6 +322,7 @@
   "look-publish.test.py",
   "make-journey-codes.test.py",
   "manager-permissions.test.js",
+  "members-end-warning-in-chrome.test.py",
   "members-name-console-in-chrome.test.py",
   "members-upload-in-chrome.test.py",
   "metering.test.js",

@@ -1606,14 +1606,41 @@
   (function(){ var pl=document.querySelector(".bar>.vp-navlink"); if(pl) pl.addEventListener("click", function(e){ playLinkTap(e, pl); }); })();
   // Every game needs an obvious way out. Without this the only route back to the venue's
   // own advertising was to end the round and wait for the screen to time out.
+  /* END GAME ASKS FIRST WHILE SOMETHING IS PENDING (touch run 2, 28 Dec 2026, Jobs row 889). One tap on this header button,
+     with the winner card up and the member not yet paid, put the venue ads back on the TV with no warning. Now, while a winner
+     is unpaid (G.round), a draw is running (G.busy) or the countdown is on (CD), it asks on the page: Stay (the default; Enter
+     and Escape answer it) or End anyway. With nothing pending one tap ends, as it always did. A double tap never confirms:
+     a click on End anyway inside END_BOUNCE_MS of the question opening is dropped (the 600 ms second tap rule of
+     /app/vp-tapguard.js, written here). End anyway is exactly the old one tap: the winner stays on the console. */
+  var END_BOUNCE_MS=600, _endAskAt=0, _endAsking=false;
+  function endPending(){
+    if(G.round) return "A winner has not been paid yet. End the game anyway?\n\n#"+G.round.number+" "+nice(G.round.name)+" is still waiting. End anyway puts the venue ads back on the TV.";
+    if(G.busy) return "A draw is still running. End the game anyway?\n\nEnd anyway puts the venue ads back on the TV.";
+    if(CD && CD.running && CD.running()) return "The draw countdown is still on. End the game anyway?\n\nEnd anyway puts the venue ads back on the TV.";
+    return "";
+  }
+  function endGameNow(b){
+    try{ send({ t:"idle" }); }catch(e){}
+    try{ send({ t:"to_ads" }); }catch(e){}
+    TVC.release();   // handed back: from here this is a settings page again
+    b.textContent="Ads are back on";
+    setTimeout(function(){ b.textContent="End game"; }, 2500);
+  }
+  function endGameTap(){
+    var b=document.getElementById("toAdsBtn"); if(!b || _endAsking) return;
+    var why=endPending();
+    if(!why){ endGameNow(b); return; }
+    _endAsking=true; _endAskAt=Date.now();
+    vpAsk(why, { yes:"End anyway", no:"Stay", focusNo:true })
+      .then(function(ok){ _endAsking=false; if(ok) endGameNow(b); });
+  }
+  function endAskBounce(e){
+    var t=e && e.target;
+    if(_endAsking && t && t.id==="vpAskGo" && Date.now()-_endAskAt<END_BOUNCE_MS){ e.stopPropagation(); e.preventDefault(); }
+  }
+  document.addEventListener("click", endAskBounce, true);
   (function(){ var b=document.getElementById("toAdsBtn"); if(!b) return;
-    b.addEventListener("click", function(){
-      try{ send({ t:"idle" }); }catch(e){}
-      try{ send({ t:"to_ads" }); }catch(e){}
-      TVC.release();   // handed back: from here this is a settings page again
-      b.textContent="Ads are back on";
-      setTimeout(function(){ b.textContent="End game"; }, 2500);
-    });
+    b.addEventListener("click", endGameTap);
   })();
 
   /* GIVE THE TV BACK ON THE WAY OUT.
