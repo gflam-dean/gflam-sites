@@ -487,6 +487,7 @@
   "pp-tv-reconnect.test.js",
   "pp-video.test.js",
   "pp-worker-15-oct.test.js",
+  "pr-tapguard-in-chrome.test.py",
   "prefs-shapes.test.py",
   "prospects-day21-in-chrome.test.py",
   "prospects-delivery-in-chrome.test.py",

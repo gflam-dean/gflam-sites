@@ -2601,7 +2601,16 @@
      (/app/vp-tapguard.js). A keyboard or a script click is never held back. */
   /* moment: the step this console is on, so a new step with the same words on its button (a paper round's Next question after a
      slow reply) still counts as a new button in the spot (review 28 Dec 2026, SHOULD 1). */
-  if(window.VPTapGuard) G.tapGuard=VPTapGuard.install(document, ["runBody","startBar"], { moment:function(){ return G.status+":"+(G.gameId||"")+":"+((G.current && G.current.qseq)||0); } });
+  /* THE STEP THE CONSOLE IS ON, for the tap guard (/app/vp-tapguard.js). Trivia: status, game, question seq. A Punters Reckon night has
+     no game row and no question, so those three never move except the status; it adds the round and whether a board is up
+     (touch run 2, 28 Dec 2026, Jobs row 890), so a new board whose buttons have the same words is still a new step. Read inside
+     try/catch: if the game object cannot be read the key is the trivia one and the guard still works (fails open). */
+  function tapMoment(){
+    var k=G.status+":"+(G.gameId||"")+":"+((G.current && G.current.qseq)||0);
+    try{ if(G.pr) k+=":pr"+(G.pr.round|0)+":"+(G.pr.board?1:0); }catch(e){ k=G.status+":"+(G.gameId||"")+":"+((G.current && G.current.qseq)||0); }
+    return k;
+  }
+  if(window.VPTapGuard) G.tapGuard=VPTapGuard.install(document, ["runBody","startBar"], { moment:tapMoment });
 
   /* ---- PAPER TEAMS (Dean, 25 Sep 2026) ----
      Printed A/B/C/D sheets for the regulars without a phone. With any printed, the round is a PAPER
