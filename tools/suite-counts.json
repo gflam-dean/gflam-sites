@@ -3752,7 +3752,7 @@
   "counted_by": "lines"
  },
  "tools/test-prospect-update-owner-28dec.js": {
-  "checks": 21,
+  "checks": 35,
   "counted_by": "lines"
  }
 }

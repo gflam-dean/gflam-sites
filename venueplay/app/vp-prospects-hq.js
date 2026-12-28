@@ -188,7 +188,7 @@
       f("prEdName", "Contact name", p.contact_name, "text", "") +
       f("prEdEmail", "Email", p.email, "email", "Their login. Changing it moves their sign-in to the new address, and any link sent to the old one stops working.", lock) +
       f("prEdMobile", "Mobile", p.mobile, "tel", "An Australian mobile, 04... It goes on the call list and gets the text follow-ups.", lock) +
-      f("prEdPhone", "Phone to call", p.phone, "tel", "A mobile, or a landline with its area code (02, 03, 07, 08).") +
+      f("prEdPhone", "Phone to call", p.phone, "tel", lock && !p.mobile ? "A landline with its area code (02, 03, 07, 08). A mobile here is the HQ owner's to add, because their sign-in text would go to it." : "A mobile, or a landline with its area code (02, 03, 07, 08).") +
       '<div class="prerr" id="prEdErr" role="alert" hidden></div>' +
       '<div class="practs"><button type="button" class="btn pink sp" data-pr-edit-save="' + prEsc(p.venue_id) + '">Save details</button>' +
       '<button type="button" class="mini" data-pr-edit-close="1">Cancel</button></div></div>';

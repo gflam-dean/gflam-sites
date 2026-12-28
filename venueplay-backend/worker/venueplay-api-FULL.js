@@ -10075,8 +10075,10 @@ async function vpaProspectCalled(request, env, json) {
  * before anything is written:
  *   - a login that is a venueplay staff (HQ) login: its email and mobile are never changed here, by anyone (409, the
  *     vpaLoginFacts is_admin check login-mobile uses)
- *   - a venue with a card on file (vpaProspectCardOn, the list's "Card added"): only the HQ owner changes its email or
- *     mobile (403 for accounts). Accounts still edits the contact name and the phone to call.
+ *   - a venue that has signed up (vpaProspectCardOn or vpaProspectSignedUp: a card, a subscription, an invoice, on us or
+ *     a group): only the HQ owner changes its email or mobile (403 for accounts). Accounts still edits the contact name
+ *     and the phone to call, except a MOBILE as the phone when the account has no 04 mobile: that is the number the
+ *     sign-in text goes to and Send their sign-in link puts on the login, so it counts as a mobile change.
  * A refusal is audited (prospect_details_refused) with who, the fields asked for and why.
  * ======================================================================== */
 const VPA_PROSPECT_NAME_MAX = 60;
@@ -10127,11 +10129,11 @@ async function vpaProspectUpdate(request, env, json) {
   if (!pr.ok) return json({ error: 'Run migration 125 first (vp_prospects).', need_migration: 125 }, 503);
   const prow = ((await pr.json().catch(() => [])) || [])[0];
   if (!prow) return json({ error: 'That venue is not on the prospects list.' }, 404);
-  const vs = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(id) + '&select=id,name,founding_id&limit=1');
+  const vs = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(id) + '&select=id,name,founding_id,group_id&limit=1');
   const venue = vs && vs[0];
   if (!venue) return json({ error: 'That venue no longer exists.' }, 404);
   const fid = venue.founding_id || prow.founding_id || null;
-  const fs = fid ? await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(fid) + '&select=id,contact_email,mobile,status,stripe_subscription_id&limit=1') : [];
+  const fs = fid ? await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(fid) + '&select=id,contact_email,mobile,status,stripe_subscription_id,bill_by_invoice&limit=1') : [];
   const f = (fs && fs[0]) || null;
 
   const was = { contact_name: prow.contact_name || '', phone: prow.phone || '', mobile: vpaProspectPhone(f && f.mobile) || (f && f.mobile) || '', email: String(prow.email || (f && f.contact_email) || '').toLowerCase() };
@@ -10150,9 +10152,13 @@ async function vpaProspectUpdate(request, env, json) {
   }
   let loginEmail = false, loginMobile = false, retired = 0;
 
-  // 0. WHO MAY MOVE A SIGN-IN (F2): an HQ login never, a card-added venue the owner only. Nothing is written before this.
-  if (changes.email || changes.mobile) {
-    const asked = Object.keys(changes).filter((k) => k === 'email' || k === 'mobile');
+  // 0. WHO MAY MOVE A SIGN-IN (F2): an HQ login never, a signed-up venue the owner only. Nothing is written before this.
+  /* THE PHONE SIDE DOOR (review r1): with no 04 mobile on the account record, a mobile typed as the phone to call is the
+     number the sign-in text goes to (vpaSigninTextTarget) and Send their sign-in link puts it on the login
+     (vpaShortPutMobile). So there it counts as a mobile change. A landline never can. */
+  const phoneIsSignin = !!(changes.phone && !vpaProspectMobile(f && f.mobile, null) && vpaProspectMobile(null, want.phone));
+  if (changes.email || changes.mobile || phoneIsSignin) {
+    const asked = Object.keys(changes).filter((k) => k === 'email' || k === 'mobile' || (k === 'phone' && phoneIsSignin));
     const refuse = async (why, msg, status) => {
       await vpaAudit(env, actor, 'prospect_details_refused', 'venue:' + id, { name: venue.name, asked: asked, why: why, role: actor.role });
       return json({ error: msg + NONE, code: why }, status);
@@ -10163,8 +10169,10 @@ async function vpaProspectUpdate(request, env, json) {
       catch (e) { return json({ error: 'Could not check their login just now, so the email and mobile were not changed. Try again in a minute.' + NONE }, 503); }
       if (lf.is_admin) return await refuse('hq_login', 'This is a venueplay staff login (HQ). Its email and mobile are not changed from a venue.', 409);
     }
-    if (vpaProspectCardOn(f) && actor.role !== 'owner') {
-      return await refuse('card_on_owner_only', (venue.name || 'This venue') + ' has a card on file, so only the HQ owner can change its sign-in email or mobile. You can still change the contact name and the phone to call.', 403);
+    /* Signed up by any road (vpaProspectSignedUp: a card, a subscription, an invoice, on us, or a group), not only a card
+       (review r1 MUST): an invoice, comp or group venue is not on the list but a direct POST of its venue_id reaches here. */
+    if ((vpaProspectCardOn(f) || vpaProspectSignedUp(venue, f)) && actor.role !== 'owner') {
+      return await refuse('signed_up_owner_only', (venue.name || 'This venue') + ' is signed up (a card, an invoice, on us or a group), so only the HQ owner can change its sign-in email or mobile, or put a mobile in as the phone to call. You can still change the contact name, and a landline to call.', 403);
     }
   }
 

@@ -9,6 +9,9 @@
      4. a login that is a venueplay staff (HQ) login: its email and mobile are refused (409) for the owner AND accounts
      5. the HQ page: the list carries my_role; the Edit form locks email and mobile for accounts on a card-added venue
         and Save never sends them; the owner's form is open; no em dash
+     2b. (review r1) invoice, on us (comp) and group venues: the same owner-only rule, by a direct POST
+     2c. (review r1) the phone side door: with no 04 mobile on the account, a mobile typed as the phone to call is a
+         mobile change (the sign-in text goes to it); a landline is not
    Harness: the 6 Nov prospect edit suite's (the REAL billing Worker through its REAL router).
    Run from the repo root:  python3 tools/jsc_sandbox.py tools/test-prospect-update-owner-28dec.js */
 var ran = 0, bad = 0;
@@ -174,13 +177,13 @@ async function upd(body, who) { return call('/admin/prospect/update', body, who 
   acctOf('Paying Hotel').status = 'card_on_file';
   var before = snap(), nRef = audits('prospect_details_refused').length, nChg = audits('prospect_details_changed').length, nPut = PUTS.length;
   var r2e = await upd({ venue_id: pv.id, email: 'thief@x.example' }, ACCTS);
-  check('the email: 403, in plain words, nothing changed (no Auth PUT, no record)', r2e.status === 403 && /has a card on file, so only the HQ owner can change its sign-in email or mobile/.test(r2e.body.error || '') && /Nothing was changed/.test(r2e.body.error) && snap() === before && PUTS.length === nPut && r2e.body.code === 'card_on_owner_only', r2e.body);
+  check('the email: 403, in plain words, nothing changed (no Auth PUT, no record)', r2e.status === 403 && /is signed up \(a card, an invoice, on us or a group\), so only the HQ owner can change its sign-in email or mobile/.test(r2e.body.error || '') && /Nothing was changed/.test(r2e.body.error) && snap() === before && PUTS.length === nPut && r2e.body.code === 'signed_up_owner_only', r2e.body);
   var r2m = await upd({ venue_id: pv.id, mobile: '0499 888 777' }, ACCTS);
   check('the mobile: 403, nothing changed', r2m.status === 403 && snap() === before && PUTS.length === nPut, r2m.body);
   var r2b = await upd({ venue_id: pv.id, email: 'thief@x.example', contact_name: 'Pat' }, ACCTS);
   check('email with a name in the same Save: refused whole, the name is not half-saved', r2b.status === 403 && snap() === before, r2b.body);
   var rf = audits('prospect_details_refused');
-  check('...each refusal audited: who, the venue, the fields asked for, why', rf.length === nRef + 3 && rf[nRef].actor_label === 'Accounts' && rf[nRef].target === 'venue:' + pv.id && rf[nRef].detail.asked.join() === 'email' && rf[nRef].detail.why === 'card_on_owner_only' && rf[nRef + 1].detail.asked.join() === 'mobile', rf.slice(nRef));
+  check('...each refusal audited: who, the venue, the fields asked for, why', rf.length === nRef + 3 && rf[nRef].actor_label === 'Accounts' && rf[nRef].target === 'venue:' + pv.id && rf[nRef].detail.asked.join() === 'email' && rf[nRef].detail.why === 'signed_up_owner_only' && rf[nRef + 1].detail.asked.indexOf('mobile') !== -1, rf.slice(nRef));
   check('...and no prospect_details_changed row', audits('prospect_details_changed').length === nChg);
   var r2n = await upd({ venue_id: pv.id, contact_name: 'Pat Lee', phone: '07 5228 1111' }, ACCTS);
   check('accounts still changes the contact name and the phone to call', r2n.status === 200 && row('Paying Hotel').contact_name === 'Pat Lee' && row('Paying Hotel').phone === '(07) 5228 1111', r2n.body);
@@ -189,6 +192,42 @@ async function upd(body, who) { return call('/admin/prospect/update', body, who 
   delete acctOf('Paying Hotel').status; acctOf('Paying Hotel').stripe_subscription_id = 'sub_123';
   var r2s = await upd({ venue_id: pv.id, email: 'thief@x.example' }, ACCTS);
   check('a subscription (stripe_subscription_id) counts as a card too: 403', r2s.status === 403, r2s.body);
+
+  section('2b. Invoice, on us (comp) and group venues: not on the list, but a direct POST of the venue_id is refused the same (review r1 MUST)');
+  var KINDS = [['Invoice Inn', function (a, v) { a.bill_by_invoice = true; }], ['Comp Club', function (a, v) { a.status = 'comp'; }], ['Group Tavern', function (a, v) { v.group_id = U(600); }]];
+  for (var ki = 0; ki < KINDS.length; ki++) {
+    await setUp({ name: KINDS[ki][0], send_welcome: false });
+    KINDS[ki][1](acctOf(KINDS[ki][0]), venueOf(KINDS[ki][0]));
+    var kid = venueOf(KINDS[ki][0]).id, bk = snap(), pk = PUTS.length;
+    var rke = await upd({ venue_id: kid, email: 'grab' + ki + '@x.example' }, ACCTS);
+    var rkm = await upd({ venue_id: kid, mobile: '0466 55' + ki + ' 444' }, ACCTS);
+    check(KINDS[ki][0] + ': accounts email and mobile both 403 signed_up_owner_only, nothing changed',
+      rke.status === 403 && rkm.status === 403 && rke.body.code === 'signed_up_owner_only' && rkm.body.code === 'signed_up_owner_only' && snap() === bk && PUTS.length === pk, [rke.body, rkm.body]);
+    var rkn = await upd({ venue_id: kid, contact_name: 'Kim ' + ki }, ACCTS);
+    var rko = await upd({ venue_id: kid, email: 'kim' + ki + '@ok.example' }, ADMIN);
+    check(KINDS[ki][0] + ': accounts still changes the name; the owner changes the email', rkn.status === 200 && rko.status === 200 && loginOf(KINDS[ki][0]).email === 'kim' + ki + '@ok.example', [rkn.body, rko.body]);
+  }
+
+  section('2c. The phone side door: no 04 mobile on the account, a mobile typed as the phone to call (review r1)');
+  await setUp({ name: 'Side Door Inn', send_welcome: false });
+  acctOf('Side Door Inn').status = 'card_on_file';
+  var sd = venueOf('Side Door Inn');
+  check('set-up: no mobile on the account, no phone', !acctOf('Side Door Inn').mobile && !row('Side Door Inn').phone, [acctOf('Side Door Inn'), row('Side Door Inn')]);
+  var bsd = snap(), psd = PUTS.length, nrs = audits('prospect_details_refused').length;
+  var rsd = await upd({ venue_id: sd.id, phone: '0411 222 333' }, ACCTS);
+  check('accounts typing a MOBILE as the phone to call: 403, nothing changed, audited as asking for phone',
+    rsd.status === 403 && rsd.body.code === 'signed_up_owner_only' && /put a mobile in as the phone to call/.test(rsd.body.error) && snap() === bsd && PUTS.length === psd &&
+    (audits('prospect_details_refused')[nrs] || { detail: {} }).detail.asked.join() === 'phone', [rsd.body, audits('prospect_details_refused')[nrs]]);
+  var rsdl = await upd({ venue_id: sd.id, phone: '07 5228 2222' }, ACCTS);
+  check('...a landline as the phone to call is still fine for accounts', rsdl.status === 200 && row('Side Door Inn').phone === '(07) 5228 2222', rsdl.body);
+  var rsdo = await upd({ venue_id: sd.id, phone: '0411 222 333' }, ADMIN);
+  check('...the owner can put the mobile in as the phone', rsdo.status === 200 && row('Side Door Inn').phone === '0411 222 333', rsdo.body);
+  acctOf('Side Door Inn').mobile = '0411 222 333';
+  var rsdm = await upd({ venue_id: sd.id, phone: '0411 999 888' }, ACCTS);
+  check('...with a 04 mobile already on the account (the text goes there), accounts may change the phone to another mobile', rsdm.status === 200, rsdm.body);
+  await setUp({ name: 'Free Side Pub', send_welcome: false });
+  var rfs = await upd({ venue_id: venueOf('Free Side Pub').id, phone: '0422 333 444' }, ACCTS);
+  check('...and on a prospect that has not signed up, accounts can type a mobile as the phone (as before)', rfs.status === 200, rfs.body);
 
   section('3. The OWNER on a card-added venue: both change');
   var r3 = await upd({ venue_id: pv.id, email: 'pat@paying.example', mobile: '0499 888 777' }, ADMIN);
@@ -209,6 +248,8 @@ async function upd(body, who) { return call('/admin/prospect/update', body, who 
     [r4o, r4a, r4m, r4mo].every(function (r) { return r.status === 409 && /This is a venueplay staff login \(HQ\)\. Its email and mobile are not changed from a venue\. Nothing was changed\./.test(r.body.error || '') && r.body.code === 'hq_login'; }) && snap() === b4 && PUTS.length === p4,
     [r4o.body, r4a.body, r4m.body, r4mo.body]);
   check('...audited as refused with why hq_login', audits('prospect_details_refused').filter(function (a) { return a.detail.why === 'hq_login'; }).length === 4);
+  var r4p = await upd({ venue_id: dv.id, phone: '0400 123 123' }, ADMIN);
+  check('...and the owner typing a mobile as its phone to call (no mobile on the account): 409 too', r4p.status === 409 && r4p.body.code === 'hq_login' && snap() === b4, r4p.body);
   var r4n = await upd({ venue_id: dv.id, contact_name: 'Demo Dean' }, ACCTS);
   check('the contact name on that venue still changes', r4n.status === 200 && row('Demo Bar').contact_name === 'Demo Dean', r4n.body);
 
@@ -229,6 +270,9 @@ async function upd(body, who) { return call('/admin/prospect/update', body, who 
   check('accounts on a card-added venue: email and mobile disabled, with the reason; name and phone open',
     /id="prEdEmail"[^>]* disabled data-pr-locked="1"/.test(hA) && /id="prEdMobile"[^>]* disabled data-pr-locked="1"/.test(hA) && !/id="prEdName"[^>]* disabled/.test(hA) && !/id="prEdPhone"[^>]* disabled/.test(hA) &&
     /only the HQ owner can change its sign-in email or mobile/.test(hA), hA);
+  T.S.data = { my_role: 'accounts' };
+  check('...and its phone hint says a mobile there is the owner\'s to add', /A mobile here is the HQ owner's to add/.test(T.editHtml(Object.assign({}, cp, { mobile: null }))));
+  T.S.data = { my_role: 'owner' };
   check('accounts on a free-month venue, and the owner on a card-added one: nothing disabled', !/disabled/.test(hAfree) && !/disabled/.test(hO), [hAfree, hO]);
   /* Save as accounts with a typed-in email on a card-added venue: the body never carries email or mobile. */
   var POSTED = [];
