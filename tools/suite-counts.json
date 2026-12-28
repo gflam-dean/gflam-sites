@@ -3380,7 +3380,7 @@
   "counted_by": "lines"
  },
  "tools/canary-access-token-26dec.test.py": {
-  "checks": 130,
+  "checks": 131,
   "counted_by": "lines"
  },
  "tools/staging/db-functions-on-test.test.py": {

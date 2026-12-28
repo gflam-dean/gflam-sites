@@ -2231,7 +2231,7 @@ MUTATIONS = [
     ('canary-access-token-26dec.test.py', 'tools/canary-night.py',
      "say=lambda m: say(redact(m, cfg.get('access'))))",
      'say=say)',
-     'the canary prints a response body that echoes the Access secret'),
+     'the canary stops masking what it says (a Red from the HTTP layer that quotes the headers prints the Access secret)'),
     ('canary-access-token-26dec.test.py', 'tools/canary-night.py',
      '        data = redact_obj(data, acc)       # mask BEFORE',
      '        pass       # mask BEFORE',
