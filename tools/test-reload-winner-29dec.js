@@ -247,8 +247,8 @@ var done = false;
   Q = members(ls, { api: function () { return no(429); }, drawnToday: 1 }); Q.restore(); NOWMS += 11 * 60 * 1000; Q.start(); await flush();
   show('n4. the page sat for over ten minutes: Draw asks (review S-5)', Q.asks === 1 && Q.calls.length === 0, Q.asks + ' ' + Q.calls.length); NOWMS -= 11 * 60 * 1000;
   ls = store(); P = members(ls, { api: never }); P.start(); await flush(); NOWMS += 6 * 60 * 1000;
-  Q = members(ls, { api: function () { return no(429); }, drawnToday: 1 }); Q.restore(); Q.start(); await flush(); NOWMS += 6 * 60 * 1000; Q.start(); await flush();
-  P = members(ls, { api: never, drawnToday: 1 }); P.restore(); P.start(); await flush();
+  Q = members(ls, { api: function () { return no(429); }, drawnToday: 1 }); Q.restore(); Q.start(); await flush(); NOWMS += 6 * 60 * 1000;
+  P = members(ls, { api: never, drawnToday: 1 }); P.restore(); P.start(); await flush(); Q.start(); await flush();
   show('n5. a wait does not make the note young again, on this page or after another reload', Q.asks === 1 && Q.calls.length === 1 && P.asks === 1 && P.calls.length === 0, [Q.asks, Q.calls.length, P.asks, P.calls.length].join()); NOWMS -= 12 * 60 * 1000;
 
   print('M1. Musical bingo: the console is reloaded with a claim waiting');
