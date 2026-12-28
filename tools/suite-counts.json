@@ -1260,7 +1260,7 @@
   "counted_by": "lines"
  },
  "tools/test-help-reply-seen-28dec.js": {
-  "checks": 37,
+  "checks": 53,
   "counted_by": "lines"
  },
  "tools/test-help-saved-replies.js": {

@@ -10,7 +10,9 @@
      - a reply on a 3-week-old waiting ticket counts on the badge, buzzes the phone, the peek names it, and it sorts FIRST;
      - the row says "replied N min ago", not the ticket's age;
      - an HQ reply clears it (badge, list flag, phone banner); a later customer reply brings it back;
-     - an HQ note never counts as a customer reply, and a machine note (no author_id) never clears one;
+     - an INTERNAL note never clears it, staff or machine (review 29 Dec: that was the 1062 miss again), and never counts
+       as a customer reply; setting the ticket to Waiting or Closed takes it off the badge;
+     - a reply on a Log a call (phone channel) ticket or a still-new ticket is named by the peek and its banner stays up;
      - a junk ticket's reply does not push and does not count;
      - the badge keeps its role checks (no login 401, a venue login 403).
 
@@ -146,20 +148,68 @@ function needs(rows) { return rows.filter(function (t) { return inView(t, 'needs
   var pk3 = await peek([1062]);
   check('and its phone banner is now handled (it clears)', (pk3.handled || []).indexOf(1062) >= 0, pk3);
   sent.length = 0; pushes.length = 0;
+  clock += 10 * 60000;   // ten minutes on: not the same burst
   await micksReply('Great, see you then.');
   var c3 = await count();
   check('a LATER customer reply brings it back (count 1, pushed again)', c3.replied === 1 && pushes.length === 1, [c3, pushes.length]);
 
-  print('4. A NOTE BY HQ IS NOT A CUSTOMER REPLY; A MACHINE NOTE CLEARS NOTHING');
+  print('4. AN INTERNAL NOTE IS NOT AN ANSWER; WAITING OR CLOSED TAKES IT OFF');
   DB.vp_help_ticket_notes.push({ id: U(5100), ticket_id: U(1062), kind: 'note', author: 'receipt survey', body: 'survey answer', created_at: NOW() });
   check('a machine note (no author_id) does not clear a waiting reply', (await count()).replied === 1);
-  var nt = await call(helpAdminNote, ADMIN, { id: U(1062), body: 'Calling him at 2.' });
-  check('an HQ staff note is our word: it clears the reply', nt.status === 200 && (await count()).replied === 0);
+  var nt = await call(helpAdminNote, ADMIN, { id: U(1062), body: 'Need Dean to confirm Thursday before we answer.' });
+  check('an HQ staff INTERNAL note does NOT clear it (the customer has had no answer): still on the badge', nt.status === 200 && (await count()).replied === 1);
+  var t62c = (await list()).filter(function (t) { return t.ticket_no === 1062; })[0];
+  check('and the list still marks it awaiting_us', t62c && t62c.awaiting_us === true, t62c);
+  var pk4 = await peek([1062]);
+  check('and its phone banner stays up', (pk4.handled || []).indexOf(1062) < 0, pk4);
+  var wt = await call(helpAdminUpdate, ADMIN, { id: U(1062), status: 'waiting' });
+  check('setting it to Waiting (handled by phone) takes it off the badge', wt.status === 200 && T(1062).status === 'waiting' && (await count()).replied === 0, [wt.status, wt.body, T(1062).status]);
+  var t62d = (await list()).filter(function (t) { return t.ticket_no === 1062; })[0];
+  check('and the list no longer marks it awaiting_us', t62d && t62d.awaiting_us === false, t62d);
+  clock += 10 * 60000;
+  await micksReply('One more question.');
+  check('a fresh reply after Waiting brings it back', T(1062).status === 'open' && (await count()).replied === 1);
+  var cl = await call(helpAdminUpdate, ADMIN, { id: U(1062), status: 'closed' });
+  check('setting it to Closed takes it off the badge too', cl.status === 200 && T(1062).status === 'closed' && (await count()).replied === 0, [cl.status, T(1062).status]);
   sent.length = 0; pushes.length = 0;
   var nt2 = await call(helpAdminNote, ADMIN, { id: U(1101), body: 'Checked their TV.' });
   check('an HQ note on a ticket the customer never replied on does not count as a reply, and buzzes nothing',
     nt2.status === 200 && (await count()).replied === 0 && pushes.length === 0, [nt2.status, pushes.length]);
   check('and it is not marked awaiting_us in the list', (await list()).filter(function (t) { return t.awaiting_us; }).length === 0);
+
+  print('4b. A REPLY ON A LOG A CALL TICKET OR A STILL-NEW TICKET IS NAMED');
+  await world();
+  T(1062).channel = 'phone';
+  sent.length = 0; pushes.length = 0;
+  await micksReply('Following up on our call.');
+  var pp = await peek();
+  check('a reply on a phone-channel (Log a call) ticket pushes and the peek names it', pushes.length === 1 && pp.count === 1 && pp.ticket_no === 1062 && pp.label === 'Customer replied', [pushes.length, pp]);
+  check('and its banner stays up until HQ writes back', ((await peek([1062])).handled || []).indexOf(1062) < 0);
+  await world();
+  T(1062).status = 'new';
+  sent.length = 0; pushes.length = 0;
+  await micksReply('Anyone there?');
+  var pn = await peek();
+  check('a reply on a ticket still NEW pushes and the peek names it', pushes.length === 1 && pn.count === 1 && pn.ticket_no === 1062, [pushes.length, pn]);
+  check('and it is counted once (as new), never twice', (await count()).new === 1 && (await count()).replied === 0);
+
+  print('4c. FIVE EMAILS IN A ROW BUZZ ONCE; AN OUT-OF-OFFICE IS NOT THE CUSTOMER');
+  await world();
+  sent.length = 0; pushes.length = 0;
+  for (var k = 0; k < 5; k++) await micksReply('msg ' + k);
+  check('five replies inside 5 minutes: ONE push (the banner is already up)', pushes.length === 1, pushes.length);
+  check('all five are kept on the ticket and it counts once', DB.vp_help_ticket_notes.filter(function (n) { return n.ticket_id === U(1062) && n.kind === 'email_in'; }).length === 5 && (await count()).replied === 1);
+  clock += 10 * 60000; pushes.length = 0;
+  await micksReply('later');
+  check('a reply 10 minutes later buzzes again', pushes.length === 1, pushes.length);
+  await world();
+  sent.length = 0; pushes.length = 0;
+  var oo = await inbound({ from: 'Mick <mick@thecornerpub.com.au>', subject: 'Automatic reply: Re: Trivia demo ' + helpReplyTag(T(1062)), body: 'I am out of the office until 5 Jan.' });
+  check('an out-of-office quoting our tag (no Auto-Submitted) is kept as a machine note: no push, no alert, not counted, not reopened',
+    oo.action === 'note' && oo.machine === 'auto_reply' && pushes.length === 0 && alerts().length === 0 && !(await count()).replied && T(1062).status === 'waiting', [oo, pushes.length, alerts().length, T(1062).status]);
+  check('and it is on the ticket as a note, not as the customer writing', DB.vp_help_ticket_notes.some(function (n) { return n.ticket_id === U(1062) && n.kind === 'note' && /^Automatic mail \(auto reply\)/.test(n.author) && !n.author_id; }));
+  var oo2 = await micksReply('Back now: Thursday?');
+  check('the real reply after it still counts and pushes', oo2.action === 'note' && pushes.length === 1 && (await count()).replied === 1, [oo2, pushes.length]);
 
   print('5. JUNK TICKETS DO NOT PUSH OR COUNT');
   await world();
