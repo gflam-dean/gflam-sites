@@ -3856,7 +3856,9 @@
     /* ONE TAP, ONE CLAIM. Confirm and "Not this one" redraw this queue at once, so in a tie the next
        claimant's buttons land exactly under the finger, and the second half of a double-tap confirmed
        (or waved off) the OTHER player (audit, 30 Sep 2026). For 700ms after a resolve the new buttons
-       are drawn disabled, then drawn again live. A browser does not deliver a click to a disabled button. */
+       are drawn disabled, then drawn again live. A browser does not deliver a click to a disabled button.
+       The held buttons carry their FINAL words (only disabled differs): a "Not a win yet" that appeared at 700 ms was a label change,
+       and the tap guard (vp-tapguard.js) made every button in the queue dead for another 600 ms (review 28 Dec 2026 SHOULD 4). */
     var _wait=G._resolveAt ? 700-(Date.now()-G._resolveAt) : 0, _hold="";
     if(_wait>0){ _hold=" disabled"; clearTimeout(G._resolveT); G._resolveT=setTimeout(function(){ G._resolveAt=0; renderClaimQueue(); }, _wait+20); }
     syncNextBtn();
@@ -3924,7 +3926,7 @@
       html+='<div class="claimcard"><div class="top"><span class="cn">'+esc(c.name)+'</span>'+badge+'</div>'+
         /* THE ANSWER BUTTONS COME FIRST (INBOX 426 item 5): on a 375x667 phone Confirm winner sat under the ticket
            picture, off the bottom of the screen. The ticket and the reading of it follow the buttons. */
-        '<div class="resolve" style="margin:0 0 12px"><button class="btn win" data-act="confirm" data-i="'+ci+'"'+(_hold||((checking || !valid || c.by==="refused")?" disabled":""))+'>'+((!_hold && !checking && (!valid || c.by==="refused"))?"Not a win yet":"Confirm winner")+'</button>'+
+        '<div class="resolve" style="margin:0 0 12px"><button class="btn win" data-act="confirm" data-i="'+ci+'"'+(_hold||((checking || !valid || c.by==="refused")?" disabled":""))+'>'+((!checking && (!valid || c.by==="refused"))?"Not a win yet":"Confirm winner")+'</button>'+
         // "Play on" only when waving this one off actually resumes the ROOM. If anyone else is
         // still queued or already confirmed, it only releases this player.
         '<button class="btn roll" data-act="reject" data-i="'+ci+'"'+_hold+'>'+((G.claims.length>1||G.lastWins.length)?"Not this one":"Play on")+'</button></div>'+
@@ -4302,6 +4304,9 @@
         }
         return;
       }
+      /* A DOUBLE TAP IS ONE TAP (review 28 Dec 2026 SHOULD 1): the second tap of a 90 ms double tap ended the night without the
+         check. Same END_BOUNCE_MS as the plain arming above and musical's: a deliberate second tap after 0.6 s still ends it. */
+      if((_now-G._endAsked)<END_BOUNCE_MS) return;
       for(var _c=0;_c<G.claims.length;_c++){
         try{ send({ t:"claim_dropped", pid:G.claims[_c].pid, name:G.claims[_c].name }); }catch(e){}
         G.claims[_c].decided=true; recordDecision(G.claims[_c], "dropped");
@@ -4597,6 +4602,19 @@
     renderLive(); updateBoard(); renderCallerGrid(); syncNextBtn();
     showToast(n+" taken back. The TV board is corrected.");
     return true;
+  }
+  /* UNDO LAST, ONE TAP ONE NUMBER (touch run 2, 28 Dec 2026; review 28 Dec SHOULD 2). A finger double tap on Undo took back two
+     numbers. Undo FOLLOWS the tap guard (vp-tapguard.js: never starts a window, so the right number tapped 300 ms after Undo is
+     called), and guards itself here: a second finger tap within UNDO_BOUNCE_MS of the last one that went through is dropped. A
+     keyboard or a script click (detail 0) is never held back; a held key is the guard's. */
+  var UNDO_BOUNCE_MS=600;
+  function callerUndoTap(e){
+    if(e && e.detail>0){
+      var t=Date.now();
+      if(G._undoTapAt && t-G._undoTapAt<UNDO_BOUNCE_MS) return false;
+      G._undoTapAt=t;
+    }
+    return callerUndo();
   }
   // A long press: on the last number called it is the undo; anywhere else it only says how.
   function callerHold(n){
@@ -5459,7 +5477,7 @@
   (function(){
     var grid=$("callerGrid"), cc=$("callerChk"), ub=$("callerUndoBtn");
     if(cc) cc.addEventListener("change", function(){ renderConsole(); });   // the form and the start button follow the tick
-    if(ub) ub.addEventListener("click", function(){ callerUndo(); });
+    if(ub) ub.addEventListener("click", callerUndoTap);
     var wb=$("callerWinBtn"), yes=$("callerConfirmBtn"), notw=$("callerNotWinBtn"), nxb=$("cwNextBtns");
     if(wb) wb.addEventListener("click", function(){ callerWinOpen(); });
     if(yes) yes.addEventListener("click", function(){ callerConfirm(); });
@@ -5498,16 +5516,21 @@
      replaced IN PLACE by "Keep playing for Two lines", so a quick double tap confirmed the win AND played on, with the default prize,
      before the host chose anything. /app/vp-tapguard.js swallows a second finger tap within 600 ms, and a tap on a button that has
      just come into the spot, on the start bar, the claim queue and the real-balls winner bar. A keyboard or a script click is never
-     held back. NOT here on purpose: Next number (its 5 s hold, vp-hold.js, and a countdown label that changes every second), the
-     1 to 90 grid and Undo (a caller calls fast), New game / End game (their own two steps).
+     held back. Touch run 2 (28 Dec) added QUIET buttons (guarded, words never looked at): Next number (its countdown label) and the
+     vp-ask prompt; and FOLLOW buttons (swallowed inside a window, never start one): the 1 to 90 grid (a caller calls fast) and Undo
+     (review 28 Dec SHOULD 2: Undo then the right number straight away must count; Undo's own double tap is callerUndoTap's
+     bounce). NOT here: New game / End game (their own two steps).
      tapStep: the step the console is on, so a swap the words do not show (cwCheck to cwNext is a class) still counts. No ball in it:
-     a caller taps a number and then Winner! straight away. */
+     a caller taps a number and then Winner! straight away. The GAME in it is G.startedAt, set inside the tap that starts or makes
+     a new game, never the draw id (review 28 Dec MUST 1: the id lands from the network after the start tap's repaint, so the
+     first number of every real-balls game was swallowed) and never G.gen (a real-balls New game bumps it at its FIRST NUMBER,
+     commitNewGame, so the second number 250 ms later would be swallowed). vp-tapguard.js also looks every 150 ms. */
   function tapStep(){
     var c=[], cl=G.claims||[];
     for(var i=0;i<cl.length;i++) c.push(((cl[i]&&cl[i].pid)||"")+"/"+((cl[i]&&cl[i].seq)||0));
-    return G.status+":"+(G.drawId||"")+":"+c.join(",")+":"+((G.lastWins||[]).length)+":"+(G.callerWin ? G.callerWin.step : "")+":"+(G.won?1:0);
+    return G.status+":"+(G.startedAt||"")+":"+c.join(",")+":"+((G.lastWins||[]).length)+":"+(G.callerWin ? G.callerWin.step : "")+":"+(G.won?1:0);
   }
-  if(window.VPTapGuard) G.tapGuard=VPTapGuard.install(document, ["startBar","claimQueue","callerWinBar","callerWinBtn"], { moment:tapStep, quiet:["nextBtn","callerUndoBtn","vpAsk"], follow:["callerGrid"] });
+  if(window.VPTapGuard) G.tapGuard=VPTapGuard.install(document, ["startBar","claimQueue","callerWinBar","callerWinBtn"], { moment:tapStep, quiet:["nextBtn","vpAsk"], follow:["callerGrid","callerUndoBtn"] });
 
   // ================= INIT =================
   openSignInStep();   // always the mobile and a text code first; the email code is only the "Code not arriving?" fallback

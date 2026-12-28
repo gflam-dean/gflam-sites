@@ -14,6 +14,11 @@
      5. the real sequences: real balls Confirm win -> Keep playing for Two lines in its place; musical Not this one -> Not this
         one; Open lobby -> Start game; Confirm winner -> the carry-on box's pattern
      6. what is left out stays out: Next number, Play song, the real-balls grid, the carry-on prize chips, End game
+     8. review 28 Dec MUST 1: a step that changes with NO repaint (a draw id landing, a saved pattern applied at load) never eats
+        a later tap: the guard looks on a 150 ms tick. These checks never call g.relook() inside a handler.
+     9. review 28 Dec SHOULD 1: bingo End game with a claim waiting, double tap 90 ms: the night is NOT ended; 0.6 s later it is
+    10. review 28 Dec SHOULD 2: Undo, then the right number 300 to 550 ms later: called; Undo's own double tap: one number back
+    11. review 28 Dec SHOULD 4: in a tie, the held buttons carry their final words (no label swap at 700 ms)
 
    Run from the repo root:  jsc tools/test-tapguard-bingo-musical.js
 */
@@ -45,11 +50,11 @@ function installIds(src) {
 }
 show('bingo (/app/index.html) loads /app/vp-tapguard.js', /\n<script src="\/app\/vp-tapguard\.js"><\/script>/.test(BINGO));
 show('musical loads /app/vp-tapguard.js', /\n<script src="\/app\/vp-tapguard\.js"><\/script>/.test(MUSIC));
-var BQ = ['nextBtn', 'callerUndoBtn', 'vpAsk'], BF = ['callerGrid'], MQ0 = ['vpAsk'], MF = ['playNextBtn'];
+var BQ = ['nextBtn', 'vpAsk'], BF = ['callerGrid', 'callerUndoBtn'], MQ0 = ['vpAsk'], MF = ['playNextBtn'];
 var bi = installIds(BINGO), mi = installIds(MUSIC);
 show('bingo installs it on the start bar, the claim queue and the real-balls winner bar and Winner! button, with its step', JSON.stringify(bi) === JSON.stringify(BIDS.concat(['|quiet'], BQ, ['|follow'], BF)), JSON.stringify(bi));
 show('musical installs it on the start bar, the claim queue and the carry-on box\'s patterns and End game, with its step', JSON.stringify(mi) === JSON.stringify(MIDS.concat(['|quiet'], MQ0, ['|follow'], MF)), JSON.stringify(mi));
-show('bingo: Next number, Undo and the vp-ask prompt are guarded QUIET (both rules, their words never looked at: the countdown, "Undo 23"); the 1 to 90 grid FOLLOWS (a tap there never starts a window)', !!bi);
+show('bingo: Next number and the vp-ask prompt are guarded QUIET (both rules, their words never looked at: the countdown); the 1 to 90 grid and Undo FOLLOW (a tap there never starts a window)', !!bi);
 show('musical: the vp-ask prompt QUIET, Play song FOLLOWS (its 20 s countdown never makes anything inert)', !!mi);
 show('bingo: the armed End game label wraps on a phone, never cut off', BINGO.indexOf('  #endBar .resolve>#endGameBtn{white-space:normal;line-height:1.2}') >= 0);
 show('the install runs AFTER the page has wired its own click handlers (bingo: after the claim queue\'s)', bi && BINGO.indexOf('G.tapGuard=VPTapGuard.install') > BINGO.indexOf('$("claimQueue").addEventListener("click"'));
@@ -123,9 +128,10 @@ El.prototype.closest = function () { for (var n = this; n; n = n.parentNode) if 
 El.prototype.addEventListener = function (t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); };
 function btn(text, id, onclick) { var b = new El('button', id); b.textContent = text; if (onclick) b.addEventListener('click', onclick); return b; }
 function world(ids, extra) {
-  var els = {}, cap = []; ids.concat(extra || []).forEach(function (id) { els[id] = new El(['callerWinBtn', 'carryEnd', 'nextBtn', 'callerUndoBtn', 'playNextBtn'].indexOf(id) >= 0 ? 'button' : 'div', id); });
-  var doc = { getElementById: function (id) { return els[id] || null; }, addEventListener: function (t, f, c) { if (t === 'click' && c === true) cap.push(f); } };
-  return { els: els, doc: doc, click: function (b, detail) { var ev = { target: b, detail: detail === undefined ? 1 : detail, stopped: false };
+  var els = {}, cap = [], keys = []; ids.concat(extra || []).forEach(function (id) { els[id] = new El(['callerWinBtn', 'carryEnd', 'nextBtn', 'callerUndoBtn', 'playNextBtn'].indexOf(id) >= 0 ? 'button' : 'div', id); });
+  var doc = { getElementById: function (id) { return els[id] || null; }, addEventListener: function (t, f, c) { if (t === 'click' && c === true) cap.push(f); if (t === 'keydown' && c === true) keys.push(f); } };
+  return { els: els, doc: doc, key: function (b, repeat) { var ev = { target: b, key: 'Enter', repeat: !!repeat, stopped: false, preventDefault: function () {}, stopImmediatePropagation: function () { ev.stopped = true; } };
+    keys.forEach(function (f) { if (!ev.stopped) f(ev); }); return ev; }, click: function (b, detail) { var ev = { target: b, detail: detail === undefined ? 1 : detail, stopped: false };
     ev.preventDefault = function () { ev.prevented = true; }; ev.stopImmediatePropagation = function () { ev.stopped = true; };
     cap.forEach(function (f) { if (!ev.stopped) f(ev); }); if (!ev.stopped) (b.listeners.click || []).forEach(function (f) { f(ev); }); return ev; } };
 }
@@ -224,10 +230,15 @@ show('Stay in the "Leave the game?" prompt, then 90 ms later the same finger on 
 NOW += 700; W6.click(nb); show('...a deliberate Next number after it works', LOG6.join() === 'stay,ball', LOG6.join());
 NOW += 1000; nb.textContent = 'Next number in 4s'; NOW += 1000; nb.textContent = 'Next number in 3s'; NOW += 100; var en = W6.click(nb);
 show('the countdown on Next number never makes it inert (its words are not looked at): a tap 100 ms after a tick goes through to the page', !en.stopped);
-var ub = W6.els.callerUndoBtn, undos = 0; ub.textContent = 'Undo 23'; ub.addEventListener('click', function () { undos++; ub.textContent = 'Undo 17'; });
+/* Undo's own bounce is the page's callerUndoTap (lifted), with a fake clock */
+var UG = { _undoTapAt: 0 }, undos = 0;
+var undoTap = (new Function('G', 'Date', 'UNDO_BOUNCE_MS', 'callerUndo', liftFrom(BINGO, 'callerUndoTap', 'index.html') + 'return callerUndoTap;'))(UG, { now: clock }, 600, function () { undos++; return true; });
+show('bingo: Undo last is wired to callerUndoTap (its own 600 ms bounce)', BINGO.indexOf('    if(ub) ub.addEventListener("click", callerUndoTap);') >= 0 && /var UNDO_BOUNCE_MS=600;/.test(BINGO));
+var ub = W6.els.callerUndoBtn; ub.textContent = 'Undo 23'; ub.addEventListener('click', function (e) { if (undoTap(e)) ub.textContent = 'Undo 17'; });
 NOW += 2000; W6.click(ub); NOW += 90; W6.click(ub);
 show('Undo last double tap (90 ms): ONE number taken back', undos === 1, undos);
 NOW += 700; W6.click(ub); show('...a later tap takes back the next', undos === 2, undos);
+NOW += 2000; W6.click(ub, 0); NOW += 90; W6.click(ub, 0); show('...two keyboard / script Undos (detail 0) are never held back', undos === 4, undos);
 var grid = W6.els.callerGrid, calls = []; function cell(n) { var b = btn(String(n), '', function () { calls.push(n); }); grid.appendChild(b); return b; }
 var c23 = cell(23), c24 = cell(24), c56 = cell(56);
 NOW += 2000; W6.click(c23); NOW += 250; W6.click(c24); NOW += 90; W6.click(c56);
@@ -272,5 +283,120 @@ show('musical: a tap on End game itself keeps it armed', GM._endAsked > 0 && em.
 em.run.other(tgt(false));
 show('musical: armed, then Settings or Play song (another tap): disarmed, the label back to End game', GM._endAsked === 0 && em.lab.textContent === 'End game' && !GM._endBtnT, [GM._endAsked, em.lab.textContent]);
 show('musical: the disarm listens to every click on the page (capture)', MUSIC.indexOf('  document.addEventListener("click", endArmOther, true);') >= 0);
+
+/* ---- 8. MUST 1: a step change with NO repaint (the jsc fakes below never call relook in a handler) ---- */
+print('\n8. a step that changes with no repaint never eats a later tap (the 150 ms tick)');
+function ticker() { var fns = []; return { every: function (f, ms) { fns.push({ f: f, ms: ms }); }, tick: function () { fns.forEach(function (x) { x.f(); }); }, fns: fns }; }
+var W8 = world(['area8'], ['q8', 'f8']), T8 = ticker(), step8 = 'a';
+var g8 = VPTapGuard.install(W8.doc, ['area8'], { now: clock, moment: function () { return step8; }, quiet: ['q8'], follow: ['f8'], every: T8.every });
+show('install starts a tick of 150 ms or less', T8.fns.length === 1 && T8.fns[0].ms > 0 && T8.fns[0].ms <= 150, JSON.stringify(T8.fns.map(function (x) { return x.ms; })));
+var fb8 = btn('7', ''), fh8 = 0; fb8.addEventListener('click', function () { fh8++; }); W8.els.f8.appendChild(fb8);
+var qb8 = W8.els.q8, qh8 = 0; qb8.textContent = 'Next number'; qb8.addEventListener('click', function () { qh8++; });
+NOW += 3000; step8 = 'b'; NOW += 150; T8.tick(); NOW += 2000;
+var e8f = W8.click(fb8); NOW += 700; var e8q = W8.click(qb8);
+show('the step changed with no repaint, 2 s later a FOLLOW tap goes through', fh8 === 1 && !e8f.stopped, fh8);
+show('...and a QUIET tap 700 ms after it goes through', qh8 === 1 && !e8q.stopped, qh8);
+NOW += 3000; step8 = 'c'; NOW += 150; T8.tick(); NOW += 100; var e8s = W8.click(fb8);
+show('CONTROL: a tap 250 ms after such a change is still swallowed (the tick dated it, the rule still holds)', e8s.stopped && fh8 === 1, fh8);
+var T8x = ticker(); VPTapGuard.install(W8.doc, ['area8'], { now: clock, moment: function () { throw new Error('x'); }, every: T8x.every });
+show('a tick over a step that throws does not throw', (function () { try { T8x.tick(); return true; } catch (e) { return false; } })());
+show('the real guard uses setInterval when no stand-in is given', /typeof setInterval === "function" \? setInterval/.test(GUARD) && /every\(function \(\) \{ try \{ look\(\); \} catch \(e\) \{\} \}, TICK_MS\)/.test(GUARD));
+
+print('\n8b. bingo, real balls: the first number of the game (the draw id lands after the start tap, nothing repaints)');
+var W8b = world(BIDS, BQ.concat(BF)), T8b = ticker(), C8 = [];
+var S8 = { status: 'lobby', startedAt: 'night-0', gen: 3, drawId: null, idx: -1, claims: [], lastWins: [], callerWin: null, won: false };
+var g8b = VPTapGuard.install(W8b.doc, BIDS, { now: clock, moment: bstep(S8), quiet: BQ, follow: BF, every: T8b.every });
+var st8 = btn('Start calling numbers', 'startBtn', function () { S8.status = 'running'; S8.startedAt = 'game-1'; S8.gen++; S8.drawId = null; });   // startGame: openServerDraw inside the tap
+W8b.els.startBar.appendChild(st8);
+var cells8 = {}; [5, 17, 42].forEach(function (n) { var b = btn(String(n), '', function () { C8.push(n); }); W8b.els.callerGrid.appendChild(b); cells8[n] = b; });
+var wb8 = W8b.els.callerWinBtn, wins8 = 0; wb8.textContent = 'Winner!'; wb8.addEventListener('click', function () { wins8++; });
+NOW += 5000; W8b.click(st8); NOW += 150; T8b.tick(); NOW += 150; T8b.tick();
+NOW += 250; S8.drawId = 'draw-abc';   // the /host/bingo/draw reply: saveGame, showRoundPin; nothing in the four areas
+NOW += 150; T8b.tick(); NOW += 5000; var e8n = W8b.click(cells8[5]);
+show('real balls: the FIRST number, tapped 5 s after Start, is called (review 28 Dec MUST 1)', C8.join() === '5' && !e8n.stopped, C8.join());
+NOW += 1500; W8b.click(cells8[17]); show('...and the second', C8.join() === '5,17', C8.join());
+S8.drawId = null; NOW += 2000; S8.drawId = 'draw-again'; NOW += 8000; var e8w = W8b.click(wb8);   // ensureDraw / callerDrawAgain mid-game
+show('a draw reopened mid-game (wifi): Winner! 8 s later goes through', wins8 === 1 && !e8w.stopped, wins8);
+show('bingo\'s step holds the game as G.startedAt, never the draw id or G.gen', /return G\.status\+":"\+\(G\.startedAt\|\|""\)\+":"/.test(liftFrom(BINGO, 'tapStep', 'index.html')) && !/drawId|G\.gen/.test(liftFrom(BINGO, 'tapStep', 'index.html')));
+var k8 = bstep(S8)(); S8.drawId = 'other'; S8.gen++;
+show('the draw id and G.gen are not in the step (they land or move with no repaint)', bstep(S8)() === k8);
+S8.startedAt = 'game-2'; show('a new game (G.startedAt) is a new step', bstep(S8)() !== k8);
+
+print('\n8c. bingo, real balls: New game, then the first two numbers 250 ms apart (G.gen moves at the first number)');
+var C8c = [];
+var ng8 = btn('New game', '', function () { S8.startedAt = 'game-3'; S8.undo = { at: 1 }; });
+var cA = btn('8', '', function () { C8c.push(8); if (S8.undo) { S8.undo = null; S8.gen++; S8.drawId = null; } });   // commitNewGame: openServerDraw at the first number
+var cB = btn('9', '', function () { C8c.push(9); });
+W8b.els.startBar.appendChild(ng8); W8b.els.callerGrid.appendChild(cA); W8b.els.callerGrid.appendChild(cB);
+NOW += 5000; W8b.click(ng8); NOW += 150; T8b.tick(); NOW += 3000; W8b.click(cA); NOW += 150; T8b.tick(); NOW += 100; W8b.click(cB);
+show('New game, then numbers 8 and 9 tapped 250 ms apart: BOTH called', C8c.join() === '8,9', C8c.join());
+
+print('\n8d. bingo, a drawn night: the first Next number after the draw opened');
+var W8d = world(BIDS, BQ.concat(BF)), T8d = ticker(), balls8 = 0;
+var S8d = { status: 'lobby', startedAt: 'n0', drawId: null, claims: [], lastWins: [], callerWin: null, won: false };
+VPTapGuard.install(W8d.doc, BIDS, { now: clock, moment: bstep(S8d), quiet: BQ, follow: BF, every: T8d.every });
+var sd8 = btn('Start calling numbers', 'startBtn', function () { S8d.status = 'running'; S8d.startedAt = 'g1'; }); W8d.els.startBar.appendChild(sd8);
+var nb8 = W8d.els.nextBtn; nb8.textContent = 'Start calling'; nb8.addEventListener('click', function () { balls8++; });
+NOW += 4000; W8d.click(sd8); NOW += 150; T8d.tick(); NOW += 300; S8d.drawId = 'd-9'; NOW += 150; T8d.tick(); NOW += 6000;
+var e8d = W8d.click(nb8); show('drawn: the first Next number 6 s after the draw opened calls a ball', balls8 === 1 && !e8d.stopped, balls8);
+
+print('\n8e. musical: a saved pattern applied at load (applyMusicalPrefs, no repaint), then Open lobby');
+var W8e = world(MIDS, MQ0.concat(MF)), T8e = ticker(), lob8 = 0;
+var S8e = { status: 'setup', gameId: '', claims: [], _nextPat: '', pattern: 'one' };
+VPTapGuard.install(W8e.doc, MIDS, { now: clock, moment: mstep(S8e), quiet: MQ0, follow: MF, every: T8e.every });
+var ol8 = btn('Open lobby', 'startBtn', function () { lob8++; }); W8e.els.startBar.appendChild(ol8);
+NOW += 1000; S8e.pattern = 'full'; NOW += 150; T8e.tick(); NOW += 2000;
+var e8e = W8e.click(ol8); show('musical: Open lobby 2 s after the saved pattern was applied goes through', lob8 === 1 && !e8e.stopped, lob8);
+show('musical: applyMusicalPrefs sets G.pattern (the tick is what dates it)', /G\.pattern=p\.pattern; used=true;/.test(liftFrom(MUSIC, 'applyMusicalPrefs', 'musical/host.html')));
+NOW += 3000; S8e.gameId = 'g-77'; S8e.status = 'running'; NOW += 150; T8e.tick(); NOW += 3000; var pl8 = 0; W8e.els.playNextBtn.addEventListener('click', function () { pl8++; });
+var e8p = W8e.click(W8e.els.playNextBtn); show('musical: the game id landing with no repaint, then Play song 3 s later goes through', pl8 === 1 && !e8p.stopped, pl8);
+
+/* ---- 9. SHOULD 1: bingo End game with a claim waiting ---- */
+print('\n9. bingo: End game with a claim waiting, double tap');
+var EG_SRC = (function () { var a = BINGO.indexOf('    if(G.claims.length && !G.won){\n      var _now=Date.now();'); if (a < 0) throw new Error('cannot find the claim-waiting block of endGame');
+  var d = 0, k = BINGO.indexOf('{', a); do { if (BINGO[k] === '{') d++; else if (BINGO[k] === '}') d--; k++; } while (d > 0); return BINGO.slice(a, k); })();
+var DROPS = [];
+function endRun(G) { return new Function('G', 'Date', '$', 'showToast', 'renderClaimQueue', 'setTimeout', 'clearTimeout', 'send', 'recordDecision', 'END_BOUNCE_MS',
+  EG_SRC + ' return "ended";')(G, { now: clock }, function () { return { textContent: '' }; }, function () {}, function () {}, function () { return 1; }, function () {}, function (m) { if (m && m.t === 'claim_dropped') DROPS.push(m.pid); }, function () {}, 600); }
+var G9 = { claims: [{ pid: 'p-ann', name: 'Ann' }], won: false, _endAsked: 0 };
+NOW += 5000; var r1 = endRun(G9); NOW += 90; var r2 = endRun(G9);
+show('tap 1 arms ("Tap again to end without checking"); tap 2, 90 ms later, does NOT end the night or drop Ann\'s claim', r1 !== 'ended' && r2 !== 'ended' && DROPS.length === 0, [r1, r2, DROPS]);
+NOW += 600; var r3 = endRun(G9);
+show('...a deliberate second tap 0.69 s after the first ends it, and Ann\'s phone is told', r3 === 'ended' && DROPS.join() === 'p-ann', [r3, DROPS]);
+DROPS = []; var G9b = { claims: [{ pid: 'p-ben', name: 'Ben' }], won: false, _endAsked: 0 };
+NOW += 5000; endRun(G9b); NOW += 16000; var r4 = endRun(G9b);
+show('CONTROL: a tap after the 15 s run out arms again (does not end)', r4 !== 'ended' && DROPS.length === 0, [r4, DROPS]);
+
+/* ---- 10. SHOULD 2: Undo, then the right number ---- */
+print('\n10. bingo real balls: Undo, then the right number straight away');
+var W10 = world(BIDS, BQ.concat(BF)), T10 = ticker(), C10 = [], U10 = { _undoTapAt: 0 }, und10 = 0;
+var S10 = { status: 'running', startedAt: 'g1', claims: [], lastWins: [], callerWin: null, won: false };
+/* the page's OWN quiet and follow lists (read off its install line), so this follows the page, not this file's copy */
+var PQ = bi ? bi.slice(bi.indexOf('|quiet') + 1, bi.indexOf('|follow')) : [], PF = bi ? bi.slice(bi.indexOf('|follow') + 1) : [];
+VPTapGuard.install(W10.doc, BIDS, { now: clock, moment: bstep(S10), quiet: PQ, follow: PF, every: T10.every });
+var ut10 = (new Function('G', 'Date', 'UNDO_BOUNCE_MS', 'callerUndo', liftFrom(BINGO, 'callerUndoTap', 'index.html') + 'return callerUndoTap;'))(U10, { now: clock }, 600, function () { und10++; return true; });
+var ub10 = W10.els.callerUndoBtn; ub10.textContent = 'Undo 23'; ub10.addEventListener('click', function (e) { ut10(e); });
+var c32 = btn('32', '', function () { C10.push(32); }); W10.els.callerGrid.appendChild(c32);
+[300, 400, 550].forEach(function (gap) { NOW += 3000; W10.click(ub10); NOW += gap; W10.click(c32); });
+show('Undo 23, then 32 tapped 300, 400 and 550 ms later: each time Undo works AND 32 is called', und10 === 3 && C10.join() === '32,32,32', [und10, C10.join()]);
+var nw10 = btn('Not a win, keep playing', 'callerNotWinBtn', function () { S10.callerWin = null; }); W10.els.callerWinBar.appendChild(nw10);
+S10.callerWin = { step: 'check' }; NOW += 150; T10.tick(); NOW += 3000; W10.click(nw10); NOW += 90; var e10 = W10.click(ub10);
+show('CONTROL: Not a win, then the finger on Undo 90 ms later: swallowed (Undo still follows the guard)', e10.stopped && und10 === 3, und10);
+var k10a = W10.key(ub10, false), k10b = W10.key(ub10, true), k10c = W10.key(c32, true);
+show('Enter HELD on Undo (a key repeat) is swallowed, so a held key never takes back one number per repeat; one press is not', !k10a.stopped && k10b.stopped && k10c.stopped, [k10a.stopped, k10b.stopped, k10c.stopped]);
+
+/* ---- 11. SHOULD 4: the tie's held buttons carry their final words ---- */
+print('\n11. bingo tie: no label swap when the 700 ms hold ends');
+var RCQ = liftFrom(BINGO, 'renderClaimQueue', 'index.html');
+function claimLabels(hold) {
+  var q = { innerHTML: '' };
+  var G11 = { _resolveAt: hold ? Date.now() : 0, lastWins: [], won: false, claimIdx: 0, idx: 0, draw: [12], pattern: 'one', players: {},
+    claims: [{ pid: 'a', name: 'Ann', valid: true, by: 'server', cardNo: 1, balls: 1 }, { pid: 'b', name: 'Ben', valid: false, by: 'server', cardNo: 2, balls: 1 }] };
+  var f = new Function('G', '$', 'esc', 'patName', 'handProgress', 'renderClaimCard', 'syncNextBtn', 'winnerNames', 'setTimeout', 'clearTimeout', RCQ + 'return renderClaimQueue;');
+  f(G11, function (id) { return id === 'claimQueue' ? q : null; }, String, function (p) { return p; }, function () { return ''; }, function () {}, function () {}, function () { return ''; }, function () { return 0; }, function () {})();
+  var out = [], re = /<button[^>]*>([^<]*)<\/button>/g, m; while ((m = re.exec(q.innerHTML))) out.push(m[1]); return { labels: out.join('|'), disabled: (q.innerHTML.match(/ disabled/g) || []).length };
+}
+var h11 = claimLabels(true), l11 = claimLabels(false);
+show('during the hold the buttons already read what they will read live (Ben\'s "Not a win yet"), only disabled differs', h11.labels === l11.labels && h11.labels.indexOf('Not a win yet') >= 0 && h11.disabled > l11.disabled, [h11, l11]);
 
 print('\n' + (bad ? bad + ' FAILED, ' + ran + ' run' : 'ALL ' + ran + ' CHECKS PASSED'));

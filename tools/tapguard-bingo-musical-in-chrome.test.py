@@ -31,6 +31,15 @@ events (Input.dispatchTouchEvent, touch emulation on, a mobile viewport), at 390
     l. real balls: Winner!, then Not a win, two taps 90 ms apart (the grid slides up under the finger): no number called
     m. drawn night: "<- All games", then Stay, two taps 90 ms apart: the second tap lands on Next number and no ball is called
     n. drawn night, phone: the claim-waiting label "Tap again to end without checking" fits its End game button
+  review 28 Dec 2026 (venue-enrich/builds/review-tapguard-bingo-musical-28dec.md):
+    q. MUST 1: real balls, the FIRST number of the game, a real touch seconds after Start: it is called (the draw id lands from
+       the network after the start tap's repaint; the guard dated that change to the tap and swallowed it)
+    p. SHOULD 1: drawn night, a claim waiting, End game double tap 90 ms: the night is NOT ended and the claim is still there;
+       a deliberate tap on End game after 0.6 s ends it
+    r. SHOULD 2: real balls, Undo, then a number tapped 400 ms later: Undo took one back AND the number is called
+    S3, a deliberate tap after 600 ms goes through, one real touch each, no retry loop: Start calling numbers after the Open
+       lobby double tap (bingo) and Start game (musical); Undo after the Undo double tap; a number after Not a win; Next number
+       after Stay; the first Next number of a drawn night; Ben's Confirm after the "Not this one" double tap; End game (p)
 
 Takes /tmp/vp-heavy.lock first (VP_WAIT_LOCK seconds to wait) and never clears anybody else's. PNG screenshots go to
 $VP_SHOTS when it is set.
@@ -154,13 +163,15 @@ def bingo_caller(tag, w, h):
     lab = t.js('document.getElementById("startBtn").textContent'); live = t.js(LIVE)
     ok('%s bingo a. Open lobby ("%s") double tap: the lobby opens and the game does not start' % (tag, lab0), live is False and lab != lab0, [lab0, lab, live])
     t.png('tgb-%s-a-open-lobby' % tag)
-    # start the night with single taps, then call five numbers off the grid
-    for _ in range(3):
-        if t.js(vis('callerGrid')) is True: break
-        time.sleep(0.8); t.taps('#startBtn', 1, 0); time.sleep(1.5); takeover(t)
-        t.until(vis('callerGrid'), 8)
-    ok('%s bingo: CONTROL the real-balls grid is up' % tag, t.js(vis('callerGrid')) is True, t.js('document.getElementById("startBtn").textContent'))
-    for n in (5, 17, 42, 61, 88):
+    # start the night with ONE real tap (S3: no retry loop), then call the FIRST number with a real touch (q, MUST 1)
+    time.sleep(0.8); t.taps('#startBtn', 1, 0); time.sleep(1.5); takeover(t)
+    ok('%s bingo a2. Start calling numbers, one real tap after the Open lobby double tap: the real-balls grid is up' % tag,
+       t.until(vis('callerGrid'), 8) is True, t.js('document.getElementById("startBtn").textContent'))
+    time.sleep(3)   # the draw id has long landed: nothing in the guarded areas repaints when it does
+    t.taps('#callerGrid [data-n="5"]', 1, 0); time.sleep(1.2)
+    dr = t.json('(%s).draw||[]' % SAVED, []) or []
+    ok('%s bingo q. the FIRST number of the game, a real touch 3 s after Start, is called (review 28 Dec MUST 1)' % tag, dr == [5], dr)
+    for n in (17, 42, 61, 88):
         t.js('document.querySelector(\'#callerGrid [data-n="%d"]\').click(); true' % n); time.sleep(0.35)
     time.sleep(1)
     # d. two numbers 250 ms apart, real touches: both called
@@ -177,6 +188,21 @@ def bingo_caller(tag, w, h):
     t.taps('#callerUndoBtn', 2, 90); time.sleep(1.5)
     n1 = len(t.json('(%s).draw||[]' % SAVED, []) or [])
     ok('%s bingo k. Undo last double tap (90 ms): ONE number taken back (%d -> %d)' % (tag, n0, n1), n1 == n0 - 1, [n0, n1])
+    time.sleep(0.8)
+    t.taps('#callerUndoBtn', 1, 0); time.sleep(1.2)
+    n2 = len(t.json('(%s).draw||[]' % SAVED, []) or [])
+    ok('%s bingo k2. a deliberate Undo 0.8 s after the double tap takes back the next (%d -> %d)' % (tag, n1, n2), n2 == n1 - 1, [n1, n2])
+    # r. Undo, then the right number 400 ms later (SHOULD 2)
+    time.sleep(0.8)
+    dr0 = t.json('(%s).draw||[]' % SAVED, []) or []
+    u = t.centre('#callerUndoBtn'); x = t.centre('#callerGrid [data-n="33"]')
+    if u and x:
+        time.sleep(0.15); u = t.centre('#callerUndoBtn') or u
+        t.tap_xy(u[0], u[1], 40); time.sleep(0.4); x = t.centre('#callerGrid [data-n="33"]') or x; t.tap_xy(x[0], x[1], 40)
+    time.sleep(1.2)
+    dr1 = t.json('(%s).draw||[]' % SAVED, []) or []
+    ok('%s bingo r. Undo, then 33 tapped 400 ms later: Undo took one back AND 33 is called (review 28 Dec SHOULD 2)' % tag,
+       len(dr0) >= 1 and dr1 == dr0[:-1] + [33], [dr0, dr1])
     # l. Winner!, then Not a win double tap: the grid slides up under the finger (touch run 2, item 3)
     time.sleep(0.8)
     t.taps('#callerWinBtn', 1, 0); time.sleep(1.0)
@@ -189,6 +215,10 @@ def bingo_caller(tag, w, h):
        isinstance(clicks, list) and len(clicks) == 2 and clicks[0] == 'callerNotWinBtn' and str(clicks[1]).isdigit(), clicks)
     ok('%s bingo l. Not a win double tap: the win panel closes and NO number is called (%d -> %d)' % (tag, n0, n1), cw is None and n1 == n0, [cw, n0, n1, clicks])
     t.png('tgb-%s-l-not-a-win' % tag)
+    time.sleep(0.8)
+    t.taps('#callerGrid [data-n="34"]', 1, 0); time.sleep(1.2)
+    dr = t.json('(%s).draw||[]' % SAVED, []) or []
+    ok('%s bingo l2. a number tapped once the 600 ms after Not a win are over is called' % tag, dr[-1:] == [34] and len(dr) == n1 + 1, [n1, dr])
     # b. Winner!, then Confirm win double tap
     time.sleep(0.8)
     t.taps('#callerWinBtn', 1, 0); time.sleep(1.0)
@@ -215,24 +245,23 @@ def bingo_caller(tag, w, h):
 def bingo_drawn(tag, w, h):
     t = bingo_console(tag, w, h)
     t.js(('var $=function(i){return document.getElementById(i)};if($("callerChk").checked){$("callerChk").checked=false;$("callerChk").dispatchEvent(new Event("change"));}'
-          '$("prizeInput").value="Meat tray";$("paidSel").value="";$("paidSel").dispatchEvent(new Event("change"));$("cardsSel").value="1";true'))
+          '$("prizeInput").value="Meat tray";$("paidSel").value="";$("paidSel").dispatchEvent(new Event("change"));$("cardsSel").value="1";'
+          '$("allowEarlyChk").checked=true;$("allowEarlyChk").dispatchEvent(new Event("change"));true'))   # early calls: Ann's claim reaches the queue (p)
     time.sleep(0.8)
-    for _ in range(2):
-        t.taps('#startBtn', 1, 0); time.sleep(1.5); takeover(t)
-        if t.until('/Start calling/.test(document.getElementById("startBtn").textContent)', 8) is True: break
+    t.taps('#startBtn', 1, 0); time.sleep(1.5); takeover(t)
+    ok('%s bingo drawn: Open lobby, one real tap: the lobby opens' % tag, t.until('/Start calling/.test(document.getElementById("startBtn").textContent)', 8) is True,
+       t.js('document.getElementById("startBtn").textContent'))
     _, ph = R.open('/play?room=' + R.W.info['code'] + '&sting=0', width=390, height=844)
     R.phone_ready(ph)
     R.ask(ph, 'document.getElementById("nameIn").value="Ann"; document.getElementById("joinBtn").click(); true')
     R.until(ph, '!document.getElementById("vWait").classList.contains("hidden")', 25)
-    time.sleep(1)
-    for _ in range(3):
-        time.sleep(0.8); t.taps('#startBtn', 1, 0)
-        if t.until(LIVE, 12) is True: break
+    time.sleep(1.8); t.taps('#startBtn', 1, 0)
+    ok('%s bingo drawn: Start calling numbers, one real tap: the game is on' % tag, t.until(LIVE, 12) is True, t.js('document.getElementById("startBtn").textContent'))
     ok('%s bingo drawn: CONTROL the game is on' % tag, t.until(LIVE + ' && /^(Start calling|Next number)$/.test(document.getElementById("nextBtn").textContent) && !document.getElementById("nextBtn").disabled', 60) is True,
        t.js('document.getElementById("nextBtn").textContent'))
-    time.sleep(0.8)
+    time.sleep(3)   # the draw id has long landed
     t.taps('#nextBtn', 1, 0)
-    t.until(HOST_N + '>=1', 10)
+    ok('%s bingo drawn: the FIRST Next number, one real tap 3 s after the start, calls a ball (MUST 1)' % tag, t.until(HOST_N + '>=1', 10) is True, t.js(HOST_N))
     t.until('/^Next number$/.test(document.getElementById("nextBtn").textContent) && !document.getElementById("nextBtn").disabled', 15)
     time.sleep(0.8)
     n0 = t.js(HOST_N)
@@ -253,10 +282,26 @@ def bingo_drawn(tag, w, h):
     ok('%s bingo m. Stay double tap: the prompt closes, still on the game, and NO ball is called (%s -> %s)' % (tag, n0, t.js(HOST_N)),
        t.js(HOST_N) == n0 and t.js(vis('vpAskCancel')) is False and t.js(LIVE) is True, [n0, t.js(HOST_N), clicks])
     t.png('tgb-%s-m-stay' % tag)
+    time.sleep(0.8)
+    n1 = t.js(HOST_N); t.taps('#nextBtn', 1, 0)
+    ok('%s bingo m2. a deliberate Next number after the Stay double tap calls one ball' % tag, t.until(HOST_N + '==%d' % ((n1 or 0) + 1), 10) is True, [n1, t.js(HOST_N)])
     # n. the claim-waiting End game label is never cut off on a phone (touch run 2, item 7)
     fit = t.json('(function(){ var b=document.getElementById("endGameBtn"), was=b.textContent; b.textContent="Tap again to end without checking";'
                  ' var r=[b.scrollWidth, b.clientWidth, Math.round(b.getBoundingClientRect().height)]; b.textContent=was; return r; })()')
     ok('%s bingo n. "Tap again to end without checking" fits its button (wraps, nothing cut): %s' % (tag, fit), isinstance(fit, list) and fit[0] <= fit[1] + 1 and fit[2] >= 44, fit)
+    # p. a claim waiting, End game double tap (review 28 Dec SHOULD 1), then a deliberate second tap
+    R.ask(ph, 'document.getElementById("bingoBtn").click(); true')
+    ok('%s bingo: CONTROL Ann\'s BINGO call (early calls allowed) reaches the claim queue' % tag,
+       t.until('document.querySelectorAll("#claimQueue .claimcard").length>=1', 25) is True, t.js('document.getElementById("claimQueue").innerText.slice(0,200)'))
+    time.sleep(1.5)
+    t.taps('#endGameBtn', 2, 90); time.sleep(1.5)
+    lab = t.js('document.getElementById("endGameBtn").textContent'); cards = t.js('document.querySelectorAll("#claimQueue .claimcard").length')
+    ok('%s bingo p. a claim waiting, End game double tap (90 ms): the night is NOT ended, the claim is still there, the button asks again ("%s")' % (tag, lab),
+       t.js(LIVE) is True and (cards or 0) >= 1 and lab == 'Tap again to end without checking', [t.js(LIVE), cards, lab])
+    t.png('tgb-%s-p-end-claim' % tag)
+    time.sleep(0.6)
+    t.taps('#endGameBtn', 1, 0)
+    ok('%s bingo p2. a deliberate tap on End game after that ends the night without the check' % tag, t.until('!(' + LIVE + ')', 10) is True, [t.js(LIVE), t.js('document.getElementById("endGameBtn").textContent')])
     ok('%s bingo drawn: no script errors on the console' % tag, t.json('window.__errs', []) == [], t.js('JSON.stringify(window.__errs)'))
     R.close_tab(t.tid)
 
@@ -284,9 +329,8 @@ def musical(tag, w, h):
     a = t.acts(m); lab = t.js('document.getElementById("startBtn").textContent')
     ok('%s musical f. Open lobby double tap: one /session and no /host/game (no cards dealt to an empty room)' % tag, a.count('/session') == 1 and '/host/game' not in a and t.js(LIVE) is False, [a, lab])
     t.png('tgm-%s-f-open-lobby' % tag)
-    for _ in range(3):
-        if t.js(LIVE) is True: break
-        time.sleep(0.8); t.taps('#startBtn', 1, 0); t.until(LIVE, 15)
+    time.sleep(0.8); t.taps('#startBtn', 1, 0)
+    ok('%s musical f2. Start game, one real tap after the Open lobby double tap: the game is on' % tag, t.until(LIVE, 15) is True, t.js('document.getElementById("startBtn").textContent'))
     ok('%s musical: CONTROL the game is on' % tag, t.js(LIVE) is True, t.js('((document.getElementById("hostErrText")||{}).textContent||"")'))
     time.sleep(1)
     # g. Play song
@@ -310,6 +354,8 @@ def musical(tag, w, h):
     t.js(CLICKS)
     m = t.mark(); c = t.taps('#claimQueue [data-act="confirm"]', 2, 90); time.sleep(2)
     a = t.acts(m); clicks = t.json('window.__clicks', [])
+    ok('%s musical h2. Ben\'s Confirm winner, the first tap 0.8 s after the "Not this one" double tap, goes through (a /host/claim/resolve, the carry-on box opens)' % tag,
+       a.count('/host/claim/resolve') >= 1 and t.js(vis('carryModal')) is True, [a, clicks])
     ok('%s musical i. Confirm winner double tap: one /host/claim/resolve, no /host/game/pattern, and the carry-on box waits for the host' % tag,
        a.count('/host/claim/resolve') == 1 and '/host/game/pattern' not in a and t.js(vis('carryModal')) is True, [a, clicks, c])
     t.png('tgm-%s-i-confirm' % tag)
