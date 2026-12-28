@@ -1819,7 +1819,7 @@
     var now = Date.now();
     if(now - _lastReassert < 1200) return;
     _lastReassert = now;
-    reassertToTv();
+    ifStillOurs(function(){ if(subscribed) reassertToTv(); });   // not connected yet (a tablet waking up): the reconnect says it, and asks first
   }
   window.addEventListener("pageshow", reassertOnReturn);
   document.addEventListener("visibilitychange", function(){
@@ -1828,10 +1828,11 @@
 
   window.addEventListener("pagehide", function(){
     if(G.idx>=0 && !G.won) return;                        // a round is being played
+    if(!gameOpenHere()) return;                           // nothing of this device is on the TV (it let go, or never opened a game)
     try{ rawSend({ t:"to_ads" }); }catch(e){}
   });
 
-  function releaseRoom(){ try{ if(subscribed && ch){ rawSend({ t:"idle" }); } }catch(e){} }
+  function releaseRoom(){ try{ if(subscribed && ch && gameOpenHere()){ rawSend({ t:"idle" }); } }catch(e){} }
   /* THE SHIFT TIMER LIVES IN vp-session.js. This console had its own copy and it
      shadowed the shared one, which is the only place three things happen:
 
@@ -2335,14 +2336,50 @@
   function resumeAfterClaim(){
     if(subscribed){
       send({ t:"host_here" });
-      reassertToTv();
-      if(gameOpenHere()) send({ t:"rollcall" });
+      ifStillOurs(function(){ reassertToTv(); if(gameOpenHere()) send({ t:"rollcall" }); });
     }
     landAfterConnect();
     renderConsole();
     syncNextBtn();
   }
   function oneTabNoticeOpts(){ return { back:"Back to the games menu", onBack:function(){ _hostPicked=false; showGameSelect(); } }; }
+  /* THE DEVICE THAT WAS REPLACED LETS GO (audit 28 Dec 2026, B8 and B9). When a second device opens the lobby and starts, the server
+     finishes the first one's draw, and the first one never asked. Reloaded, woken or reconnected, it put its dead game back on the
+     TV and dealt every phone its old ticket; End game on it sent the room away and closed the night under the live game.
+     So before this console speaks for a running game, or ends one, it asks whether that game's draw is still open:
+     /host/bingo/deal with no hands deals nobody and only answers that (409 = finished). "finished", for a game the host did not
+     finish here, means another device has the room: let go, say so, send nothing, close nothing. No answer in OURS_ASK_MS is
+     never a no: everything goes on as before (a room never waits on a server). A game with no draw on the server, and one
+     finished here (G.won: its draw is finished too, so the answer says nothing), are not asked about. */
+  var OURS_ASK_MS=3000, _oursOk={ id:"", at:0 }, _oursWait=null, _oursFor="";
+  function askDraw(id){   // resolves "open", "finished" or "" (could not tell); never rejects, never later than OURS_ASK_MS
+    return new Promise(function(done){
+      if(!id || !(window.VP && VP.gameApiCall)){ done(""); return; }
+      setTimeout(function(){ done(""); }, OURS_ASK_MS);
+      VP.gameApiCall("/host/bingo/deal", { draw_id:id, hands:[] }, OURS_ASK_MS).then(function(r){
+        done(r && r.status===200 ? "open" : (r && r.status===409 ? "finished" : ""));
+      }, function(){ done(""); });
+    }).then(function(v){ if(v!=="finished") _oursOk={ id:id, at:Date.now() }; return v; });
+  }
+  /* fn runs at once when there is nothing to ask, or the last answer is under freshMs old (2 s if not given). */
+  function ifStillOurs(fn, freshMs){
+    var id=G.drawId;
+    if(G.status!=="running" || G.won || !id || standingDown() || (_oursOk.id===id && Date.now()-_oursOk.at<(freshMs||2000))){ fn(); return; }
+    if(!_oursWait || _oursFor!==id){ _oursFor=id; _oursWait=askDraw(id).then(function(v){ _oursWait=null; return v; }); }
+    _oursWait.then(function(v){
+      if(G.status!=="running") return;   // let go, or ended, while it was asked
+      if(v==="finished" && G.drawId===id && !G.won) leaveDeadGame(); else fn();
+    });
+  }
+  function leaveDeadGame(){
+    clearCallGuards();
+    G.status="setup"; G.sessionId=null; G.joinCode=null; G.drawId=null; G.reportId=null; G.undo=null; G.halt=null;
+    G.claims=[]; G.claimIdx=-1; G.lastWins=[]; G.won=false; G.callerWin=null; G.draw=[]; G.idx=-1; G.called={};
+    endArmReset();
+    saveGame(); renderConsole(); syncNextBtn();
+    if(window.VP_ONETAB) VP_ONETAB.release(oneTabKey());
+    hostError("This bingo game is over: another device has taken over, or the night was closed. This device has let go of the TV and the phones.", "gone");
+  }
   function restoreGame(code){
     try{
       var raw=localStorage.getItem(gameKey(code));
@@ -2564,7 +2601,7 @@
     // caller:true opens the record as a physical draw (the Worker refuses to hand out a ball on it).
     G.drawOpening=VP.gameApiCall("/host/bingo/draw", G.caller ? { venue_id:v.id, session_id:G.sessionId||null, caller:true } : { venue_id:v.id, session_id:G.sessionId||null }, DRAW_CALL_MS)
       .then(function(r){
-        if(r && r.status===200 && r.json && r.json.draw_id){ G.drawId=r.json.draw_id; saveGame(); (typeof showRoundPin==="function" && showRoundPin()); }
+        if(r && r.status===200 && r.json && r.json.draw_id){ G.drawId=r.json.draw_id; _oursOk={ id:G.drawId, at:Date.now() }; saveGame(); (typeof showRoundPin==="function" && showRoundPin()); }
         else if(pubTermsAnswer(r)){ pubTermsUndo(r.json); }   // the pub's tick first: back to the setup, never a halt (S3)
         else if(isRefusal(r)){ G.drawRefused=true; serverRefused(r, "draw"); }
         else goLocalDraw("draw open answered "+(r&&r.status));
@@ -3462,6 +3499,7 @@
     G.prize=_p; notePrize(G.pattern, G.prize);
     G.defaultCards=clampCards($("cardsSel").value);
     G.caller=callerChosen();
+    clearHostErrorIf("gone");   // this device has the room again
     G.status="lobby"; G.won=false; G.claims=[]; G.claimIdx=-1; G.lastWins=[];
     nightReset();
     send({ t:"mode", mode:"bingo", caller:!!G.caller });   // TV switches from ads to the join screen (on a real-balls night, the board)
@@ -4577,7 +4615,7 @@
     var gen=G.gen;
     var p=VP.gameApiCall("/host/bingo/draw", { venue_id:v.id, session_id:G.sessionId||null, caller:true }, DRAW_CALL_MS).then(function(r){
       if(gen!==G.gen) return;
-      if(r && r.status===200 && r.json && r.json.draw_id){ G.drawId=r.json.draw_id; saveGame(); (typeof showRoundPin==="function" && showRoundPin()); }
+      if(r && r.status===200 && r.json && r.json.draw_id){ G.drawId=r.json.draw_id; _oursOk={ id:G.drawId, at:Date.now() }; saveGame(); (typeof showRoundPin==="function" && showRoundPin()); }
       else if(pubTermsAnswer(r)){ pubTermsUndo(r.json); }
       else if(isRefusal(r)){ G.drawRefused=true; serverRefused(r, "draw"); }
     }, function(){});
@@ -4969,6 +5007,7 @@
   function onPhoneMsg(m){
     if(!m||!m.t) return;
     if(m.t==="tv_here"){ tvHere(m); return; }
+    if(m.t==="ball"){ ifStillOurs(function(){}, 20000); return; }   // another console is calling numbers in this room: is this game still the one?
     if(m.t==="join"){
       // Shape-check the id itself. randId() mints these, so anything else is not a real phone and
       // has no business becoming a DOM attribute or a localStorage key.
@@ -5192,8 +5231,7 @@
               send({ t:"host_here" });
               flushQueue();
               connQuiet(); try{document.documentElement.setAttribute("data-vp-transport","room");console.log("[venueplay] transport: "+"room");}catch(e){};
-              reassertToTv();
-              if(gameOpenHere()) send({ t:"rollcall" });   // a console in setup has nobody to call back (14 Oct)
+              ifStillOurs(function(){ reassertToTv(); if(gameOpenHere()) send({ t:"rollcall" }); });   // a console in setup has nobody to call back (14 Oct)
               /* ONE EAR ON THE OLD ROAD. A TV or phones still on Supabase (open since before the
                  switch, or gone back on their own) cannot hear this room. Say host_here there once,
                  stamped rw so no other ear takes it for a peer; an old TV answers tv_here, old phones
@@ -5229,13 +5267,12 @@
         flushQueue();
         // the TV runs on its own screen; the host console is ready to go regardless
         connQuiet();
-        reassertToTv();
         // roll call: ask every joined phone to re-announce so we rebuild seats and
         // re-deal the current card. players answer with a join; we answer that join with
         // card/state (never another roll call), so the exchange terminates and cannot loop.
         // Only with a game open here: a second tablet merely OPENING the bingo screen called every
         // phone in another tablet's live game back to itself (break test, 14 Oct 2026).
-        if(gameOpenHere()) send({ t:"rollcall" });
+        ifStillOurs(function(){ reassertToTv(); if(gameOpenHere()) send({ t:"rollcall" }); });
       } else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){
         /* subscribed WAS NEVER RESET HERE. It said "Reconnecting" on screen and then
            kept calling ch.send() into a dead socket, so every ball, every claim
