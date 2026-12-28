@@ -558,6 +558,7 @@
     draws:[], members:[], currentDrawId:"",
     drawStyle:"flip", drawTime:"normal", styleOnce:null, winBig:false, cdOn:false, momentsSet:false,   // the TV draw look ("flip" or "race") and time, a venue choice saved with game_prefs (10 Nov 2026)
     round:null, busy:false, drawTimer:null, idleTimer:null, claimTimer:null,
+    tvWait:false, cdWait:false, endGen:0,   // a draw / a countdown waiting for the TV to come over; endGen goes up on every End game (see endGameNow)
     lastResult:null   // the draw just paid or rolled over ({ won, name, amountCents, nextCents, capped }): step 3 until the host moves on
   };
   function mmss(s){ s=Math.max(0,s|0); var m=Math.floor(s/60), ss=s%60; return m+":"+(ss<10?"0":"")+ss; }
@@ -952,8 +953,9 @@
        say it is up, so the room sees the whole draw; if it never comes the draw goes ahead and the console
        says why (vp-tvclaim.js). */
     if(typeof TVC!=="undefined" && !startDraw._tv){   // the second pass (startDraw._tv) is the draw itself
-      G.busy=true; $("drawBtn").disabled=true; $("drawBtn").textContent="Putting the draw on the TV\u2026";
-      TVC.whenShowing(function(){ G.busy=false; drawBtnIdle(); startDraw._tv=true; _drawAgainOk=true; try{ startDraw(); } finally { startDraw._tv=false; } });
+      var gen=G.endGen|0;   // End game while this waits calls the draw off: the wait still ends, the draw does not run
+      G.busy=true; G.tvWait=true; $("drawBtn").disabled=true; $("drawBtn").textContent="Putting the draw on the TV\u2026";
+      TVC.whenShowing(function(){ if((G.endGen|0)!==gen) return; G.tvWait=false; G.busy=false; drawBtnIdle(); startDraw._tv=true; _drawAgainOk=true; try{ startDraw(); } finally { startDraw._tv=false; } });
       return;
     }
     clearTimers(); hideWinnerCard();
@@ -1482,7 +1484,8 @@
   $("cdMins").addEventListener("click", function(e){
     var b=e.target.closest("button[data-cdm]"); if(!b || !CD || G.busy || G.round) return;
     var secs=parseInt(b.getAttribute("data-cdm"),10);
-    if(typeof TVC!=="undefined") TVC.whenShowing(function(){ CD.start(secs); renderCd(); }); else { CD.start(secs); renderCd(); }   // taking the TV is a real action
+    var gen=G.endGen|0;   // End game while the TV comes over calls the countdown off before it starts
+    if(typeof TVC!=="undefined"){ G.cdWait=true; TVC.whenShowing(function(){ G.cdWait=false; if((G.endGen|0)!==gen) return; CD.start(secs); renderCd(); }); } else { CD.start(secs); renderCd(); }   // taking the TV is a real action
   });
   $("cdCancel").addEventListener("click", function(){ if(CD) CD.cancel(); renderCd(); });
   renderMoments();
@@ -1608,18 +1611,33 @@
   // own advertising was to end the round and wait for the screen to time out.
   /* END GAME ASKS FIRST WHILE SOMETHING IS PENDING (touch run 2, 28 Dec 2026, Jobs row 889). One tap on this header button,
      with the winner card up and the member not yet paid, put the venue ads back on the TV with no warning. Now, while a winner
-     is unpaid (G.round), a draw is running (G.busy) or the countdown is on (CD), it asks on the page: Stay (the default; Enter
-     and Escape answer it) or End anyway. With nothing pending one tap ends, as it always did. A double tap never confirms:
-     a click on End anyway inside END_BOUNCE_MS of the question opening is dropped (the 600 ms second tap rule of
-     /app/vp-tapguard.js, written here). End anyway is exactly the old one tap: the winner stays on the console. */
+     is unpaid (G.round), a draw is about to start (waiting for the TV) or the countdown is on (CD), it asks on the page: Stay
+     (the default; Enter and Escape answer it) or End anyway. With nothing pending one tap ends, as it always did. A double tap
+     never confirms: a click on End anyway inside END_BOUNCE_MS of the question opening is dropped (the 600 ms second tap rule
+     of /app/vp-tapguard.js, written here).
+     END ANYWAY DOES WHAT IT SAYS (review 28 Dec, M1 and S1). It stops the countdown (else at 0:00 the console drew a winner by
+     itself and took the TV back) and calls off a draw still waiting for the TV (else it drew a few seconds later). A draw
+     already spinning is on the server and cannot be called back from here, so End game does not offer to end then: it says
+     wait for the number. A winner that is up stays on this page to pay or roll over.
+     THE REASON IS READ AGAIN AT END ANYWAY (S2): the clock runs behind the question, so if the state changed (the countdown
+     reached 0:00 and the draw started) the new reason is asked or told instead of ending under the old words. */
   var END_BOUNCE_MS=600, _endAskAt=0, _endAsking=false;
+  function endBlocked(){
+    if(G.busy && !G.tvWait) return "A draw is running.\n\nWait for the number, then pay or roll over before you end the game.";
+    return "";
+  }
   function endPending(){
-    if(G.round) return "A winner has not been paid yet. End the game anyway?\n\n#"+G.round.number+" "+nice(G.round.name)+" is still waiting. End anyway puts the venue ads back on the TV.";
-    if(G.busy) return "A draw is still running. End the game anyway?\n\nEnd anyway puts the venue ads back on the TV.";
-    if(CD && CD.running && CD.running()) return "The draw countdown is still on. End the game anyway?\n\nEnd anyway puts the venue ads back on the TV.";
+    if(G.round) return "A winner has not been paid yet. End the game anyway?\n\n#"+G.round.number+" "+nice(G.round.name)+" is still waiting. They stay on this page: you can still pay them or roll over. End anyway puts the venue ads back on the TV.";
+    if(G.busy && G.tvWait) return "A draw is about to start. End the game anyway?\n\nEnd anyway calls the draw off and puts the venue ads back on the TV.";
+    if(G.cdWait || (CD && CD.running && CD.running())) return "The draw countdown is still on. End the game anyway?\n\nEnd anyway stops the countdown, so no draw runs, and puts the venue ads back on the TV.";
     return "";
   }
   function endGameNow(b){
+    G.endGen=(G.endGen|0)+1;   // a draw or countdown still waiting for the TV sees this and does not run
+    try{ if(CD && CD.running && CD.running()) CD.cancel(true); }catch(e){}   // quiet: to_ads follows
+    G.cdWait=false;
+    if(G.tvWait){ G.tvWait=false; G.busy=false; try{ drawBtnIdle(); }catch(e){} }
+    try{ renderCd(); }catch(e){}
     try{ send({ t:"idle" }); }catch(e){}
     try{ send({ t:"to_ads" }); }catch(e){}
     TVC.release();   // handed back: from here this is a settings page again
@@ -1628,11 +1646,16 @@
   }
   function endGameTap(){
     var b=document.getElementById("toAdsBtn"); if(!b || _endAsking) return;
-    var why=endPending();
+    endAskOrEnd(b, null);
+  }
+  function endAskOrEnd(b, was){
+    var stop=endBlocked(), why=stop ? "" : endPending();
+    if(was!==null && why===was){ endGameNow(b); return; }   // End anyway, and nothing changed under the question
+    if(stop){ _endAsking=true; _endAskAt=Date.now(); vpTell(stop).then(function(){ _endAsking=false; }); return; }
     if(!why){ endGameNow(b); return; }
     _endAsking=true; _endAskAt=Date.now();
     vpAsk(why, { yes:"End anyway", no:"Stay", focusNo:true })
-      .then(function(ok){ _endAsking=false; if(ok) endGameNow(b); });
+      .then(function(ok){ _endAsking=false; if(ok) endAskOrEnd(b, why); });   // read again: the clock ran behind the question
   }
   function endAskBounce(e){
     var t=e && e.target;

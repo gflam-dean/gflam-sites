@@ -12,6 +12,13 @@ REAL touch taps (CDP Input.dispatchTouchEvent, touch emulation on), at a phone (
   3. Stay: the question closes, nothing goes to the TV, the winner card is still up
   4. a double tap on End game (90 ms apart) opens the question and never ends the game
   5. End anyway tapped inside 600 ms of the question opening is dropped; tapped after, it ends (to_ads, "Ads are back on")
+  Review 28 Dec (review-members-end-warning-28dec.md M1, S1, S3), after the member is paid:
+  6. the countdown on (the real 1 minute button): End game asks "The draw countdown is still on."; End anyway ends AND stops
+     the countdown; then past 0:00 (65 s) no draw runs: no "drawing" on the channel, no /host/members/draw call, no winner
+  7. a draw waiting for the TV (the TV window blanked, so it waits the full 6 s): End game asks "A draw is about to start.";
+     End anyway calls it off: past the wait no "drawing", no /host/members/draw call, the Draw button is idle again
+  8. a draw spinning (the server draw already called): End game only tells "A draw is running." with one OK button, sends
+     no to_ads; the draw finishes and the winner card comes up to pay
   The channel is watched by wrapping BroadcastChannel.postMessage (the rig's realtime) before the page's own scripts run.
   VP_SHOTS=<dir> keeps the console at each step.
 
@@ -38,7 +45,8 @@ def ok(name, cond, saw=''):
 
 
 SPY = ('(function(){ window.__bc=[]; var P=BroadcastChannel.prototype.postMessage; BroadcastChannel.prototype.postMessage=function(m){'
-       ' try{ window.__bc.push(JSON.stringify(m)); }catch(e){} return P.apply(this, arguments); }; })();')
+       ' try{ window.__bc.push(JSON.stringify(m)); }catch(e){} return P.apply(this, arguments); };'
+       ' window.__draws=0; var F=window.fetch; window.fetch=function(u){ try{ if(/\\/host\\/members\\/draw$/.test(String(u))) window.__draws++; }catch(e){} return F.apply(this, arguments); }; })();')
 TAKEOVER = '(function(){var b=document.getElementById("vpTakeoverGo"); if(b){ b.click(); return true; } return false;})()'
 ACCEPT = ('(function(){var b=[].slice.call(document.querySelectorAll("button")).filter(function(x){ return x.offsetParent!==null && '
           '/I understand|Accept|Start as a free/i.test(x.textContent); })[0]; if(b) b.click(); return !!b;})()')
@@ -47,6 +55,10 @@ TOADS = '(window.__bc||[]).filter(function(s){ return s.indexOf("to_ads")>=0; })
 ASKOPEN = '!!document.getElementById("vpAsk")'
 LABEL = 'document.getElementById("toAdsBtn").textContent.trim()'
 WCARD = 'document.getElementById("winnerCard").classList.contains("show")'
+DRAWING = '(window.__bc||[]).filter(function(s){ return s.indexOf("\\"t\\":\\"drawing\\"")>=0; }).length'
+DRAWS = '(window.__draws||0)'
+CDON = '!document.getElementById("cdCancel").classList.contains("hidden")'
+DRAWBTN = 'document.getElementById("drawBtn").textContent.trim()'
 
 
 def run(w, h, tag):
@@ -87,7 +99,7 @@ def run(w, h, tag):
         imp = W.ask('POST', '/host/members/import', {'draw_id': did, 'members': [{'number': 107, 'name': 'Mia Wilson'}]}, {})['body']
         ok('CONTROL: a draw with one member', bool(did) and imp.get('added') == 1, (made, imp))
         for t in ('vp_member_draws', 'vp_member_rosters', 'vp_members'): R.db[t] = table(t)
-        R.open('/tv?venue=' + W.info['slug'], width=1280, height=720)
+        _, tv = R.open('/tv?venue=' + W.info['slug'], width=1280, height=720)
         _, host = R.open('/app/members/host.html', before=SPY, width=w, height=h)
         R.B.call('Emulation.setTouchEmulationEnabled', {'enabled': True, 'maxTouchPoints': 5}, session=host)
         ok('CONTROL: the console loads', R.until(host, '!!document.getElementById("drawBtn") && document.getElementById("drawBtn").offsetParent!==null', 60) is True, R.ask(host, BODY))
@@ -150,6 +162,73 @@ def run(w, h, tag):
         tap(host, '#vpAskGo'); time.sleep(0.8)
         ok('5. End anyway after that ends the game: to_ads, "Ads are back on"', R.ask(host, ASKOPEN) is False and (R.ask(host, TOADS) or 0) > n1 and R.ask(host, LABEL) == 'Ads are back on', (R.ask(host, ASKOPEN), R.ask(host, TOADS), R.ask(host, LABEL)))
         shot(host, '5-end-anyway')
+
+        # pay the member, so the console is free to count down and draw again
+        R.ask(host, 'document.getElementById("claimBtn").click(); true')
+        ok('CONTROL: They\'re here pays the member (the winner card goes)', R.until(host, '!' + WCARD, 20) is True, R.ask(host, BODY))
+        time.sleep(3)
+
+        # 6. the countdown on: End anyway stops it, and past 0:00 no draw runs (M1)
+        R.ask(host, 'document.querySelector("#cdChips button[data-cdon=on]").click(); true')
+        ok('CONTROL: the countdown control shows', R.until(host, '!document.getElementById("cdCtl").classList.contains("hidden")', 5) is True)
+        R.ask(host, 'document.querySelector("#cdMins button[data-cdm=\\"60\\"]").click(); true')
+        ok('CONTROL: the 1 minute countdown is on (the console offers Cancel)', R.until(host, CDON, 20) is True, R.ask(host, 'document.getElementById("cdState").textContent'))
+        d0, k0, n6 = R.ask(host, DRAWING) or 0, R.ask(host, DRAWS) or 0, R.ask(host, TOADS) or 0
+        tap(host, '#toAdsBtn')
+        ok('6. countdown on: one tap opens the question', R.until(host, ASKOPEN, 5) is True, R.ask(host, BODY))
+        head = R.ask(host, '(document.getElementById("vpAskT")||{}).textContent')
+        ok('6. it says "The draw countdown is still on. End the game anyway?"', head == 'The draw countdown is still on. End the game anyway?', head)
+        det = R.ask(host, '(document.getElementById("vpAskD")||{}).textContent') or ''
+        ok('6. it says End anyway stops the countdown, so no draw runs', 'stops the countdown, so no draw runs' in det, det)
+        shot(host, '6-countdown-question')
+        time.sleep(0.8)
+        tap(host, '#vpAskGo'); time.sleep(0.8)
+        ok('6. End anyway ends the game (to_ads, "Ads are back on")', R.ask(host, ASKOPEN) is False and (R.ask(host, TOADS) or 0) > n6 and R.ask(host, LABEL) == 'Ads are back on', (R.ask(host, ASKOPEN), R.ask(host, TOADS), R.ask(host, LABEL)))
+        ok('6. End anyway stops the countdown (the console offers the minutes again, no Cancel)', R.ask(host, CDON) is False and R.ask(host, '!document.getElementById("cdMins").classList.contains("hidden")') is True,
+           R.ask(host, 'document.getElementById("cdState").textContent'))
+        time.sleep(65)
+        ok('6. past 0:00 no draw runs: no "drawing" on the channel, no /host/members/draw call, no winner card',
+           (R.ask(host, DRAWING) or 0) == d0 and (R.ask(host, DRAWS) or 0) == k0 and R.ask(host, WCARD) is False, (R.ask(host, DRAWING), d0, R.ask(host, DRAWS), k0, R.ask(host, WCARD)))
+        shot(host, '6-past-zero')
+
+        # 7. a draw waiting for the TV: End anyway calls it off (S1)
+        R.ask(tv, 'location.href="about:blank"; true'); time.sleep(1)   # no TV answers: the draw waits the full 6 s for one
+        d0, k0, n7 = R.ask(host, DRAWING) or 0, R.ask(host, DRAWS) or 0, R.ask(host, TOADS) or 0
+        R.ask(host, 'document.getElementById("drawBtn").click(); true'); time.sleep(0.3)
+        R.ask(host, '(function(){var a=document.getElementById("drawAgainAsk"); if(a && !a.classList.contains("hidden")) document.getElementById("drawAgainYes").click(); return true;})()')
+        ok('CONTROL: the draw is waiting for the TV ("Putting the draw on the TV")', R.until(host, DRAWBTN + '.indexOf("Putting the draw on the TV")===0', 3) is True, R.ask(host, DRAWBTN))
+        tap(host, '#toAdsBtn')
+        ok('7. draw waiting: one tap opens the question', R.until(host, ASKOPEN, 3) is True, R.ask(host, BODY))
+        head = R.ask(host, '(document.getElementById("vpAskT")||{}).textContent')
+        ok('7. it says "A draw is about to start. End the game anyway?"', head == 'A draw is about to start. End the game anyway?', head)
+        time.sleep(0.7)
+        tap(host, '#vpAskGo'); time.sleep(0.5)
+        ok('7. End anyway ends the game (to_ads)', R.ask(host, ASKOPEN) is False and (R.ask(host, TOADS) or 0) > n7, (R.ask(host, ASKOPEN), R.ask(host, TOADS)))
+        ok('7. the Draw button is idle again (not "Putting the draw on the TV")', R.until(host, DRAWBTN + '.indexOf("Putting")<0', 3) is True, R.ask(host, DRAWBTN))
+        time.sleep(8)
+        ok('7. past the 6 s wait the draw never runs: no "drawing", no /host/members/draw call, no winner card',
+           (R.ask(host, DRAWING) or 0) == d0 and (R.ask(host, DRAWS) or 0) == k0 and R.ask(host, WCARD) is False, (R.ask(host, DRAWING), d0, R.ask(host, DRAWS), k0, R.ask(host, WCARD)))
+        shot(host, '7-draw-called-off')
+
+        # 8. a draw spinning: End game only says wait (S1)
+        time.sleep(3)
+        n8, k0 = R.ask(host, TOADS) or 0, R.ask(host, DRAWS) or 0
+        R.ask(host, 'document.getElementById("drawBtn").click(); true'); time.sleep(0.3)
+        R.ask(host, '(function(){var a=document.getElementById("drawAgainAsk"); if(a && !a.classList.contains("hidden")) document.getElementById("drawAgainYes").click(); return true;})()')
+        ok('CONTROL: the draw spins (the server draw is called, the button says Drawing)', R.until(host, DRAWS + '>' + str(k0) + ' && ' + DRAWBTN + '.indexOf("Drawing")===0', 12) is True, (R.ask(host, DRAWS), R.ask(host, DRAWBTN)))
+        if R.ask(host, WCARD) is True:
+            ok('CONTROL: the spin is still on when End game is tapped', False, 'winner already up')
+        tap(host, '#toAdsBtn')
+        ok('8. draw spinning: one tap opens a box', R.until(host, ASKOPEN, 3) is True, R.ask(host, BODY))
+        head = R.ask(host, '(document.getElementById("vpAskT")||{}).textContent')
+        ok('8. it says "A draw is running." and to wait for the number', head == 'A draw is running.' and 'Wait for the number' in (R.ask(host, '(document.getElementById("vpAskD")||{}).textContent') or ''), head)
+        ok('8. it offers no End anyway (one OK button only)', R.ask(host, '!document.getElementById("vpAskCancel") && document.getElementById("vpAskGo").textContent==="OK"') is True,
+           R.ask(host, '(document.getElementById("vpAsk")||{}).innerText'))
+        shot(host, '8-draw-running')
+        time.sleep(0.8)
+        tap(host, '#vpAskGo'); time.sleep(0.5)
+        ok('8. OK closes it and nothing went to the TV (no to_ads)', R.ask(host, ASKOPEN) is False and (R.ask(host, TOADS) or 0) == n8, (R.ask(host, ASKOPEN), R.ask(host, TOADS)))
+        ok('8. the draw finishes: the winner card comes up to pay', R.until(host, WCARD, 30) is True, R.ask(host, BODY))
         ok('no script errors', (R.ask(host, 'window.__errs.length') or 0) == 0, R.ask(host, 'JSON.stringify(window.__errs)'))
     finally:
         R.close()
