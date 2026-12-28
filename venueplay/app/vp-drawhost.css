@@ -70,7 +70,7 @@
 .nextp{text-align:center;font:600 15px/1.4 Manrope,sans-serif;color:var(--muted);margin:14px 0 0}
 .nextp b{color:#fff}
 .nextp:empty{display:none}
-.chg{background:none;border:none;color:var(--text);font:600 14px/1 Manrope,system-ui,sans-serif;text-decoration:underline;text-underline-offset:3px;min-height:44px;padding:0 6px;cursor:pointer}
+.chg{background:none;border:none;color:var(--text);font:600 14px/1 Manrope,system-ui,sans-serif;text-decoration:underline;text-underline-offset:3px;min-height:44px;min-width:44px;padding:0 6px;cursor:pointer}
 
 /* chips: tonight's choices (a prize, a draw); the picked ones pink-edged */
 .chips{display:flex;flex-wrap:wrap;gap:8px}

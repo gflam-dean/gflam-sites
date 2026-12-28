@@ -883,6 +883,10 @@
   "checks": 71,
   "counted_by": "lines"
  },
+ "tools/tap-sizes-in-chrome.test.py": {
+  "checks": 48,
+  "counted_by": "lines"
+ },
  "tools/test-a-player-bills-once-alive.js": {
   "checks": 10,
   "counted_by": "lines"
