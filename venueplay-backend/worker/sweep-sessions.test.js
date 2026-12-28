@@ -337,6 +337,31 @@ pass("at 3am Brisbane a no-timezone Perth game (1:30am there) is NOT closed", rb
 var rw = at("2026-01-14T19:30:00Z", function () { return runAt3([open1("v-perth")], {}); });
 pass("and it is closed at 3am Perth", rw && rw.closed === 1);
 
+print("\nTHE SAME ORDER AS THE FREE MONTH PAUSE (vpaProspectPauseTz): a Brisbane postcode gives way to a stored state");
+var API = find("venueplay-backend/worker/venueplay-api-FULL.js");
+var pause = eval("(function(){" + /const VPA_SEND_TZ = \{[^}]*\};/.exec(API)[0] +
+  ["vpaSendTz", "vpaStateFromPostcode", "vpaTimezoneFromPostcode", "vpaProspectPauseTz"].map(function (n) { return lift(API, n); }).join("\n") +
+  "return vpaProspectPauseTz; })()");
+pass("a WA venue with a mistyped 4xxx postcode is on Perth time", tz({ postcode: "4000", au_state: "WA" }) === "Australia/Perth", tz({ postcode: "4000", au_state: "WA" }));
+var differ = [], states = [null, "", "NSW", "ACT", "VIC", "TAS", "QLD", "SA", "NT", "WA", " wa ", "??"];
+for (var p = -1; p < 10000; p++) states.forEach(function (st) {
+  var v = { timezone: null, postcode: p < 0 ? null : ("000" + p).slice(-4), au_state: st };
+  if (tz(v) !== pause(v)) differ.push(v.postcode + "/" + st);
+});
+pass("every postcode and state gives the same clock in both Workers", differ.length === 0, differ.length + " differ, first " + differ.slice(0, 3).join(" "));
+
+print("\nMORE THAN 100 VENUES: THEY ARE ALL READ, NOT JUST THE FIRST HUNDRED");
+var crowd = [];
+VENUE_ROWS = {};
+for (var q = 0; q < 101; q++) {
+  VENUE_ROWS["v-c" + q] = q === 100 ? { timezone: null, postcode: "6000", au_state: "WA" } : { timezone: "Australia/Brisbane" };
+  crowd.push({ id: "s-c" + q, venue_id: "v-c" + q, status: "running", opened_at: hoursAgo(200 - q), ended_at: null });
+}
+var rc = at("2026-01-14T17:30:00Z", function () { return runAt3(crowd, {}); });
+pass("at 3am Brisbane the 100 Brisbane venues close and the 101st, in Perth, is left alone",
+     rc && rc.closed === 100 && billed.indexOf("s-c100") === -1, "closed " + (rc && rc.closed));
+VENUE_ROWS = {};
+
 print("\nA VENUE WHOSE CLOCK CANNOT BE READ IS NOT GUESSED AT");
 VENUE_ROWS = {};
 venueReadFails = "v-three";

@@ -1377,7 +1377,7 @@ function venueLocalYmd(ms, tz) {
 }
 
 /* THE CLOCK THE 3AM SWEEP USES (A11-M2 review S3, 29 Dec 2026). The venue's timezone; with none, its postcode's;
-   with no postcode to go on, its state's; only then Brisbane's. A blank timezone used to mean Brisbane, which is
+   with no postcode to go on, or one that says Brisbane while a state is stored, its state's; only then Brisbane's. A blank timezone used to mean Brisbane, which is
    1am in Perth: a live game closed. Same order as vpaProspectPauseTz in venueplay-api-FULL.js, and the same
    postcode ranges as vpaStateFromPostcode there (Broken Hill and Lord Howe keep their own clocks). */
 function sweepStateFromPostcode(pc) {
@@ -1400,8 +1400,9 @@ function sweepVenueTz(v) {
   if (pc === 2898) return 'Australia/Lord_Howe';
   const byState = { NSW: 'Australia/Sydney', ACT: 'Australia/Sydney', VIC: 'Australia/Melbourne', TAS: 'Australia/Hobart',
     QLD: 'Australia/Brisbane', SA: 'Australia/Adelaide', NT: 'Australia/Darwin', WA: 'Australia/Perth' };
-  return byState[sweepStateFromPostcode(v && v.postcode)]
-    || byState[String((v && v.au_state) || '').trim().toUpperCase()] || 'Australia/Brisbane';
+  const fromPc = byState[sweepStateFromPostcode(v && v.postcode)];
+  if (fromPc && (fromPc !== 'Australia/Brisbane' || !v.au_state)) return fromPc;   // a stored state beats a Brisbane postcode
+  return byState[String((v && v.au_state) || '').trim().toUpperCase()] || 'Australia/Brisbane';
 }
 
 /* THE CLOCK A CANCELLED VENUE IS SWITCHED OFF ON (29 Dec 2026). The session sweep's (sweepVenueTz), and never early:
