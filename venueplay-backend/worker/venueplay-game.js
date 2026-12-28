@@ -13550,6 +13550,15 @@ async function handlePlayerClaim(request, env, json) {
   const verdict = result.valid ? 'valid' : 'invalid';
   // Still not a win: the same claim again, so tapping early never piles up rows or messages to the room.
   if (p && !result.valid) return json({ claim_id: p.id, auto_verdict: verdict, winning_cells: null, card_no: card.card_no });
+  /* PAID FOR THIS ROUND ALREADY (review S-2, 29 Dec 2026): a winner whose phone missed "winner" taps again. A new claim was
+     listed as a new win; handing back the paid one lets the console see that, and tell her phone she won. Paid for an earlier
+     round is no bar: the squares paid then do not make this one. A failed look files the claim as before. */
+  if (result.valid) {
+    const paid = await sbGet(env, 'vp_claims', 'game_id=eq.' + enc(gameId) + '&card_id=eq.' + enc(card.id) +
+      '&status=eq.confirmed&select=id,winning_cells&limit=20').catch(() => []);
+    const was = paid.find((c) => musicSquaresMake(mg[0].pattern, c.winning_cells));
+    if (was) return json({ claim_id: was.id, auto_verdict: 'valid', winning_cells: was.winning_cells, card_no: card.card_no });
+  }
 
   const claimRows = await sbInsert(env, 'vp_claims', {
     game_id: gameId,
@@ -14070,6 +14079,11 @@ async function handlePlayerScore(request, env, json) {
  */
 /* Seconds since a stamp, null when there is none. The console reads it against its own first try, so no clock has to agree. */
 function secsSince(iso) { const t = Date.parse(iso || ''); return isNaN(t) ? null : Math.max(0, Math.round((Date.now() - t) / 1000)); }
+// Do these squares, already checked, make this pattern on their own?
+function musicSquaresMake(pattern, squares) {
+  const has = new Set((squares || []).map((i) => 'sq' + i));
+  return checkMusicPattern(pattern, Array.from({ length: 25 }, (_, i) => ({ song_id: 'sq' + i })), has).valid;
+}
 /* IS THIS CLAIM GOOD FOR THE ROUND BEING PLAYED NOW? (review S-6, 29 Dec 2026.) A claim is checked once, when it is made. A
    phone that was offline could hand its One line claim to the console after the host had moved on to Two lines, and Confirm
    paid it the Two lines prize. A winner is never refused: the squares checked at the claim are enough on their own whenever
@@ -14082,8 +14096,7 @@ async function musicClaimNow(env, claim, game) {
   if (game.seq != null && (await sbGet(env, 'vp_games', 'session_id=eq.' + enc(game.session_id) + '&format=eq.musical_bingo&seq=gt.' + enc(game.seq) + '&select=id&limit=1')).length) return { valid: false, oldGame: true };
   const mg = await sbGet(env, 'vp_music_games', 'game_id=eq.' + enc(claim.game_id) + '&select=pattern');
   if (!mg.length) return { valid: true };   // no pattern to judge by: as it always was
-  const squares = Array.from({ length: 25 }, (_, i) => ({ song_id: 'sq' + i }));
-  if (checkMusicPattern(mg[0].pattern, squares, new Set((claim.winning_cells || []).map((i) => 'sq' + i))).valid) return { valid: true };
+  if (musicSquaresMake(mg[0].pattern, claim.winning_cells)) return { valid: true };
   const cards = await sbGet(env, 'vp_cards', 'id=eq.' + enc(claim.card_id) + '&select=cells');
   const plays = await sbGet(env, 'vp_music_plays', 'game_id=eq.' + enc(claim.game_id) + '&played_at=not.is.null&select=song_id');
   return checkMusicPattern(mg[0].pattern, (cards[0] && cards[0].cells) || [], new Set(plays.map((p) => p.song_id)));
