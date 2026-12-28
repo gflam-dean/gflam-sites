@@ -122,6 +122,47 @@ function ticket(ph) { return (ph.P.cards || []).map(function (c) { return c.card
   check('device 1 let go when device 2 called, so a phone that joins gets no old ticket from it', r.one.h.G.status === 'setup' && /another device/.test(errBar(r.one)), [r.one.h.G.status, errBar(r.one)]);
   check('device 2 did not', r.two.h.G.status === 'running', r.two.h.G.status);
 
+  print('\nB9. End game on device 1 while device 2 runs the room');
+  function wake1() { (BUS['vp-' + CODE] || []).forEach(function (s) { if (s.who === 'one') s.live = true; }); }
+  r = await takeover({ asleep: true }); live = ticket(r.ann); wake1();
+  check('control: device 1 still shows its old game', r.one.h.G.status === 'running', r.one.h.G.status);
+  at = LOG.length; r.one.h.tapEndGame(); await advance(1000); if (r.one.h.G.status === 'running') r.one.h.tapEndGame(); await advance(2000);
+  check('nothing is sent to the TV or the phones', roomTalk('one', at).length === 0, roomTalk('one', at));
+  check('the night stays open on the server, and device 2\'s draw is not finished', liveNight() === 1 && !DB.vp_bingo_draws[1].finished_at, [liveNight(), DB.vp_bingo_draws[1].finished_at]);
+  check('device 1 is on its setup screen and says why', r.one.h.G.status === 'setup' && /another device/.test(errBar(r.one)), [r.one.h.G.status, errBar(r.one)]);
+  check('the phone still holds the live ticket', ticket(r.ann) === live, [live, ticket(r.ann)]);
+  check('signing out on device 1 later cannot close the live night: its record of the night is dropped', r.one.forgot === DB.vp_sessions[0].id, r.one.forgot);
+  (function () {
+    var src = readFile('venueplay/app/vp-session.js'), i = src.indexOf('  function forgetSession('), list = [{ id: 'a' }, { id: 'b', closing: true }], mine = { a: true, b: true };
+    if (i < 0) { check('vp-session.js forgets one night and leaves the rest', false, 'no forgetSession'); return; }
+    var fn = src.slice(i, src.indexOf('\n  }\n', i) + 5);
+    new Function('_mine', 'readOpenSessions', 'writeOpenSessions', fn + 'forgetSession("a");')(mine, function () { return list; }, function (l) { list = l; });
+    check('vp-session.js forgets one night and leaves the rest', JSON.stringify([list, mine]) === '[[{"id":"b","closing":true}],{"b":true}]' && /\n    forgetSession: forgetSession,/.test(src), [list, mine]);
+  })();
+  await call(r.two, 1);
+  check('device 2 calls the next number', r.two.h.G.idx === 3 && !r.two.h.G.halt, [r.two.h.G.idx, r.two.h.G.halt]);
+
+  r = await takeover({ asleep: true }); wake1();
+  SLOW['/host/bingo/deal'] = 1500; at = LOG.length; r.one.h.tapEndGame(); await advance(700); r.one.h.tapEndGame(); await advance(3000); SLOW = {};
+  check('a slow answer: the second tap waits for it, and still ends nothing', roomTalk('one', at).length === 0 && liveNight() === 1 && r.one.h.G.status === 'setup', [roomTalk('one', at), liveNight()]);
+  r = await takeover({ asleep: true }); wake1();
+  r.one.h.G.claims = [{ pid: 'p', name: 'Bob', cardNo: 1 }]; SLOW['/host/bingo/deal'] = 1500; at = LOG.length; r.one.h.tapEndGame(); await advance(1000); r.one.h.tapEndGame(); await advance(3000); SLOW = {};
+  check('the same with a claim waiting on device 1', roomTalk('one', at).length === 0 && liveNight() === 1 && r.one.h.G.status === 'setup', [roomTalk('one', at), liveNight(), r.one.h.G.status]);
+
+  r = await takeover({ only: true }); at = LOG.length; r.one.h.tapEndGame(); await advance(1000);
+  check('CONTROL: his own live game: the first tap on End game only arms it', r.one.h.G.status === 'running' && kinds('one', at).indexOf('idle') < 0 && /Tap again/.test(r.one.h.$('endGameBtn').textContent), [r.one.h.G.status, r.one.h.$('endGameBtn').textContent]);
+  r.one.h.tapEndGame(); await advance(1000);
+  check('CONTROL: the second ends it: ads on the TV, night closed', r.one.h.G.status === 'setup' && kinds('one', at).indexOf('idle') >= 0 && liveNight() === 0, [r.one.h.G.status, liveNight()]);
+  r = await takeover({ only: true }); r.one.h.G.claims = [{ pid: 'p', name: 'Bob', cardNo: 1 }]; at = LOG.length; r.one.h.tapEndGame(); await advance(1000);
+  var warned = r.one.h.G.status === 'running'; r.one.h.tapEndGame(); await advance(1000);
+  check('CONTROL: his own live game with a claim waiting: warned, then ended', warned && r.one.h.G.status === 'setup' && kinds('one', at).indexOf('idle') >= 0, [warned, r.one.h.G.status]);
+  r = await takeover({ only: true, finish: true }); at = LOG.length; r.one.h.tapEndGame(); await advance(1000); r.one.h.tapEndGame(); await advance(1000);
+  check('CONTROL: a game he finished himself (its draw is finished too) still ends the night', kinds('one', at).indexOf('idle') >= 0 && liveNight() === 0 && errBar(r.one) === '', [kinds('one', at), liveNight(), errBar(r.one)]);
+  r = await takeover({ only: true, finish: true }); await reload(r.one);
+  check('CONTROL: and comes back after a reload', r.one.h.G.status === 'running' && r.one.h.G.won === true && errBar(r.one) === '', [r.one.h.G.status, r.one.h.G.won]);
+  r = await takeover({ only: true }); SLOW['/host/bingo/deal'] = DEAD; at = LOG.length; r.one.h.tapEndGame(); await advance(700); r.one.h.tapEndGame(); await advance(5000); SLOW = {};
+  check('CONTROL: the server not answering: End game still ends', r.one.h.G.status === 'setup' && kinds('one', at).indexOf('idle') >= 0, [r.one.h.G.status, kinds('one', at)]);
+
   print('');
   print(PASS + ' passed, ' + FAILN + ' failed');
   if (FAILN) throw new Error(FAILN + ' check(s) failed');

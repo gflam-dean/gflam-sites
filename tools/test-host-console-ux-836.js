@@ -65,14 +65,14 @@ function el(id) {
 /* ============================================================ 1. bingo End game */
 section('1. bingo console: End game asks first');
 (function () {
-  var src = lift(BINGO, 'tapEndGame', 'bingo index.html') + lift(BINGO, 'endArmReset', 'bingo index.html') +
+  var src = lift(BINGO, 'tapEndGame', 'bingo index.html') + lift(BINGO, 'endIfOurs', 'bingo index.html') + lift(BINGO, 'endArmReset', 'bingo index.html') +
             constLine(BINGO, /var END_ARM_MS=\d+, END_BOUNCE_MS=\d+, END_LABEL="[^"]*";/);
   function rig(claims, won) {
     var C = clock(), btn = el('endGameBtn'); btn.textContent = 'End game / Back to ads';
     var W = { C: C, btn: btn, ended: 0, G: { claims: claims || [], won: !!won, _endArmed: 0, _endBtnT: 0 } };
     try {
       var f = new Function('W', 'var G=W.G; function $(i){ return W.btn; } var Date={ now:function(){ return W.C.now; } };' +
-        'function setTimeout(f,m){ return W.C.setTimeout(f,m); } function clearTimeout(i){ W.C.clearTimeout(i); } function endGame(){ W.ended++; }' +
+        'function setTimeout(f,m){ return W.C.setTimeout(f,m); } function clearTimeout(i){ W.C.clearTimeout(i); } function endGame(){ W.ended++; } var OURS_ASK_MS=3000; function ifStillOurs(f){ f(); }' +   // the server says yes: tools/test-bingo-old-device-29dec.js runs the no
         src + ';return { tap:tapEndGame };');
       W.api = f(W);
     } catch (e) { W.api = { tap: function () { throw e; } }; W.err = String(e); }

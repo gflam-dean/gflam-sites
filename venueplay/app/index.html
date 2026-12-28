@@ -2373,6 +2373,7 @@
   }
   function leaveDeadGame(){
     clearCallGuards();
+    if(G.sessionId && window.VP && VP.forgetSession) VP.forgetSession(G.sessionId);   // or signing out here would close the live night
     G.status="setup"; G.sessionId=null; G.joinCode=null; G.drawId=null; G.reportId=null; G.undo=null; G.halt=null;
     G.claims=[]; G.claimIdx=-1; G.lastWins=[]; G.won=false; G.callerWin=null; G.draw=[]; G.idx=-1; G.called={};
     endArmReset();
@@ -4273,8 +4274,11 @@
   }
   document.addEventListener("click", endArmOther, true);
   function tapEndGame(){
-    if(G.claims && G.claims.length && !G.won){ endGame(); return; }
     var now=Date.now();
+    if(G._endWait && now-G._endWait<OURS_ASK_MS) return;   // the second tap is waiting for the server's word
+    /* THE FIRST TAP ASKS whether this is still the room's game (audit B9), so the answer is in before the second. */
+    if(!G._endArmed && !G._endAsked) ifStillOurs(function(){});
+    if(G.claims && G.claims.length && !G.won){ if(G._endAsked) endIfOurs(); else endGame(); return; }
     if(!G._endArmed || (now-G._endArmed)>END_ARM_MS){
       G._endArmed=now;
       var b=$("endGameBtn"); if(b) b.textContent="Tap again to end game";
@@ -4284,8 +4288,9 @@
     }
     if((now-G._endArmed)<END_BOUNCE_MS) return;
     endArmReset();
-    endGame();
+    endIfOurs();
   }
+  function endIfOurs(){ G._endWait=Date.now(); ifStillOurs(function(){ G._endWait=0; endGame(); }, END_ARM_MS); }
   function endGame(){
     if(G.undo) undoNewGame(true);   // a new game with nothing called never happened: end the last real one
     /* A CONFIRMED WINNER MUST NOT BE LOST BY ENDING THE NIGHT.
