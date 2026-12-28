@@ -1051,8 +1051,10 @@ async function vpaFlaggedSignupAlert(env, rowId) {
 }
 
 /* ------------------------------ /checkout ------------------------------ */
-/* The one public answer for an account whose standing must not be told to whoever typed its email (review round 2, 18 Dec 2026). */
-const VPA_ACCOUNT_NEUTRAL = 'There is already a venueplay account with this email. Sign in at venueplay.com.au/app to see what to do next, or email hello@venueplay.com.au. Nothing has been charged.';
+/* The one public answer for an account whose standing must not be told to whoever typed its email (review round 2, 18 Dec 2026).
+   Since A9-S2 (28 Dec 2026) it is the answer for EVERY account already on that email (comp, invoice, no card, held, live, left),
+   so it carries the two ways on the old per-kind words gave: sign in, or email us for a different venue or a moved pub. */
+const VPA_ACCOUNT_NEUTRAL = 'There is already a venueplay account with this email. Sign in at venueplay.com.au/app to see what to do next. If this is for a different venue, or you have moved pubs, email hello@venueplay.com.au. Nothing has been charged.';
 async function handleCheckout(request, env, json) {
   /* Public on purpose, so a script could fill the table, Stripe and Dean's inbox (INBOX 846). Two durable limits per network, as the
      other public forms have. */
@@ -1095,6 +1097,16 @@ async function handleCheckout(request, env, json) {
 
   if (email.indexOf('@') === -1 || !venues.length) {
     return json({ error: 'Missing contact email or venue details.' }, 400);
+  }
+  /* THE EMAIL AND MOBILE, CHECKED HERE TOO (audit 20 Dec 2026, S3; A9 28 Dec). Only the page checked them, so a post with
+     "@" for an email or "call me maybe" for a mobile made a lead and a Stripe customer. The same rules as /start and the
+     host sign-up (vpaSignupEmailOk, vpaNormaliseMobileAU + vpaIsAuMobileE164): the mobile is the only way to sign in, so a
+     landline or a made-up number is refused before anything is saved. The words are the page's own. */
+  if (!vpaSignupEmailOk(email)) {
+    return json({ error: 'Please enter a valid contact email.' }, 400);
+  }
+  if (!vpaIsAuMobileE164(vpaNormaliseMobileAU(helpLine(b.mobile, 40)))) {
+    return json({ error: 'Please enter a valid Australian mobile (starts 04).' }, 400);
   }
   /* THE SIGNUP TICK, AS A FACT (audit 20 Oct 2026, C5). The tick (the Terms and Privacy Policy,
      and "our venue is responsible for its gaming compliance") was checked only in the browser,
@@ -1278,44 +1290,22 @@ async function handleCheckout(request, env, json) {
   /* AN ACCOUNT WITH NO CARD YET IS STILL AN ACCOUNT (B4). A prospect HQ set up, a free start, a comp or demo venue, an account
      billed by invoice: live, no subscription. Signing up here made a SECOND account on the same login, with a 3 day trial and
      a welcome saying the first month went with the earlier account. The comment above always meant this guard to catch it.
-     Nothing is written and Stripe is never asked. Each kind is told what will really happen (review 18 Dec 2026, S1): an
-     invoiced account is not told to add a card, and a prospect on hold past its 90 days (or purged), which /add-card would
-     answer "on hold", is told to email us. A public page: no phone number. */
+     Nothing is written and Stripe is never asked. (Each kind used to get its own words, review 18 Dec 2026, S1; they named
+     the venue and its plan to whoever typed the email, so since A9-S2 every kind gets the one neutral answer below.) */
   const noCard = !live && sameEmail.filter(function (a) {
     return !a.stripe_subscription_id && !VPA_LEFT[String(a.status || '')] && String(a.status || '') !== 'pending';
   })[0];
-  if (noCard) {
-    const nm = noCard.venue_name ? ' (' + noCard.venue_name + ')' : '';
-    const other = 'If this is for a different venue, email hello@venueplay.com.au and we will set it up with you.';
-    let words;
-    if (String(noCard.status) === 'comp') {
-      words = 'That email already has a venueplay account' + nm + ', and it is on us, so there is nothing to sign up for. Sign in at venueplay.com.au/app to play. ' + other;
-    } else if (noCard.bill_by_invoice === true) {
-      words = 'That email already has a venueplay account' + nm + ', paid by invoice, so there is no need to sign up again. '
-        + 'To add another venue, sign in at venueplay.com.au/app and use Add a venue, so it all stays on one invoice. Nothing has been charged.';
-    } else {
-      let held = null;
-      try { const prow = await vpaProspectRowFor(env, 'founding_id', noCard.id); held = prow ? await vpbProspectHeld(env, prow, Date.now()) : null; } catch (e) { held = null; }
-      words = held
-        ? VPA_ACCOUNT_NEUTRAL   /* on hold: its standing is not said on a public page (round 2) */
-        : 'That email already has a venueplay account' + nm + ', so there is no need to sign up again. '
-          + 'To keep playing, add your card to that account: sign in at venueplay.com.au/app and open Account, or use the Add my card button in the email we sent you. '
-          + 'Nothing has been charged. If this is for a different venue, email hello@venueplay.com.au and we will sort it out.';
-    }
-    return json({ error: words, existing_account: true, no_card: true }, 409);
-  }
-  if (live) {
-    /* THREE THINGS THEY MIGHT ACTUALLY BE DOING, and the message has to cover all three or it
-       reads as a wall. They are adding a second venue to a group; they are signing up twice by
-       mistake; or they have moved pubs and are using the same address for the new one, which is
-       the one case where "add a venue" is the WRONG advice, because they do not want their old
-       pub on their new bill. */
-    return json({ error: 'That email already has a venueplay account with billing set up'
-      + (live.venue_name ? ' (' + live.venue_name + ')' : '') + '. '
-      + 'If this is another venue for the same group, sign in and use Add a venue, so it all '
-      + 'stays on one bill. If you have moved to a new venue and that account belongs to the old '
-      + 'one, email hello@venueplay.com.au and we will move things across for you.',
-      existing_account: true }, 409);
+  /* ONE ANSWER FOR EVERY ACCOUNT THAT IS ALREADY THERE (audit 28 Dec 2026, A9-S2). This page is public and the email is
+     whatever a stranger typed: the comp, invoice and card answers each named the venue on that login and said how it pays
+     ("on us", "paid by invoice", "billing set up"), so anyone could look up a venue manager's address and learn the pub and
+     its plan. Now a comp, an invoiced, a no-card, a held and a live account all get the same words, the same 409 and the
+     same two fields; the held-prospect lookup the no-card answer used to make is gone. What to do next is on their Account
+     page after sign-in; hello@ is the way out for a different venue or a moved pub. Nothing is written and no Checkout is made.
+     NOT YET TIMING-EVEN (review 28 Dec 2026, S-1): a CANCELLED account with a Stripe customer still costs one extra database
+     read (payment_disputed) and one Stripe call (vpbOwingBills) in the loop above, so it can answer later than the others. The
+     body is the same; the time is not. Follow-up row: run those two checks only after a sign-in, or for every email alike. */
+  if (noCard || live) {
+    return json({ error: VPA_ACCOUNT_NEUTRAL, existing_account: true }, 409);
   }
 
   // 1) Save the lead (status 'pending' until the card is added). For a group we
@@ -5747,6 +5737,12 @@ async function vpsSendCodeText(env, e164, code, idPrefix) {
     return { ok: !!(res && res.ok) };
   } catch (e) { return { ok: false }; }
 }
+/* A sign-up email, the one rule for /start, the host sign-up and /checkout (A9, 28 Dec 2026). Already trimmed and lower case.
+   No comma, semicolon, bracket, quote or backslash: an address is read back in a PostgREST or=() filter. */
+function vpaSignupEmailOk(email) {
+  email = String(email || '');
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !/[,;()\\"]/.test(email) && email.length <= 200;
+}
 /* What they typed, checked. Returns { error } or the clean five. */
 function vpsStartFields(b) {
   const venue = helpLine(b.venue, 120);
@@ -5763,7 +5759,7 @@ function vpsStartFields(b) {
   if (!name) return { error: 'Enter your name.', field: 'name' };
   if (!vpaIsAuMobileE164(mobile)) return { error: 'Enter your mobile (04...). We text your code to it.', field: 'mobile' };
   // No comma, semicolon, bracket, quote or backslash: an address is read back in a PostgREST or=() filter below.
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || /[,;()\\"]/.test(email) || email.length > 200) return { error: 'Enter your email.', field: 'email' };
+  if (!vpaSignupEmailOk(email)) return { error: 'Enter your email.', field: 'email' };
   return { venue: venue, postcode: postcode, state: state, entity: entity, name: name, mobile: mobile, email: email };
 }
 /* PUB OR CLUB, as the card sign-up asks it: a club is non_profit (paid entry opens by state, vpaPaidEntryDefault), a pub
@@ -6473,7 +6469,7 @@ function vhsFields(b) {
   if (!name) return { error: 'Enter your name.', field: 'name' };
   if (!vpaIsAuMobileE164(mobile)) return { error: 'Enter your mobile (04...). We text your code to it.', field: 'mobile' };
   if (!business) return { error: 'Enter your name or business name. It is shown on the TV.', field: 'business' };   // the form's own words (12 Dec 2026)
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || /[,;()"\\]/.test(email) || email.length > 200) return { error: 'Enter your email.', field: 'email' };
+  if (!vpaSignupEmailOk(email)) return { error: 'Enter your email.', field: 'email' };
   const src = VHS_SOURCES.indexOf(String(b.src || '')) >= 0 ? String(b.src) : 'hosts';
   return { name: name, mobile: mobile, business: business, email: email, src: src };
 }

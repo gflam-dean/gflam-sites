@@ -146,8 +146,10 @@ var r2 = signup({ prior: [{ id: 'old', venue_name: 'GFLAM GROUP PTY LTD', contac
    missing that field quietly stops the guard firing and every check here passes. */
 check('already has billing: refused', !!(r2 && r2.body && r2.body.error), r2 && r2.body);
 check('already has billing: NO second subscription opened', sent === null, sent);
-check('already has billing: told which account, and what to do instead',
-  /GFLAM GROUP PTY LTD/.test(r2.body.error || '') && /Add a venue/.test(r2.body.error || ''), r2.body.error);
+/* RE-PINNED (A9-S2, 28 Dec 2026): this is a public page, so the answer no longer names the account or says it has billing;
+   it says sign in, or email us. It names no venue at all. */
+check('already has billing: told to sign in or email us, and the venue on that login is NOT named',
+  /Sign in at venueplay\.com\.au\/app/.test(r2.body.error || '') && /hello@venueplay\.com\.au/.test(r2.body.error || '') && !/GFLAM GROUP/i.test(r2.body.error || '') && !/billing set up/.test(r2.body.error || ''), r2.body.error);
 check('already has billing: answers 409, not a 500', r2.status === 409, r2.status);
 /* And nothing is written down. The guard used to sit BELOW the insert, so every refused
    duplicate left a pending row behind, accumulating fastest on exactly the venue confused
@@ -267,10 +269,11 @@ check('moved pubs: not flagged as returning', sent['subscription_data[metadata][
 /* Same person, same login, second bill. Still refused: this is the fault the guard is for. */
 var m2 = signup({ email: 'pat@theoldpub.com.au', mobile: '0400000000', prior: [OLD_PUB] });
 check('same email with billing: still refused', !!(m2.body && m2.body.error), m2.body);
+/* RE-PINNED (A9-S2): the one neutral answer still covers a move and another venue, pointing at hello@ and sign-in. */
 check('same email: the message covers a move, not just "add a venue"',
-  /moved to a new venue/i.test(m2.body.error || ''), m2.body.error);
-check('same email: it also covers a group adding another venue',
-  /Add a venue/.test(m2.body.error || ''), m2.body.error);
+  /moved pubs/i.test(m2.body.error || '') && /hello@venueplay\.com\.au/.test(m2.body.error || ''), m2.body.error);
+check('same email: it also covers a group adding another venue (a different venue: email us; or sign in)',
+  /different venue/.test(m2.body.error || '') && /Sign in/.test(m2.body.error || ''), m2.body.error);
 
 /* A shared mobile must not cost the new venue its month either. Their own email has never
    been here, so nothing about them is "returning". */
