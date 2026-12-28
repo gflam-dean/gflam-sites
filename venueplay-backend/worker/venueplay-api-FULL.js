@@ -862,22 +862,22 @@ export default {
         await vpaAudit(env, actor, 'auto_archive_run', null,
           { archived: res.archived.length, checked: res.checked });
       }
-      /* The day-before warning rides the same trigger. Kept separate from the archive
-         sweep and in its own try, because a venue must still be told its last day is
-         tomorrow on a night when the archive sweep has thrown. */
-      try {
-        const last = await vpaLastDaySweep(env);
-        await vpaAudit(env, actor, 'last_day_sweep_ran', null,
-          { sent: last.sent, checked: last.checked, why: (last.why || []).slice(0, 12) });
-      } catch (e2) {
-        await vpaAudit(env, actor, 'last_day_sweep_failed', null,
-          { error: String((e2 && e2.message) || e2).slice(0, 300) }).catch(() => {});
-      }
     } catch (e) {
       // A failed sweep must never take the Worker down. Nothing here is urgent:
       // a venue that should have been archived tonight can be archived tomorrow.
       try { await vpaAudit(env, actor, 'auto_archive_failed', null,
                            { error: String((e && e.message) || e).slice(0, 300) }); } catch (e2) {}
+    }
+    /* The day-before warning rides the same trigger, OUTSIDE the archive's try (audit 28 Dec 2026, A12-3: it sat inside it, so
+       an archive sweep that threw sent no last-day email that hour). A venue must still be told its last day is tomorrow on a
+       night when the archive sweep has thrown. */
+    try {
+      const last = await vpaLastDaySweep(env);
+      await vpaAudit(env, actor, 'last_day_sweep_ran', null,
+        { sent: last.sent, checked: last.checked, why: (last.why || []).slice(0, 12) });
+    } catch (e2) {
+      await vpaAudit(env, actor, 'last_day_sweep_failed', null,
+        { error: String((e2 && e2.message) || e2).slice(0, 300) }).catch(() => {});
     }
     /* The screen history check (migration 114) rides the same trigger, OUTSIDE the archive's try,
        so a venue's screen is still checked on a night when either sweep above has thrown. */
@@ -8963,6 +8963,11 @@ async function vpaSmsRecordOptOut(env, toE164, venueId) {
   if ((await vpaSmsOptOutState(env, toE164)) === 'yes') return;
   await vpaAudit(env, { actorId: null, label: 'Mobile Message (opted out)' }, VPA_SMS_OPTOUT_ACTION, 'sms:' + toE164, { venue_id: venueId || undefined, to_last3: String(toE164).slice(-3) });
 }
+/* Did a failed send DEFINITELY reach nobody (review of A12-6, 28 Dec 2026)? Blocked, a 4xx, no provider, never attempted, or a
+   2xx that names a failure. A 5xx, a 2xx whose body could not be read and no answer at all may have been delivered. */
+function vpaSmsDefiniteNo(r) {
+  return !!(r && !r.ok) && (!!r.blocked || /^(4\d\d\b|no provider|opted out|backup cannot carry|2\d\d (?!success)[a-z])/.test(String(r.status)));
+}
 /* One text. { ok, id, provider } or { ok:false, blocked?, status }. Mobile Message first, ClickSend only as a backup. */
 /* opts.noBackup (host nudge texts only, review S1 19 Dec 2026): a Mobile Message failure sends nothing. The ClickSend backup cannot carry
    the opt-out link ("Reply STOP" cannot work from a business-name sender), so a text that needs one is never sent by it. No option: as ever. */
@@ -9043,6 +9048,29 @@ async function vpaAutopilotProspectNudgeSms(request, env, json) {
   if (ncOn !== false && (purpose !== 'yes_reply' || ncOn !== true || await vpaNcDetailsSent(env, venueId, 'text'))) {
     return await refuse((p.name || 'That venue') + " is on Don't contact in HQ (or it could not be read), so no text was sent.", 409, { no_contact: true });
   }
+  /* ONCE PER STEP (audit 28 Dec 2026, A12-6): only the never path claimed its step, so a text that went while the Mac lost the answer
+     (sleep, wifi, a slow Worker) was posted again and went twice. Now every step is claimed before the send, the 'yes' reply's once.
+     Asked before the quiet, tapped and stop-list checks: a text already sent is answered as sent (so the Mac marks it, never stops the
+     venue). Don't contact still refuses first. A claim
+     that was never confirmed (the provider did not answer) holds for a day: it may have gone. */
+  const once = never ? null : 'nudge-text:' + (purpose === 'yes_reply' ? 'yes_reply' : vpaLinkStep(b.step, 'day3')) + ':' + venueId;
+  if (once) {
+    const done = await vpaMrGet(env, 'vp_admin_audit', 'action=in.(prospect_nudge_sms_claimed,prospect_nudge_sms_step_sent)&target=eq.' + encodeURIComponent(once) + '&select=action,detail,created_at&order=created_at.desc&limit=10');
+    if (!done.ok) return json({ error: 'Could not check whether this text already went, so nothing was sent. It stays queued.', held: true }, 503);
+    const went = done.rows.find((x) => x.action === 'prospect_nudge_sms_step_sent');
+    if (went) return json({ ok: true, to_last3: (went.detail && went.detail.to_last3) || '', purpose: purpose, already: true });
+    /* The claim could not be marked afterwards: the venue's own 'sent' row (written separately) says it went. */
+    if (done.rows.length) {
+      const log = await vpaMrGet(env, 'vp_admin_audit', 'action=eq.prospect_nudge_sms_sent&target=eq.' + encodeURIComponent('venue:' + venueId) + '&select=detail&order=created_at.desc&limit=20');
+      if (!log.ok) return json({ error: 'Could not check whether this text already went, so nothing was sent. It stays queued.', held: true }, 503);
+      const row = log.rows.find((x) => x.detail && x.detail.once === once);
+      if (row) return json({ ok: true, to_last3: row.detail.to_last3 || '', purpose: purpose, already: true });
+    }
+    /* UNCONFIRMED (the provider gave no clear answer): HELD for a day, never answered as refused (the Mac would mark it not sent
+       for good over a short outage), then tried once more. Two that were never confirmed: no third. */
+    if (done.rows.length >= 2) return json({ error: 'This text was tried twice and never confirmed, so it is not sent again. Check HQ audit and the Mobile Message sent log.', refused: true }, 400);
+    if (done.rows.some((x) => !(Date.now() - Date.parse(x.created_at) > 86400000))) return json({ error: 'This text may already have gone (a send was started and never confirmed). It is held for a day, then tried once more.', held: true }, 503);
+  }
   if (!vpaQuietProspect(p)) return await refuse('Somebody at ' + (p.name || 'the venue') + ' has signed in since, so no text was sent.');
   const to = vpaNormaliseMobileAU(p.mobile || p.phone || '');
   if (!vpaIsAuMobileE164(to)) return await refuse('There is no mobile on file for them, so no text was sent.', 400);
@@ -9087,8 +9115,17 @@ async function vpaAutopilotProspectNudgeSms(request, env, json) {
   const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
   const smsTag = vpaLinkTag('text', vpaLinkStep(b.step, purpose === 'yes_reply' ? 'signup' : 'day3'));   // which message (16 Nov 2026)
   const body = vpaFillDays(vpaOnbSmsWords(text, stopUrl), vpaDaysLeft(minted.expiresAt, Date.now()), minted.expiresAt).replace('{link}', minted.short ? vpaTagUrl(vpaShortSigninUrl(site, token), smsTag) : vpaOneClickUrl(site, token, p.email));   // before 175: the long link
+  if (once && !(await vpaAudit(env, actor, 'prospect_nudge_sms_claimed', once, { venue_id: venueId, step: b.step || undefined }))) {
+    if (!minted.short) await vpaProspectRetireLink(env, await vpaSigninTokenHash(token));
+    return json({ error: 'Could not record the text before sending, so nothing was sent. It stays queued.', held: true }, 503);
+  }
+  const settle = async (action, detail) => {
+    if (once) await vpaPatch(env, 'vp_admin_audit', 'action=eq.prospect_nudge_sms_claimed&target=eq.' + encodeURIComponent(once), { action: action, detail: Object.assign({ venue_id: venueId, step: b.step || undefined }, detail) }).catch(() => null);
+  };
   let r;
-  try { r = await vpaSendSms(env, to, body, (purpose === 'yes_reply' ? 'yes-' : 'nudge-') + venueId.slice(0, 8)); } catch (_) { r = { ok: false }; }
+  try { r = await vpaSendSms(env, to, body, (purpose === 'yes_reply' ? 'yes-' : 'nudge-') + venueId.slice(0, 8)); } catch (_) { r = { ok: false, status: 'unreachable' }; }
+  if (r.ok) await settle('prospect_nudge_sms_step_sent', { to_last3: to.slice(-3) });
+  else if (vpaSmsDefiniteNo(r)) await settle('prospect_nudge_sms_released', { status: String(r.status || '') });   // a definite no: nothing reached them
   if (!r.ok && r.blocked) {
     if (!minted.short) await vpaProspectRetireLink(env, await vpaSigninTokenHash(token));   // never the prospect's one link
     await vpaSmsRecordOptOut(env, to, venueId);
@@ -9097,9 +9134,9 @@ async function vpaAutopilotProspectNudgeSms(request, env, json) {
   if (!r.ok) {
     if (!minted.short) await vpaProspectRetireLink(env, await vpaSigninTokenHash(token));   // never the prospect's one link
     await vpaAudit(env, actor, 'prospect_nudge_sms_refused', 'venue:' + venueId, { reason: 'provider ' + (r.status || 'unreachable') });
-    return json({ error: 'The text did not send (the SMS provider said ' + (r.status || 'nothing') + '). Nothing reached them.' }, 502);
+    return json({ error: 'The text did not send (the SMS provider said ' + (r.status || 'nothing') + '). ' + (!once || vpaSmsDefiniteNo(r) ? 'Nothing reached them.' : 'It may have reached them, so it is held.') }, 502);
   }
-  await vpaAudit(env, actor, 'prospect_nudge_sms_sent', 'venue:' + venueId, { name: p.name, to_last3: to.slice(-3), id: r.id || undefined, purpose: purpose });
+  await vpaAudit(env, actor, 'prospect_nudge_sms_sent', 'venue:' + venueId, { name: p.name, to_last3: to.slice(-3), id: r.id || undefined, purpose: purpose, once: once || undefined });
   if (neverLock) await vpaAudit(env, actor, 'prospect_never_sms_sent', neverLock, { venue_id: venueId, step: b.step, name: p.name, to_last3: to.slice(-3) });
   return json({ ok: true, to_last3: to.slice(-3), purpose: purpose });
 }
@@ -12551,13 +12588,13 @@ async function vpaSendSigninLink(env, authUserId, venueId, opts) {
   if (placeholder) {
     let prow = null, vrow = null;
     try { const pr = await vpaSelect(env, 'vp_prospects', 'venue_id=eq.' + encodeURIComponent(pick.venue_id) + '&select=source&limit=1'); prow = pr && pr[0]; } catch (_) { prow = null; }
-    try { const vv = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(pick.venue_id) + '&select=id,founding_id&limit=1'); vrow = vv && vv[0]; } catch (_) { vrow = null; }
+    try { const vv = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(pick.venue_id) + '&select=id,founding_id,au_state,postcode&limit=1'); vrow = vv && vv[0]; } catch (_) { vrow = null; }
     try { textTo = await vpaProspectVerifiedMobile(env, prow, vrow); } catch (_) { textTo = null; }
     if (!textTo) return { ok: false, reason: 'no_email_no_mobile' };
     const last3 = textTo.slice(-3);
     if (!(vpaHasMobileMessage(env) || vpaHasClickSend(env))) return { ok: false, reason: 'sms_off', mobile_last3: last3 };
     if (await vpaSmsOptedOut(env, textTo)) return { ok: false, reason: 'opted_out', mobile_last3: last3 };
-    const nowT = Date.now(), atT = vpaSmsAllowedAt(nowT);
+    const nowT = Date.now(), atT = vpaSmsAllowedAt(nowT, vpaSendState(vrow));
     if (atT > nowT) return { ok: false, reason: 'sms_hours', mobile_last3: last3, when: vpaBrisbaneTime(atT) };
   }
   let windowEnd = null, restart = false;
@@ -12840,27 +12877,33 @@ async function vpaProspectLinkEndedTicket(env, r) {
  *   - through Mobile Message (ClickSend only as a backup), only while PROSPECT_SMS_ON is "on"; off, the email
  *     still goes and HQ is told no text went. A number that opted out is never texted (vpaSmsOptedOut)
  *   - from venueplay, says who it is from, carries Mobile Message's opt-out link ({optout}), no long dash
- *   - 9am to 8pm Brisbane, never a Sunday (vpaSmsAllowedAt). Outside those hours it is QUEUED for the next
+ *   - 9am to 8pm on the venue's clock, never a Sunday (vpaSmsAllowedAt). Outside those hours it is QUEUED for the next
  *     allowed time (vp_signin_texts, migration 152) and HQ is shown when; the hourly trigger sends it
  *     (vpaSigninTextSweep), making its link at that moment, still ending with the email's. Before migration
  *     152 there is no queue: nothing is queued, the email has gone, and HQ is told to press again after 9am.
  * Recorded in vp_admin_audit: signin_text_sent / signin_text_queued / signin_text_failed.
  * ======================================================================== */
-const VPA_SMS_FIRST_HOUR = 9, VPA_SMS_LAST_HOUR = 20;   // 9am to 8pm Brisbane, the follow-up text's hours
-/* The first moment at or after ms a text may go: 9am to 8pm Brisbane, never a Sunday, never a closed date.
+const VPA_SMS_FIRST_HOUR = 9, VPA_SMS_LAST_HOUR = 20;   // 9am to 8pm on the venue's clock, the follow-up text's hours
+/* The first moment at or after ms a text may go: 9am to 8pm on the VENUE'S clock, never a Sunday there, never a closed date.
+   THE VENUE'S CLOCK (audit 28 Dec 2026, A12-5): this was Brisbane for every state, so a Perth venue could be texted at 7am and
+   a Sydney one at 9:59pm in summer. `state` is the venue's (vpaSendState); none, or one we do not know, is Brisbane's clock.
    A CLOSED DATE (VPA_CLOSED_DATES, full audit 18 Dec 2026, B1): the sign-in texts ignored the list, so with it set a text due
-   on Christmas morning still went at 9am Christmas morning. Now a Brisbane calendar day on the list is skipped, as every other
+   on Christmas morning still went at 9am Christmas morning. Now a calendar day on the list is skipped, as every other
    automatic text does (vpaSendOpen). No date listed = no change. Up to 60 days ahead, so a long closure still lands. */
-function vpaSmsAllowedAt(ms) {
+function vpaSmsAllowedAt(ms, state) {
+  const tz = vpaSendTz(state);
   let t = Number(ms);
-  for (let i = 0; i < 60; i++) {
-    const d = new Date(t + VPA_BNE_MS), h = d.getUTCHours(), dow = d.getUTCDay();
-    const day = d.toISOString().slice(0, 10), open = dow !== 0 && !vpaClosedOn(day);
-    if (open && h >= VPA_SMS_FIRST_HOUR && h < VPA_SMS_LAST_HOUR) return t;
-    const nine = vpaBneDayStartMs(day) + VPA_SMS_FIRST_HOUR * 3600000;
-    t = (open && h < VPA_SMS_FIRST_HOUR) ? nine : nine + 86400000;
+  for (let i = 0; i < 24 * 61; i++) {
+    const p = vpaSendLocal(tz, t);
+    if (p.wd !== 'Sun' && !vpaClosedOn(p.ymd) && p.h >= VPA_SMS_FIRST_HOUR && p.h < VPA_SMS_LAST_HOUR) return t;
+    t += 3600000 - (p.m * 60 + p.s) * 1000 - (t % 1000);   // the venue's next local hour
   }
   return t;
+}
+/* The venue's state for that clock. null = none on file (Brisbane); undefined = the row could not be read. */
+async function vpaVenueSendState(env, venueId) {
+  const r = await vpaMrGet(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&select=au_state,postcode&limit=1').catch(() => null);
+  return (r && r.ok) ? vpaSendState(r.rows[0]) : undefined;
 }
 /* DEAN'S WORDING RULE (6 Nov 2026): never explain when the free month starts; say "This link is available for 90
    days." (urgency; 30 until Dean, 7 Nov 2026, 60 until 10 Nov), with the date. The number is the link's own, from the row that was made
@@ -12945,7 +12988,7 @@ async function vpaHqSigninText(env, actor, venueId, venueName, r) {
   if (!vpaSmsOn(env)) return { status: 'sms_off', mobile: target.mobile };
   if (await vpaSmsOptedOut(env, target.e164)) return { status: 'opted_out', mobile: target.mobile };
   const expiresMs = Date.parse(r.expires_at);
-  const now = Date.now(), at = vpaSmsAllowedAt(now);
+  const now = Date.now(), at = vpaSmsAllowedAt(now, await vpaVenueSendState(env, venueId));
   if (at <= now) {
     const s = await vpaSigninTextSend(env, r.auth_user_id, venueId, venueName, target, expiresMs);
     await vpaAudit(env, actor, s.ok ? 'signin_text_sent' : 'signin_text_failed', 'venue:' + venueId, { name: venueName, to_last3: last3, id: s.id || undefined, reason: s.ok ? undefined : String(s.status) });
@@ -12967,13 +13010,20 @@ async function vpaHqSigninText(env, actor, venueId, venueName, r) {
    once that has passed, or they are no longer on the venue's staff, it is dropped, never sent. */
 async function vpaSigninTextSweep(env, nowMs) {
   if (!vpaSmsOn(env)) return { sent: 0, off: true };
-  if (vpaSmsAllowedAt(nowMs) > nowMs) return { sent: 0, hours: false };
+  if (Object.keys(VPA_SEND_TZ).every((s) => vpaSmsAllowedAt(nowMs, s) > nowMs)) return { sent: 0, hours: false };   // no state is open: nothing to read
   let rows;
-  try { rows = await vpaSelect(env, 'vp_signin_texts', 'status=eq.queued&send_at=lte.' + encodeURIComponent(new Date(nowMs).toISOString()) + '&select=*&order=send_at.asc&limit=25'); }
+  try { rows = await vpaSelect(env, 'vp_signin_texts', 'status=eq.queued&send_at=lte.' + encodeURIComponent(new Date(nowMs).toISOString()) + '&select=*&order=send_at.asc&limit=100'); }
   catch (_) { return { sent: 0 }; }
   let sent = 0;
   const AUTO = { actorId: null, label: 'automatic (queued sign-in text)' };
+  let taken = 0;
   for (const q of rows || []) {
+    if (taken >= 25) break;
+    /* Each row on its own venue's clock (A12-5), asked before the claim: outside the hours there, or a venue that cannot be
+       read, stays queued for a later tick. The read looks past them (100 rows), so a held state does not fill the batch. */
+    const state = await vpaVenueSendState(env, q.venue_id);
+    if (state === undefined || vpaSmsAllowedAt(nowMs, state) > nowMs) continue;
+    taken++;
     const claim = await fetch(env.SUPABASE_URL + '/rest/v1/vp_signin_texts?id=eq.' + encodeURIComponent(q.id) + '&status=eq.queued', {
       method: 'PATCH', headers: Object.assign({}, vpaHeaders(env), { 'Prefer': 'return=representation' }), body: JSON.stringify({ status: 'sending' }) });
     const got = claim.ok ? await claim.json().catch(() => []) : [];
@@ -24633,7 +24683,7 @@ async function vpaFireCancelConfirm(env, opts) {
     const lead = typeof vpaLastDayLead === 'function' ? vpaLastDayLead(env) : 2;   // a test that lifts this function alone: as before
     const noWindow = away !== null && away > lead && opts.endTs
       && vpaNoWindowBeforeLastDay(opts.sendState || null, opts.timezone, nightTs, Date.now());
-    const lockDetail = (away !== null && (away <= lead || noWindow)) ? { ends: ends, day: day, name: opts.name || null,
+    const lockDetail = (away !== null && (away <= lead || noWindow)) ? { ends: ends, day: day, name: opts.name || null, end_ts: opts.endTs,
       why: noWindow ? 'cancelled with no send window left before the last day, so the goodbye went instead of the confirmation'
                     : 'cancelled with ' + away + ' day(s) left, so the goodbye went instead of the confirmation' } : null;
     const claim = lockDetail ? await vpaLastDayClaim(env, opts.venueId, 'system', lockDetail) : null;
@@ -24822,6 +24872,16 @@ async function vpaLastDayRecord(env, claim, delivered, refused, detail) {
     action: (refused.length && !delivered.length) ? 'venue_last_day_NOT_emailed' : 'venue_last_day_emailed',
     detail: Object.assign({}, detail, { accepted: delivered, refused: refused }) }).catch(() => {});
 }
+/* ONE WARNING PER CANCELLATION, NOT PER VENUE FOR EVER (audit 28 Dec 2026, A12-2): a venue told in March, that kept on and
+   cancelled again in September, was "already told" and went dark unwarned. A row counts only for the end date it was written
+   for (detail.end_ts, within a day). A row from before this has none when the cancel wrote it: it counts when written in the
+   two weeks before this end (or has no time at all), so nobody already told is told twice. */
+function vpaLastDayToldFor(row, endTs) {
+  const told = parseInt(row && row.detail && row.detail.end_ts, 10);
+  if (told > 0) return Math.abs(told - endTs) < 86400;
+  const at = Date.parse((row && row.created_at) || '');
+  return !isFinite(at) || endTs * 1000 - at < 14 * 86400000;
+}
 /* NO WINDOW LEFT BEFORE THE LAST DAY (review 1 SHOULD 6). True when the next moment Dean's send window opens at this
    venue (vpaSendAllowedAt, its state's clock) is already on its last day or after: a Monday last day cancelled after
    5pm on the Friday. The cancel then sends the goodbye at once instead of the plain confirmation, because the sweep
@@ -24871,8 +24931,8 @@ function vpaDaysBetween(aYmd, bYmd) {    // whole days from a to b, both YYYY-MM
    cancel_at_period_end as a flag and the date lives only on the subscription. Asking the
    source is also the only way to notice a date changed by hand in the Stripe dashboard.
 
-   Sends once. An audit row per venue is the lock, so an hourly trigger cannot send the
-   same venue the same warning twice. */
+   Sends once per cancellation. An audit row per venue and end date is the lock (vpaLastDayToldFor), so an hourly trigger
+   cannot send the same venue the same warning twice, and a venue that kept on and cancelled again is told again. */
 async function vpaLastDaySweep(env) {
   /* A SWEEP THAT RUNS AND SENDS NOTHING MUST NOT LOOK LIKE A CRON THAT NEVER FIRED.
      On 16 Sep the first hour of this was spent unable to tell those two apart, which is
@@ -24955,9 +25015,9 @@ async function vpaLastDaySweep(env) {
          hour's job now. */
       const already = await vpaMrGet(env, 'vp_admin_audit',
         'action=in.(venue_last_day_emailed,venue_last_day_NOT_emailed)&target=eq.'
-        + encodeURIComponent('venue:' + v.id) + '&select=id&limit=1').catch(() => null);
+        + encodeURIComponent('venue:' + v.id) + '&select=id,detail,created_at&order=created_at.desc&limit=20').catch(() => null);
       if (!already || !already.ok) { why.push(v.name + ': could not read whether already told, held'); continue; }
-      if (already.rows.length) { why.push(v.name + ': already told'); continue; }
+      if (already.rows.some((r) => vpaLastDayToldFor(r, endTs))) { why.push(v.name + ': already told'); continue; }
       /* DON'T CONTACT (Jobs row 248): no last-day email. Nothing is claimed, so it goes if the switch is turned off in time. */
       if (await vpaNcHolds(env, v.id)) { why.push(v.name + ": Don't contact is on (or could not be read), not emailed"); continue; }
       const to = await vpaAccountContacts(env, acct, v.id);
@@ -32795,7 +32855,7 @@ async function vpaSendStaffWelcomeSms(env, mobile, opts) {   // opts.isManager i
         headers: { 'Content-Type': 'application/json', Authorization: basicAuth },
         body: JSON.stringify({
           messages: [{
-            to: mobile,
+            to: toE164,   // the number the opt-out list and the once-a-day claim were asked about, never the raw typing (A12-7)
             message: message,
             sender: env.SMS_SENDER || 'venueplay',
             custom_ref: 'staff-welcome',
@@ -32805,7 +32865,16 @@ async function vpaSendStaffWelcomeSms(env, mobile, opts) {   // opts.isManager i
       });
       const j = res && res.json ? await res.json().catch(() => null) : null;
       const m = j && Array.isArray(j.results) && j.results[0];
+      const st = String((m && m.status) || '').toLowerCase();
       if (m && String(m.status || '').toLowerCase() === 'blocked') await vpaSmsRecordOptOut(env, toE164, null);   // they opted out: never again
+      /* A REFUSED TEXT IS SAID AND FREES THE DAY (audit 28 Dec 2026, A12-7): the result was only read for "blocked", so a refusal
+         went unrecorded and the claim stopped the owner's next press for 24 hours. No answer at all (the catch below) keeps the
+         claim: it may have gone. */
+      /* Only a definite no frees the day: a 5xx or an unreadable answer may have delivered (review, 28 Dec). */
+      else if (res && ((res.status >= 400 && res.status < 500) || (res.ok && st && st !== 'success'))) {
+        await vpaAudit(env, { actorId: null, label: 'automatic (staff welcome text)' }, 'staff_welcome_sms_failed', 'sms:' + toE164, { to_last3: toE164.slice(-3), status: String(res.status || '') + (st ? ' ' + st : '') });
+        if (mine.id != null) await vpaDelete(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(mine.id)).catch(() => null);
+      }
     } finally { clearTimeout(timer); }
   } catch (_) { /* never fail adding someone because a text did not go out */ }
 }

@@ -302,7 +302,7 @@ async function upd(body, who) { return call('/admin/prospect/update', body, who 
   ENV.PROSPECT_SMS_ON = 'on'; SMS.length = 0; sent.length = 0;
   CLOCK = bne(3, 12, 0);   // a Wednesday, noon Brisbane
   MIG175 = true;   // this section is the database after migration 175: one short link per prospect
-  await setUp({ name: 'Weekend Bowls', send_welcome: false });
+  await setUp({ name: 'Weekend Bowls', postcode: '4000', send_welcome: false });   // a QLD venue: the queued text's hours are the venue's own clock (A12-5), and these checks read them on Brisbane's
   var wb = venueOf('Weekend Bowls');
   await upd({ venue_id: wb.id, mobile: '0455 666 777' });
   var tx = await call('/admin/signin-link', { venue_id: wb.id, text: true }, AS(ADMIN));

@@ -899,6 +899,10 @@
   "checks": 10,
   "counted_by": "lines"
  },
+ "tools/test-a12-texts-28dec.js": {
+  "checks": 33,
+  "counted_by": "lines"
+ },
  "tools/test-abandoned-lobby.js": {
   "checks": 18,
   "counted_by": "lines"
@@ -2816,7 +2820,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/cancel-emails.test.js": {
-  "checks": 149,
+  "checks": 159,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/cancel-link-card.test.js": {
