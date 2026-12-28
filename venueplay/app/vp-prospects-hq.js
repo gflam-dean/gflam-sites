@@ -175,15 +175,19 @@
   function sourceText(p) { return p.source === "autopilot" ? "Instantly autopilot" : (p.source === "self" ? "Signed up on the website" : "HQ"); }
   function siteHost(u) { return String(u || "").replace(/^https?:\/\/(www\.)?/i, "").replace(/\/.*$/, ""); }
   /* Edit details (Dean, 4 Nov 2026): name, email, mobile and phone, checked again by the Worker (POST /admin/prospect/update). */
+  /* WHO MAY MOVE A SIGN-IN (audit 28 Dec A14-15 F2): a venue with a card on file has its email and mobile locked here for
+     anyone but the HQ owner. The Worker refuses it anyway (403); this only saves a wasted Save. */
+  function signinLocked(p) { return statusOf(p) === "card_added" && !!(S.data && S.data.my_role) && S.data.my_role !== "owner"; }
   function editHtml(p) {
-    var f = function (id, label, val, type, hint) {
+    var lock = signinLocked(p), LOCKED = "This venue has a card on file, so only the HQ owner can change its sign-in email or mobile.";
+    var f = function (id, label, val, type, hint, locked) {
       return '<div class="field"><label for="' + id + '">' + label + '</label><input id="' + id + '" type="' + type + '" value="' + prEsc(val || "") + '" autocomplete="off"' +
-        (type === "tel" ? ' inputmode="tel" class="mono"' : "") + ">" + (hint ? '<div class="note">' + hint + "</div>" : "") + "</div>";
+        (type === "tel" ? ' inputmode="tel" class="mono"' : "") + (locked ? ' disabled data-pr-locked="1"' : "") + ">" + (hint ? '<div class="note">' + (locked ? LOCKED : hint) + "</div>" : "") + "</div>";
     };
     return '<div class="predit" data-pr-editform="' + prEsc(p.venue_id) + '">' +
       f("prEdName", "Contact name", p.contact_name, "text", "") +
-      f("prEdEmail", "Email", p.email, "email", "Their login. Changing it moves their sign-in to the new address, and any link sent to the old one stops working.") +
-      f("prEdMobile", "Mobile", p.mobile, "tel", "An Australian mobile, 04... It goes on the call list and gets the text follow-ups.") +
+      f("prEdEmail", "Email", p.email, "email", "Their login. Changing it moves their sign-in to the new address, and any link sent to the old one stops working.", lock) +
+      f("prEdMobile", "Mobile", p.mobile, "tel", "An Australian mobile, 04... It goes on the call list and gets the text follow-ups.", lock) +
       f("prEdPhone", "Phone to call", p.phone, "tel", "A mobile, or a landline with its area code (02, 03, 07, 08).") +
       '<div class="prerr" id="prEdErr" role="alert" hidden></div>' +
       '<div class="practs"><button type="button" class="btn pink sp" data-pr-edit-save="' + prEsc(p.venue_id) + '">Save details</button>' +
@@ -535,7 +539,8 @@
     var id = t.getAttribute("data-pr-edit-save"), p = S.byId[id] || {};
     var v = function (k) { return (($(k) || {}).value || "").trim(); };
     var body = { venue_id: id }, want = { contact_name: v("prEdName"), email: v("prEdEmail"), mobile: v("prEdMobile"), phone: v("prEdPhone") };
-    Object.keys(want).forEach(function (k) { if (want[k] !== String(p[k] || "")) body[k] = want[k]; });
+    var lock = signinLocked(p);
+    Object.keys(want).forEach(function (k) { if (lock && (k === "email" || k === "mobile")) return; if (want[k] !== String(p[k] || "")) body[k] = want[k]; });
     var err = $("prEdErr");
     var say = function (m) { if (err) { err.textContent = m; err.hidden = !m; } };
     if (Object.keys(body).length === 1) { S.editing = null; draw(); return; }

@@ -7444,6 +7444,7 @@ async function vpaProspectsList(request, env, json) {
   const d = await vpaProspectsData(env, { delivery: true, loginMobile: true });   // loginMobile: ONLY this caller (Jobs 294)
   if (d.error) return json({ error: d.error, need_migration: d.need_migration }, d.status);
   await vpaProspectGoneQuietAttach(env, d, Date.now());   // HQ's list only (Dean, 15 Dec 2026): the quiet ones sink
+  d.my_role = actor.role;   // F2: the Edit form locks a card-added venue's email and mobile for anyone but the owner
   return json(d);
 }
 /* THE ONE READ BEHIND HQ > Prospects AND THE AUTOPILOT'S FOLLOW-UP (3 Nov 2026). Returns the HQ answer
@@ -10068,6 +10069,15 @@ async function vpaProspectCalled(request, env, json) {
  *                 says no, nothing is changed anywhere.
  * One vp_admin_audit row, prospect_details_changed: who, and each field from and to.
  * No new column: every field already exists.
+ *
+ * WHO MAY MOVE A SIGN-IN (audit 28 Dec A14-15 F2): the email and the mobile can move the venue's sign-in, the same
+ * power Change mobile (/admin/login-mobile) keeps for the owner because "the new holder can sign in". So, checked
+ * before anything is written:
+ *   - a login that is a venueplay staff (HQ) login: its email and mobile are never changed here, by anyone (409, the
+ *     vpaLoginFacts is_admin check login-mobile uses)
+ *   - a venue with a card on file (vpaProspectCardOn, the list's "Card added"): only the HQ owner changes its email or
+ *     mobile (403 for accounts). Accounts still edits the contact name and the phone to call.
+ * A refusal is audited (prospect_details_refused) with who, the fields asked for and why.
  * ======================================================================== */
 const VPA_PROSPECT_NAME_MAX = 60;
 async function vpaAuthUpdateUser(env, id, body) {
@@ -10121,7 +10131,7 @@ async function vpaProspectUpdate(request, env, json) {
   const venue = vs && vs[0];
   if (!venue) return json({ error: 'That venue no longer exists.' }, 404);
   const fid = venue.founding_id || prow.founding_id || null;
-  const fs = fid ? await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(fid) + '&select=id,contact_email,mobile&limit=1') : [];
+  const fs = fid ? await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(fid) + '&select=id,contact_email,mobile,status,stripe_subscription_id&limit=1') : [];
   const f = (fs && fs[0]) || null;
 
   const was = { contact_name: prow.contact_name || '', phone: prow.phone || '', mobile: vpaProspectPhone(f && f.mobile) || (f && f.mobile) || '', email: String(prow.email || (f && f.contact_email) || '').toLowerCase() };
@@ -10139,6 +10149,24 @@ async function vpaProspectUpdate(request, env, json) {
     soleVenue = (st || []).every((s) => s.venue_id === id);
   }
   let loginEmail = false, loginMobile = false, retired = 0;
+
+  // 0. WHO MAY MOVE A SIGN-IN (F2): an HQ login never, a card-added venue the owner only. Nothing is written before this.
+  if (changes.email || changes.mobile) {
+    const asked = Object.keys(changes).filter((k) => k === 'email' || k === 'mobile');
+    const refuse = async (why, msg, status) => {
+      await vpaAudit(env, actor, 'prospect_details_refused', 'venue:' + id, { name: venue.name, asked: asked, why: why, role: actor.role });
+      return json({ error: msg + NONE, code: why }, status);
+    };
+    if (login) {
+      let lf;
+      try { lf = await vpaLoginFacts(env, login.id, login); }
+      catch (e) { return json({ error: 'Could not check their login just now, so the email and mobile were not changed. Try again in a minute.' + NONE }, 503); }
+      if (lf.is_admin) return await refuse('hq_login', 'This is a venueplay staff login (HQ). Its email and mobile are not changed from a venue.', 409);
+    }
+    if (vpaProspectCardOn(f) && actor.role !== 'owner') {
+      return await refuse('card_on_owner_only', (venue.name || 'This venue') + ' has a card on file, so only the HQ owner can change its sign-in email or mobile. You can still change the contact name and the phone to call.', 403);
+    }
+  }
 
   // 1. THE EMAIL, on the login first: a refusal here leaves every record as it was.
   if (changes.email) {
