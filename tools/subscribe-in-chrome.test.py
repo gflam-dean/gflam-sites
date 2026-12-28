@@ -24,7 +24,11 @@ HQ's /admin/subscribers answered by the REAL venueplay-api-FULL.js in jsc, and:
      real Worker: switched off with nothing written, a draft with the switch on, sending with one refused and two maybe
      sent, and the maybe sent list opened: the card inside the page, nothing past its edge, every button at least 44 px
      tall and none overlapping, the subject and the textarea inside the card; the Preview, and the email itself laid out
-     in a 320 px mail-like frame: nothing wider than the frame, every foot line inside it, the ABN and hello@ lines there
+     in a 320 px mail-like frame: nothing wider than the frame, every foot line inside it, the ABN and hello@ lines there.
+     Review 28 Dec delta: the claims belong to people on the list (the counts add up); a tick for each maybe sent address,
+     and unticking one settles only the ticked one; the Preview's own words measured in a copy of the frame at its width
+     (the sandboxed frame cannot be read), and the phone Preview shot taken at device scale 1 (a sandbox="" frame paints
+     only its top left at scale 2)
 
 Touches no git and no remote. Screenshots with --shots DIR (default names vp-subscribers-31oct-*.png).
 
@@ -366,6 +370,10 @@ try:
               {'id': 'c2', 'month': MON, 'email': 'no1@pub.com.au', 'accepted': False, 'created_at': OLD, 'sent_at': OLD},
               {'id': 'c3', 'month': MON, 'email': 'maybe1@pub.com.au', 'accepted': None, 'created_at': OLD},
               {'id': 'c4', 'month': MON, 'email': 'maybe.two@the-long-name-hotel-and-bowls-club.com.au', 'accepted': None, 'created_at': OLD}]
+    # The four claimed are on the list too (review 28 Dec delta, NIT 3): "Goes to N people (M not sent yet)" adds up.
+    S.W.seed('vp_subscribers', [dict(x) for x in subs(S)] + [
+        {'id': 'me-s%d' % i, 'email': c['email'], 'venue_name': 'The Pub', 'status': 'active', 'source': 'home', 'consent_at': OLD, 'created_at': OLD,
+         'consent_version': 'vps-1', 'consent_text': CONSENT} for i, c in enumerate(CLAIMS)])
     CARD = r'''(function(){ var c=document.getElementById("vpmeCard"); if(!c) return JSON.stringify({card:false,errs:window.__errs||[]});
       function R(el){var r=el.getBoundingClientRect();return {l:r.left,r:r.right,t:r.top,b:r.bottom,w:r.width,h:r.height};}
       var cr=R(c), bs=[].filter.call(c.querySelectorAll("button"),function(b){return b.getClientRects().length>0;}).map(function(b){var x=R(b);x.id=b.id;return x;});
@@ -386,8 +394,8 @@ try:
         time.sleep(0.4)
         return tid, sid
 
-    def look(sid, tag, words, want, never, name):
-        S.js(sid, 'document.getElementById("vpmeCard").scrollIntoView({block:"start",behavior:"instant"});true')
+    def look(sid, tag, words, want, never, name, top='vpmeCard'):
+        S.js(sid, 'document.getElementById("%s").scrollIntoView({block:"start",behavior:"instant"});true' % top)
         time.sleep(0.3)
         C = j(S.js(sid, CARD))
         text, btns = C.get('text') or '', C.get('btns') or []
@@ -417,15 +425,40 @@ try:
             S.W.seed('vp_monthly_emails', [dict(x) for x in drafts])
             S.W.seed('vp_monthly_email_sends', [dict(x) for x in claims])
             tid, sid = hq_card(w, h, mob)
-            look(sid, '%s at %d px' % (label, w), words, want, never, '%s-%s' % (name, wn))
+            C0 = look(sid, '%s at %d px' % (label, w), words, want, never, '%s-%s' % (name, wn))
+            if name == 'sending':
+                cnt = j(S.js(sid, 'JSON.stringify({n:(document.getElementById("vpmeCount")||{getAttribute:function(){return "";}}).getAttribute("data-vpme-count"),t:(document.getElementById("vpmeCount")||{}).textContent||""})'))
+                m = re.search(r'Goes to (\d+) people \((\d+) not sent yet\)\.', cnt.get('t') or '')
+                ok('sending at %d px: the four claimed are people on the list, so the counts add up (people less not sent yet is 4), and the count ends its sentence' % w,
+                   m and int(m.group(1)) - int(m.group(2)) == len(CLAIMS) and str(m.group(1)) == str(cnt.get('n')) and 'Carry on sending (%s left)' % m.group(2) in (C0.get('text') or ''), [cnt, (C0.get('text') or '')[:400]])
             if name == 'sending':
                 S.js(sid, 'document.getElementById("vpmeMaybe").click();true')
                 S.until(sid, '!!document.getElementById("vpmeMaybeList")', 10)
                 look(sid, 'the maybe sent list opened at %d px' % w, ['maybe1@pub.com.au', 'maybe.two@the-long-name-hotel-and-bowls-club.com.au', "Resend's log", 'gets it twice'],
-                     ['vpmeMaybeSent', 'vpmeMaybeAgain', 'vpmeRetry', 'vpmeSend'], ['vpmeMaybe'], 'maybe-list-%s' % wn)
+                     ['vpmeMaybeSent', 'vpmeMaybeAgain', 'vpmeRetry', 'vpmeSend'], ['vpmeMaybe'], 'maybe-list-%s' % wn, top='vpmeMaybeBox')
                 ok('the maybe sent list at %d px: nothing was changed or sent by showing it' % w,
                    [x.get('accepted') for x in sorted(S.W.table('vp_monthly_email_sends') or [], key=lambda x: x.get('id'))] == [True, False, None, None]
                    and not [x for x in S.W.sent() if 'maybe' in str(x.get('to'))], S.W.table('vp_monthly_email_sends'))
+                # A MIXED LIST (review 28 Dec delta, SHOULD B): a tick for each address, all ticked; untick one, and only the
+                # ticked one is settled.
+                T = j(S.js(sid, '(function(){var c=document.getElementById("vpmeCard").getBoundingClientRect();return JSON.stringify([].map.call(document.querySelectorAll("#vpmeMaybeList li"),function(li){'
+                                'var l=li.querySelector("label"),x=li.querySelector("input.vpmeTick"),r=l.getBoundingClientRect(),b=x.getBoundingClientRect();'
+                                'return {e:x.getAttribute("data-vpme-email"),on:x.checked,h:r.height,l:r.left,r:r.right,bl:b.left,br:b.right,cl:c.left,cr:c.right};}));})()'))
+                T = T if isinstance(T, list) else []
+                ok('the maybe sent list at %d px: a tick for each address, all ticked to start, each row at least 44 px tall and inside the card' % w,
+                   [t.get('e') for t in T] == ['maybe.two@the-long-name-hotel-and-bowls-club.com.au', 'maybe1@pub.com.au'] and all(t['on'] for t in T)
+                   and all(t['h'] >= 44 - 0.5 and t['l'] >= t['cl'] - 0.5 and t['r'] <= t['cr'] + 0.5 and t['bl'] >= t['cl'] for t in T), T)
+                S.js(sid, 'window.confirm=function(){return true;};document.querySelector(\'input.vpmeTick[data-vpme-email="maybe.two@the-long-name-hotel-and-bowls-club.com.au"]\').click();true')
+                one = S.until(sid, '(document.getElementById("vpmeMaybeSent")||{}).textContent||""', 5)
+                again = S.js(sid, '(document.getElementById("vpmeMaybeAgain")||{}).textContent||""')
+                S.js(sid, 'document.getElementById("vpmeMaybeSent").click();true')
+                S.until(sid, '/^(Marked as sent\\.|1 marked as sent\\.)$/.test((document.getElementById("vpmeMsg")||{}).textContent||"") && /^1 maybe sent/.test((document.getElementById("vpmeUnknown")||{}).textContent||"")', 10)
+                after = S.js(sid, '(document.getElementById("vpmeCard")||{}).innerText||""')
+                cl = dict((x.get('email'), x.get('accepted')) for x in (S.W.table('vp_monthly_email_sends') or []))
+                ok('unticking one at %d px: the buttons say 1, and "mark these 1 as sent" marks only the ticked one, sends nothing, and the card shows 1 maybe sent' % w,
+                   one == 'I checked: mark these 1 as sent' and again == 'I checked: send these 1 again' and cl.get('maybe1@pub.com.au') is True
+                   and cl.get('maybe.two@the-long-name-hotel-and-bowls-club.com.au') is None and not [x for x in S.W.sent() if 'maybe' in str(x.get('to'))]
+                   and isinstance(after, str) and '1 maybe sent' in after, [one, again, cl, (after or '')[:300] if isinstance(after, str) else after])
             if name == 'draft':
                 # The preview the Worker builds names the logo on venueplay.com.au, which a test browser must never reach: the
                 # same preview is asked for here (as the Preview button asks it), its logo pointed at this checkout, and the
@@ -441,6 +474,25 @@ try:
                 fr, cb = C.get('fr') or {}, C.get('c') or {}
                 ok('the Preview at %d px: the email shows in its frame inside the card, and nothing scrolls sideways' % w,
                    fr and fr['l'] >= cb['l'] and fr['r'] <= cb['r'] + 0.5 and fr['h'] >= 300 and C['sw'] <= C['vw'] and not C.get('wide'), [fr, cb, C.get('sw'), C.get('wide')])
+                # THE PREVIEW'S OWN WORDS (review 28 Dec delta, SHOULD C): sandbox="" keeps the frame's document out of reach, so
+                # the same srcdoc is laid out in a plain copy at the frame's inner width and measured there.
+                M = j(S.js(sid, ('(async function(){var f=document.getElementById("vpmeFrame"),wd=f.clientWidth,c=document.createElement("iframe");'
+                                 'c.style.cssText="position:fixed;left:0;top:0;border:0;visibility:hidden;height:600px;width:"+wd+"px";document.body.appendChild(c);'
+                                 'await new Promise(function(r){c.onload=r;c.srcdoc=window.VPSubscribers._t.S.mePreview;});'
+                                 'var d=c.contentDocument;await new Promise(function(r){var n=0;(function w(){if(n++>40||[].every.call(d.images,function(i){return i.complete;}))r();else setTimeout(w,100);})();});'
+                                 'var o={fw:wd,sw:d.documentElement.scrollWidth,text:d.body.innerText,imgs:d.images.length,logo:[].every.call(d.images,function(i){return i.naturalWidth>0;}),'
+                                 'feet:[].map.call(d.querySelectorAll(\'[data-vp-foot="line"],[data-vp-foot="why"]\'),function(x){var r=x.getBoundingClientRect();return {l:r.left,r:r.right};}),'
+                                 'wide:[].filter.call(d.body.querySelectorAll("*"),function(e){var r=e.getBoundingClientRect();return r.width>0&&(r.right>wd+0.5||r.left<-0.5);}).length};'
+                                 'c.remove();return JSON.stringify(o);})()'), wait=True))
+                mt = M.get('text') or ''
+                ok('the Preview at %d px, measured in a plain copy at the frame\'s width (%s px): nothing wider than the frame, every foot line inside, the logo loads, the words and the ABN there' % (w, M.get('fw')),
+                   M.get('fw') and M.get('sw', 9999) <= M['fw'] and not M.get('wide') and M.get('feet') and all(f['l'] >= -0.5 and f['r'] <= M['fw'] + 0.5 for f in M['feet'])
+                   and M.get('imgs') and M.get('logo') and 'Musical bingo now has a Christmas list' in mt and 'See you soon' in mt and 'venueplay, ABN 35 679 383 049' in mt and 'Unsubscribe' in mt,
+                   dict((k, v) for k, v in M.items() if k != 'text'))
+                if mob:
+                    # A sandbox="" frame paints only its top left in a screenshot at device scale 2, so the picture is taken at 1.
+                    S.B.call('Emulation.setDeviceMetricsOverride', {'width': w, 'height': h, 'deviceScaleFactor': 1, 'mobile': True}, session=sid)
+                    time.sleep(0.6)
                 S.js(sid, 'document.getElementById("vpmeFrame").scrollIntoView({block:"start",behavior:"instant"});true')
                 time.sleep(0.4)
                 shot(S, sid, 'monthly-preview-%s' % wn)
@@ -474,7 +526,7 @@ finally:
 
 total = PASS[0] + FAIL[0]
 print('')
-EXPECTED = 122 + 47
+EXPECTED = 122 + 55
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)

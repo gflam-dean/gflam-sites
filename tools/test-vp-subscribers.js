@@ -77,6 +77,12 @@ globalThis.fetch = function (url, opts) {
     if (m0 === 'GET' && /select=[^&]*(postcode|au_state)/.test(decodeURIComponent(u))) { PC_REFUSED++; return RS(400, { code: '42703', message: 'column vp_subscribers.postcode does not exist' }); }
   }
   if (t && MISSING[t[1]]) return RS(404, { code: 'PGRST205', message: "Could not find the table 'public." + t[1] + "' in the schema cache" });
+  /* A PATCH of the monthly email's claims asking for return=representation is answered with the rows it changed, as
+     PostgREST does (the shared rig answers every PATCH 204): "marked N" must be the real number (review 28 Dec delta, NIT 1). */
+  if (t && t[1] === 'vp_monthly_email_sends' && opts && opts.method === 'PATCH' && /return=representation/.test(String((opts.headers || {}).Prefer || ''))) {
+    var pBefore = (DB.vp_monthly_email_sends || []).map(function (x) { return JSON.stringify(x); });
+    return rigFetch(url, opts).then(function () { return RS(200, (DB.vp_monthly_email_sends || []).filter(function (x, i) { return JSON.stringify(x) !== pBefore[i]; })); });
+  }
   if (/challenges\.cloudflare\.com\/turnstile/.test(u)) { var tb = JSON.parse(opts.body); return RS(200, { success: TURNSTILE_SAYS === tb.response }); }
   return rigFetch(url, opts);
 };
@@ -847,11 +853,11 @@ var VPS_CONSENT_TEXT = K('VPS_CONSENT_TEXT'), VPS_CONSENT_VERSION = K('VPS_CONSE
 
   // MAYBE SENT IS SETTLED BY HAND ONLY (review 28 Dec, SHOULD 1): two presses meet a network error, so two are maybe sent.
   // Nothing re-sends them on its own; the owner lists them, checks Resend's log, and settles that exact list with one asked press.
-  async function mbWorld() {
+  async function mbWorld(presses) {
     meWorld(); await me(GOOD); ENV.MONTHLY_EMAIL_BATCH = '50';
     var f0 = globalThis.fetch;
     globalThis.fetch = function (url, opts) { if (/api\.resend\.com/.test(String(url))) return Promise.reject(new Error('network lost')); return f0(url, opts); };
-    await me(SEND()); await me(SEND());
+    for (var pr = 0; pr < (presses || 2); pr++) await me(SEND());
     globalThis.fetch = f0;
     return DB.vp_monthly_email_sends.filter(function (x) { return x.accepted === null; }).map(function (x) { return x.email; }).sort();
   }
@@ -863,14 +869,13 @@ var VPS_CONSENT_TEXT = K('VPS_CONSENT_TEXT'), VPS_CONSENT_VERSION = K('VPS_CONSE
     mbWho.length === 2 && mbAcc.status === 403 && mbAcc.body.emails === undefined && mbList.status === 200 && JSON.stringify(mbList.body.emails) === JSON.stringify(mbWho) && mbList.body.settle === true
     && mbGet.body.unknown === 2 && JSON.stringify(mbGet.body).indexOf(mbWho[0]) < 0 && mbFresh.status === 409 && /10 minutes/.test(mbFresh.body.error || ''), [mbList.body, mbAcc.status, mbFresh.body]);
   var mbN = sent.length;
-  var mbBad = await me({ action: 'maybe_sent', confirm: true, month: MON, emails: [mbWho[0]] });
   var mbNo = await me({ action: 'maybe_sent', month: MON, emails: mbWho });
   var mbAccS = await me({ action: 'maybe_sent', confirm: true, month: MON, emails: mbWho }, ACCTS);
   var mbAccA = await me(SEND({ action: 'maybe_again', emails: mbWho }), ACCTS);
-  var mbBadA = await me(SEND({ action: 'maybe_again', emails: mbWho.concat(['one@pub.com.au']) }));
-  check('settling needs an owner, a confirm and the exact list shown: a part list, a longer one, an unasked press or an accounts login changes nothing and sends nothing',
-    mbBad.status === 409 && mbNo.status === 400 && mbAccS.status === 403 && mbAccA.status === 403 && mbBadA.status === 409 && sent.length === mbN
-    && DB.vp_monthly_email_sends.filter(function (x) { return x.accepted === null; }).length === 2, [mbBad.status, mbNo.status, mbAccS.status, mbAccA.status, mbBadA.status]);
+  var mbBadA = await me(SEND({ action: 'maybe_again', emails: mbWho.concat(['quiet@quietpub.com.au']) }));
+  check('settling needs an owner, a confirm and addresses that are all maybe sent now: one that is not (a longer list), an unasked press or an accounts login changes nothing and sends nothing',
+    mbNo.status === 400 && mbAccS.status === 403 && mbAccA.status === 403 && mbBadA.status === 409 && sent.length === mbN
+    && DB.vp_monthly_email_sends.filter(function (x) { return x.accepted === null; }).length === 2, [mbNo.status, mbAccS.status, mbAccA.status, mbBadA.status]);
   var mbOk = await me({ action: 'maybe_sent', confirm: true, month: MON, emails: mbWho.slice().reverse() });
   check('"I checked: mark these as sent" marks exactly those two as sent, sends nothing, and is audited with the list',
     mbOk.status === 200 && mbOk.body.marked === 2 && sent.length === mbN && mbWho.every(function (e) { return DB.vp_monthly_email_sends.some(function (x) { return x.email === e && x.accepted === true; }); })
@@ -879,11 +884,77 @@ var VPS_CONSENT_TEXT = K('VPS_CONSENT_TEXT'), VPS_CONSENT_VERSION = K('VPS_CONSE
   DB.vp_monthly_email_sends.forEach(function (x) { x.created_at = OLD; });
   var mbR = await me(SEND({ action: 'retry' }));
   var mbA = await me(SEND({ action: 'maybe_again', emails: mbWho }));
-  var mbGot = toList();
-  check('"I checked: send these again": Retry alone never touches them, the asked press sends those two and the rest once each, the month finishes, audited with the list',
-    mbR.body.retried === 0 && mbA.status === 200 && mbA.body.done === true && mbA.body.sent === WANT.length
-    && WANT.every(function (e) { return mbGot.filter(function (x) { return x === e; }).length === 1; }) && mbGot.length === WANT.length && DB.vp_monthly_emails[0].status === 'sent'
+  var mbGot = toList(), mbClaims = DB.vp_monthly_email_sends.slice();
+  // SHOULD A (review 28 Dec delta): the confirm names 2, so the press sends those 2 and NOBODY ELSE still to go.
+  check('"I checked: send these 2 again": Retry alone never touches them, and the asked press sends ONLY those two, once each, nobody else; done false with the real number left (4), audited with the list',
+    mbR.body.retried === 0 && mbA.status === 200 && mbA.body.done === false && mbA.body.sent === 2 && mbA.body.left === WANT.length - 2
+    && JSON.stringify(mbGot.slice().sort()) === JSON.stringify(mbWho) && DB.vp_monthly_emails[0].status === 'sending'
     && DB.vp_admin_audit.some(function (a) { return a.action === 'monthly_email_maybe_sent_again' && a.detail.emails.length === 2; }), [mbR.body, mbA.body, mbGot]);
+  check('and everyone else still to go stays UNCLAIMED: only those two have a claim, both accepted', mbClaims.length === 2
+    && mbClaims.every(function (x) { return mbWho.indexOf(x.email) >= 0 && x.accepted === true; }), mbClaims);
+  var mbRest = await me(SEND()), mbAll = toList();
+  check('then Carry on sending sends the other 4, once each, and only then the month finishes', mbRest.body.done === true && mbRest.body.sent === WANT.length - 2
+    && WANT.every(function (e) { return mbAll.filter(function (x) { return x === e; }).length === 1; }) && mbAll.length === WANT.length && DB.vp_monthly_emails[0].status === 'sent', [mbRest.body, mbAll]);
+
+  // B: A MIXED LIST (review 28 Dec delta, SHOULD B): three are maybe sent; Resend's log shows two delivered and one that never
+  // arrived. Mark the two as sent, send the one again: nobody gets it twice, nobody goes without.
+  var mx = await mbWorld(3);
+  var mxClaim = function (e) { return DB.vp_monthly_email_sends.filter(function (x) { return x.email === e; })[0] || {}; };
+  DB.vp_monthly_email_sends.forEach(function (x) { x.created_at = OLD; });
+  var mxN = sent.length;
+  var mxDup = await me({ action: 'maybe_sent', confirm: true, month: MON, emails: [mx[0], mx[0]] });
+  var mxFor = await me({ action: 'maybe_sent', confirm: true, month: MON, emails: [mx[0], 'quiet@quietpub.com.au'] });
+  var mxNone = await me({ action: 'maybe_sent', confirm: true, month: MON, emails: [] });
+  var mxForA = await me(SEND({ action: 'maybe_again', emails: [mx[2], 'nobody@else.com.au'] }));
+  var mxDupA = await me(SEND({ action: 'maybe_again', emails: [mx[2], ' ' + mx[2].toUpperCase()] }));
+  var mxAcc = await me({ action: 'maybe_sent', confirm: true, month: MON, emails: [mx[0]] }, ACCTS);
+  var mxAccA = await me(SEND({ action: 'maybe_again', emails: [mx[2]] }), ACCTS);
+  check('a part of the list: a duplicate, an address not maybe sent, an empty list (409) or an accounts login (403) changes nothing and sends nothing',
+    mx.length === 3 && mxDup.status === 409 && mxFor.status === 409 && mxNone.status === 409 && mxForA.status === 409 && mxDupA.status === 409 && mxAcc.status === 403 && mxAccA.status === 403
+    && sent.length === mxN && mx.every(function (e) { return mxClaim(e).accepted === null; }), [mxDup.status, mxFor.status, mxNone.status, mxForA.status, mxDupA.status, mxAcc.status, mxAccA.status]);
+  mxClaim(mx[2]).created_at = new Date().toISOString();   // the third claimed moments ago: maybe still going
+  var mxYoungA = await me(SEND({ action: 'maybe_again', emails: [mx[2]] }));
+  var mxYoungS = await me({ action: 'maybe_sent', confirm: true, month: MON, emails: [mx[1], mx[2]] });
+  var mx2 = await me({ action: 'maybe_sent', confirm: true, month: MON, emails: [mx[0], mx[1]] });
+  check('a young one in the part asked settles nothing (409), and the two old ones Resend shows delivered are marked sent (marked 2, the real count), sending nothing; the third stays maybe sent and the month is not finished',
+    mxYoungA.status === 409 && /10 minutes/.test(mxYoungA.body.error || '') && mxYoungS.status === 409 && mx2.status === 200 && mx2.body.marked === 2 && sent.length === mxN
+    && mxClaim(mx[0]).accepted === true && mxClaim(mx[1]).accepted === true && mxClaim(mx[2]).accepted === null && DB.vp_monthly_emails[0].status === 'sending'
+    && DB.vp_admin_audit.some(function (a) { return a.action === 'monthly_email_maybe_marked_sent' && a.detail.count === 2 && a.detail.emails.length === 2; }), [mxYoungA.body, mxYoungS.body, mx2.body]);
+  mxClaim(mx[2]).created_at = OLD;
+  var mx2b = await me({ action: 'maybe_sent', confirm: true, month: MON, emails: [mx[0], mx[1]] });   // a double press: they are no longer maybe sent
+  var mx3 = await me(SEND({ action: 'maybe_again', emails: [mx[2]] }));
+  var mxGot = toList().slice(mxN);
+  var mx3b = await me(SEND({ action: 'maybe_again', emails: [mx[2]] }));   // a double press: nothing left to send again
+  check('the one that never arrived is sent again, ONLY it, once: done false and 3 still to go; a second press of either settle finds nothing (409)',
+    mx2b.status === 409 && mx3.status === 200 && mx3.body.sent === 1 && mx3.body.done === false && mx3.body.left === WANT.length - 3
+    && JSON.stringify(mxGot) === JSON.stringify([mx[2]]) && mx3b.status === 409 && toList().length === mxN + 1 && DB.vp_monthly_email_sends.length === 3, [mx2b.status, mx3.body, mxGot, mx3b.status]);
+  var mxRest = await me(SEND()), mxAll = toList();
+  check('then Carry on sending: everyone still to go once, the two marked delivered never sent by this suite again, and the month finishes',
+    mxRest.body.done === true && DB.vp_monthly_emails[0].status === 'sent' && mxAll.indexOf(mx[0]) < 0 && mxAll.indexOf(mx[1]) < 0
+    && WANT.filter(function (e) { return e !== mx[0] && e !== mx[1]; }).every(function (e) { return mxAll.filter(function (x) { return x === e; }).length === 1; }), [mxRest.body, mxAll]);
+  // The month finishes only when nobody is left: none unclaimed, refused or maybe sent. Here everyone else was sent, two are
+  // maybe sent: one sent again, then the other marked sent.
+  var fz = await mbWorld(2);
+  DB.vp_monthly_email_sends.forEach(function (x) { x.created_at = OLD; });
+  await me(SEND());
+  DB.vp_monthly_email_sends.forEach(function (x) { x.created_at = OLD; });
+  var fzA = await me(SEND({ action: 'maybe_again', emails: [fz[0]] }));
+  var fzSt = DB.vp_monthly_emails[0].status;
+  var fzS = await me({ action: 'maybe_sent', confirm: true, month: MON, emails: [fz[1]] });
+  check('a part of the list sent again, with one still maybe sent, does not finish the month; marking the last one sent does',
+    fzA.status === 200 && fzA.body.sent === 1 && fzA.body.done === false && fzA.body.left === 0 && fzSt === 'sending' && fzS.body.marked === 1 && DB.vp_monthly_emails[0].status === 'sent', [fzA.body, fzSt, fzS.body]);
+  // NIT 1: two tabs: the other tab marked them first, so this press changed nothing and says 0, never 2.
+  var rcW = await mbWorld(2);
+  DB.vp_monthly_email_sends.forEach(function (x) { x.created_at = OLD; });
+  var rcF = globalThis.fetch;
+  globalThis.fetch = function (url, opts) {
+    if (/vp_monthly_email_sends\?/.test(String(url)) && opts && opts.method === 'PATCH') DB.vp_monthly_email_sends.forEach(function (x) { if (x.accepted === null) x.accepted = true; });
+    return rcF(url, opts);
+  };
+  var rcM = await me({ action: 'maybe_sent', confirm: true, month: MON, emails: rcW });
+  globalThis.fetch = rcF;
+  check('"mark these as sent" says the number it really changed: 0 when another tab marked them a moment before, and the audit says 0',
+    rcM.status === 200 && rcM.body.marked === 0 && DB.vp_admin_audit.some(function (a) { return a.action === 'monthly_email_maybe_marked_sent' && a.detail.count === 0 && a.detail.asked === 2; }), [rcM.body]);
 
   // THE MONTH THE PRESS WAS SHOWN (review SHOULD 3)
   meWorld();
@@ -998,14 +1069,33 @@ var VPS_CONSENT_TEXT = K('VPS_CONSENT_TEXT'), VPS_CONSENT_VERSION = K('VPS_CONSE
   var cMnew = card(withMaybe);
   hqT.S.meMaybe = null;
   check('the list shown: each address as text, "mark these as sent" and (switch on) "send these again", neither while one may still be going',
-    /<li>a&amp;b@pub\.com\.au<\/li>/.test(cM) && /id="vpmeMaybeSent"[^>]*>I checked: mark these 2 as sent/.test(cM) && /id="vpmeMaybeAgain"[^>]*>I checked: send these 2 again/.test(cM)
+    /<li><label [^>]*><input type="checkbox" class="vpmeTick" data-vpme-email="a&amp;b@pub\.com\.au" checked [^>]*><span style="min-width:0">a&amp;b@pub\.com\.au<\/span><\/label><\/li>/.test(cM) && /id="vpmeMaybeSent"[^>]*>I checked: mark these 2 as sent/.test(cM) && /id="vpmeMaybeAgain"[^>]*>I checked: send these 2 again/.test(cM)
     && /vpmeMaybeSent/.test(cMoff) && !/vpmeMaybeAgain/.test(cMoff) && !/vpmeMaybeSent|vpmeMaybeAgain/.test(cMnew) && /may still be going/.test(cMnew), [cM.slice(-900), cMnew.slice(-500)]);
   posts = [];
   var mbAsk = '';
-  var mbHq = await hqT.sendAll(withMaybe, function (q) { mbAsk = q; return true; }, function (p, b) { posts.push(b); return Promise.resolve(posts.length === 1 ? { ok: true, sent: 2, left: 1 } : { ok: true, sent: 1, left: 0, done: true }); }, null, 'maybe_again', ['a@pub.com.au', 'b@pub.com.au']);
-  check('"send these again" asks first (saying they may get it twice), presses maybe_again with that exact list once, then carries on as a send',
-    mbHq.done === true && posts.length === 2 && posts[0].action === 'maybe_again' && JSON.stringify(posts[0].emails) === '["a@pub.com.au","b@pub.com.au"]' && posts[0].confirm === true
-    && posts[1].action === 'send' && posts[1].emails === undefined && /maybe sent/.test(mbAsk) && /twice/.test(mbAsk), [posts, mbAsk]);
+  var mbHq = await hqT.sendAll(withMaybe, function (q) { mbAsk = q; return true; }, function (p, b) { posts.push(b); return Promise.resolve(posts.length === 1 ? { ok: true, sent: 2, left: 95 } : { ok: true, sent: 50, left: 45 }); }, null, 'maybe_again', ['a@pub.com.au', 'b@pub.com.au']);
+  var mbLine = hqT.meResult(mbHq);
+  check('"send these 2 again" asks first (only these 2, nobody else, they may get it twice), presses maybe_again with that exact list ONCE and stops: it never carries on to the rest',
+    mbHq.done !== true && mbHq.again === true && posts.length === 1 && posts[0].action === 'maybe_again' && JSON.stringify(posts[0].emails) === '["a@pub.com.au","b@pub.com.au"]' && posts[0].confirm === true
+    && /2 maybe sent you ticked/.test(mbAsk) && /Only these 2, nobody else/.test(mbAsk) && /twice/.test(mbAsk), [posts, mbAsk]);
+  check('and the line says "Sent again to 2. 95 still to go: tap Carry on sending when you are ready."', mbLine === 'Sent again to 2. 95 still to go: tap Carry on sending when you are ready.', mbLine);
+  // B: each address has a tick, all ticked to start; the buttons and their confirm count only the ticked ones.
+  hqT.S.meMaybe = { month: MON, emails: ['a@pub.com.au', 'b@pub.com.au', 'c@pub.com.au'], settle: true };
+  var tk3 = card(withMaybe), tkAll = hqT.meTicked(hqT.S.meMaybe);
+  hqT.S.meMaybe.off = { 'b@pub.com.au': true };
+  var tk2 = card(withMaybe), tkTwo = hqT.meTicked(hqT.S.meMaybe);
+  hqT.S.meMaybe.off = { 'a@pub.com.au': true, 'b@pub.com.au': true, 'c@pub.com.au': true };
+  var tk0 = card(withMaybe), tkNone = hqT.meTicked(hqT.S.meMaybe);
+  hqT.S.meMaybe = null;
+  check('the maybe list: a tick for each address, all ticked to start; the buttons name the ticked count, and with none ticked there is nothing to press',
+    (tk3.match(/<input type="checkbox" class="vpmeTick" data-vpme-email="[^"]+" checked/g) || []).length === 3 && /I checked: mark these 3 as sent/.test(tk3) && /I checked: send these 3 again/.test(tk3)
+    && JSON.stringify(tkAll) === '["a@pub.com.au","b@pub.com.au","c@pub.com.au"]'
+    && (tk2.match(/ checked /g) || []).length === 2 && /data-vpme-email="b@pub\.com\.au" style/.test(tk2) && /I checked: mark these 2 as sent/.test(tk2) && /I checked: send these 2 again/.test(tk2)
+    && JSON.stringify(tkTwo) === '["a@pub.com.au","c@pub.com.au"]' && !/vpmeMaybeSent|vpmeMaybeAgain/.test(tk0) && /Tick at least one/.test(tk0) && tkNone.length === 0, [tk2.slice(-1200)]);
+  var dotC = card(Object.assign({}, base, { draft: { subject: 'S', body: 'B', status: 'draft', saved_by: 'Dean', saved_at: '2026-11-24T00:00:00Z' } }));
+  check('the count ends its sentence: "Goes to 6 people." then "Saved by Dean"', /Goes to <b>6<\/b> people\.<\/span> Saved by Dean/.test(dotC), dotC.slice(dotC.indexOf('vpmeCount'), dotC.indexOf('vpmeCount') + 200));
+  check('after "mark these as sent" the line says the number really changed', hqT.meMarkedText({ marked: 2 }) === '2 marked as sent.' && /None marked/.test(hqT.meMarkedText({ marked: 0 }))
+    && hqT.meMarkedText({ marked: null }) === 'Marked as sent.' && hqT.meMarkedText({ error: 'x' }) === 'x');
   check('the message line never says "All sent" while people are left, and shows the Worker\'s note',
     !/All sent/.test(hqT.meResult({ done: true, sent: 0, left: 3 })) && !/All sent/.test(hqT.meResult({ stopped: true, sent: 0, left: 95, note: 'Nothing to send again.' }))
     && /^Nothing to send again\. 0 sent this time\. 95 still to go/.test(hqT.meResult({ stopped: true, sent: 0, left: 95, note: 'Nothing to send again.' }))

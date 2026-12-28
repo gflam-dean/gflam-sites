@@ -37539,13 +37539,23 @@ async function vpmeClaimed(env, month) {
   rows.forEach(function (r) { const e = String((r && r.email) || '').trim().toLowerCase(); if (e) out[e] = { accepted: r.accepted === true ? true : r.accepted === false ? false : null, created_at: (r && r.created_at) || null }; });
   return out;
 }
-/* The maybe sent ones of a month's claims (no answer came back), sorted, and whether every one is old enough to settle
-   (claimed more than VPME_RETRY_AFTER_MS ago, so none is a send still going in another tab). */
+/* The maybe sent ones of a month's claims (no answer came back), sorted; the young ones among them (claimed in the last
+   VPME_RETRY_AFTER_MS, so maybe a send still going in another tab), and whether every one is old enough to settle. */
 function vpmeMaybe(claims, nowMs) {
   const emails = Object.keys(claims || {}).filter(function (e) { return claims[e] && claims[e].accepted === null; }).sort();
   const cut = (nowMs || Date.now()) - VPME_RETRY_AFTER_MS;
-  const old = emails.every(function (e) { const t = Date.parse(claims[e].created_at || ''); return t > 0 && t < cut; });
-  return { emails: emails, old: old };
+  const young = emails.filter(function (e) { const t = Date.parse(claims[e].created_at || ''); return !(t > 0 && t < cut); });
+  return { emails: emails, old: !young.length, young: young };
+}
+/* A PATCH of a month's claims that hands back the rows it changed (Prefer return=representation), so "marked N" is the
+   number really changed, never the number asked (review 28 Dec delta, NIT 1). null when no list of rows came back.
+   THROWS when the database refuses. */
+async function vpmePatchClaims(env, filter, obj) {
+  const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_monthly_email_sends?' + filter, {
+    method: 'PATCH', headers: { ...vpaHeaders(env), 'Prefer': 'return=representation' }, body: JSON.stringify(obj) });
+  if (!res.ok) { const t = await res.text().catch(function () { return ''; }); throw new Error('vp_monthly_email_sends update failed: ' + t); }
+  const rows = await res.json().catch(function () { return null; });
+  return Array.isArray(rows) ? rows : null;
 }
 /* Of a month's claims: how many Resend accepted (sent), how many it refused (failed: Retry may send those again) and how
    many have no answer (unknown: a send that threw or a 5xx, or one still going; never sent again this month). */
@@ -37711,8 +37721,11 @@ async function vpmeHandle(request, env, json) {
      its own: Resend may have taken it, and nothing here can show that Resend honours the Idempotency-Key after a 5xx. So HQ
      says "N maybe sent: check Resend's log for these before the month ends", and an OWNER can list those addresses
      ('maybe'), then, having checked Resend's log, settle that exact list with one asked press: mark them as sent
-     ('maybe_sent', which sends nothing) or send them again ('maybe_again', below, through the normal send). A list that
-     changed since it was shown, or one claimed in the last 10 minutes (maybe still going), settles nothing. */
+     ('maybe_sent', which sends nothing) or send them again ('maybe_again', below, ONLY those, nobody else). A MIXED LIST
+     (review 28 Dec delta, SHOULD B): any part of the list may be settled, so two Resend shows delivered can be marked sent
+     and the one it never took sent again. Every address asked must be maybe sent now, once, and claimed more than 10
+     minutes ago (maybe still going otherwise); an empty list, a duplicate, an address not maybe sent now (settled in
+     another tab, or never maybe sent) or a young one settles nothing. */
   let maybeAsked = null;
   if (action === 'maybe' || action === 'maybe_sent' || action === 'maybe_again') {
     if (actor.role !== 'owner') return json({ error: 'Only an owner login can see or settle the maybe sent ones.' }, 403);
@@ -37722,16 +37735,20 @@ async function vpmeHandle(request, env, json) {
     if (action === 'maybe') return json({ ok: true, month: month, emails: mb.emails, settle: mb.old });
     if (b.confirm !== true) return json({ error: 'Not confirmed. Nothing was changed or sent.' }, 400);
     maybeAsked = (Array.isArray(b.emails) ? b.emails : []).map(function (e) { return String(e || '').trim().toLowerCase(); }).sort();
-    if (!maybeAsked.length || maybeAsked.join('\n') !== mb.emails.join('\n')) {
+    const liveMaybe = Object.create(null), askedOnce = Object.create(null);
+    mb.emails.forEach(function (e) { liveMaybe[e] = true; });
+    if (!maybeAsked.length || maybeAsked.some(function (e) { const twice = askedOnce[e]; askedOnce[e] = true; return twice || !liveMaybe[e]; })) {
       return json({ error: 'The maybe sent list has changed since you looked. Show it again and check it in Resend\'s log. Nothing was changed or sent.' }, 409);
     }
-    if (!mb.old) return json({ error: 'One of these was claimed in the last 10 minutes and may still be going. Try again in 10 minutes. Nothing was changed or sent.' }, 409);
+    if (maybeAsked.some(function (e) { return mb.young.indexOf(e) >= 0; })) return json({ error: 'One of these was claimed in the last 10 minutes and may still be going. Try again in 10 minutes. Nothing was changed or sent.' }, 409);
   }
   if (action === 'maybe_sent') {
     const inList = 'in.(' + maybeAsked.map(function (e) { return '"' + encodeURIComponent(e) + '"'; }).join(',') + ')';
-    try { await vpaPatch(env, 'vp_monthly_email_sends', 'month=eq.' + encodeURIComponent(month) + '&accepted=is.null&email=' + inList, { accepted: true }); }
+    let changed;
+    try { changed = await vpmePatchClaims(env, 'month=eq.' + encodeURIComponent(month) + '&accepted=is.null&email=' + inList, { accepted: true }); }
     catch (e) { return json({ error: 'Not changed: the database did not answer. Please try again.' }, 503); }
-    await vpaAudit(env, actor, 'monthly_email_maybe_marked_sent', target, { month: month, emails: maybeAsked, count: maybeAsked.length });
+    const marked = changed ? changed.length : null;   // the rows really changed: 0 when another tab settled them first
+    await vpaAudit(env, actor, 'monthly_email_maybe_marked_sent', target, { month: month, emails: maybeAsked, asked: maybeAsked.length, count: marked });
     /* Nobody left, nothing refused, nothing maybe sent: the month is finished. */
     let counts = null, leftNow = null;
     try {
@@ -37742,7 +37759,7 @@ async function vpmeHandle(request, env, json) {
       const nowF = new Date().toISOString();
       await vpaPatch(env, 'vp_monthly_emails', 'id=eq.' + encodeURIComponent(draft.id) + '&status=eq.sending', { sent_count: counts.sent, status: 'sent', finished_at: nowF, updated_at: nowF }).catch(function () {});
     }
-    return json({ ok: true, marked: maybeAsked.length, left: leftNow });
+    return json({ ok: true, marked: marked, left: leftNow });
   }
 
   if (!vpmeOn(env)) return json({ error: 'The monthly email is switched off (MONTHLY_EMAIL), so nothing can be sent, not even a test.', off: true }, 409);
@@ -37827,7 +37844,10 @@ async function vpmeHandle(request, env, json) {
   let r, done;
   try { r = await vpmeRecipients(env); done = await vpmeClaimed(env, month); }
   catch (e) { return json({ error: 'Nothing was sent: an unsubscribe or do-not-contact list could not be read just now. Press Send again in a minute.' }, 503); }
-  const todo = r.list.filter(function (s) { return !done[s.email]; });
+  const todoAll = r.list.filter(function (s) { return !done[s.email]; });
+  /* 'maybe_again' SENDS ONLY THE ONES ASKED (review 28 Dec delta, SHOULD A): its confirm names N, so it sends those N and
+     nobody else still to go; the rest wait for Carry on sending. One asked and since unsubscribed is not on r.list: held. */
+  const todo = action === 'maybe_again' ? todoAll.filter(function (s) { return maybeAsked.indexOf(s.email) >= 0; }) : todoAll;
   const batch = todo.slice(0, vpmeBatch(env));
   let sent = 0, failed = 0, unknown = 0, held = 0, tried = 0;
   for (const s of batch) {
@@ -37859,11 +37879,15 @@ async function vpmeHandle(request, env, json) {
        list as failed. The rest stay unclaimed for a later press; this one can be sent again with Retry after 10 minutes. */
     else { failed++; break; }
   }
-  const left = Math.max(0, todo.length - sent - failed - unknown);
+  const left = Math.max(0, todoAll.length - sent - failed - unknown);   // everyone still to go, asked or not
   /* The count is the claims Resend ACCEPTED (review SHOULD 1), read back, so two presses at once cannot overwrite each other. */
   let counts = { sent: (draft.sent_count || 0) + sent, failed: failed };
-  try { counts = vpmeCounts(await vpmeClaimed(env, month)); } catch (e) { /* keep the running count */ }
-  const fin = left === 0 && failed === 0 && unknown === 0;
+  let countsRead = false;
+  try { counts = vpmeCounts(await vpmeClaimed(env, month)); countsRead = true; } catch (e) { /* keep the running count */ }
+  /* A part of the maybe list sent again finishes the month only when nobody at all is left: none unclaimed, none refused
+     and none still maybe sent (review 28 Dec delta, SHOULD B). */
+  const fin = left === 0 && failed === 0 && unknown === 0
+    && (action !== 'maybe_again' || (countsRead && counts.failed === 0 && counts.unknown === 0));
   const now2 = new Date().toISOString();
   await vpaPatch(env, 'vp_monthly_emails', 'id=eq.' + encodeURIComponent(draft.id),
     fin ? { sent_count: counts.sent, status: 'sent', finished_at: now2, updated_at: now2 } : { sent_count: counts.sent, updated_at: now2 }).catch(function () {});

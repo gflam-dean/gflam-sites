@@ -860,7 +860,7 @@
   "counted_by": "lines"
  },
  "tools/subscribe-in-chrome.test.py": {
-  "checks": 169,
+  "checks": 177,
   "counted_by": "lines"
  },
  "tools/suite-queue.test.py": {
@@ -2352,7 +2352,7 @@
   "counted_by": "lines"
  },
  "tools/test-vp-subscribers.js": {
-  "checks": 199,
+  "checks": 211,
   "counted_by": "lines"
  },
  "tools/test-vp-tonight.js": {

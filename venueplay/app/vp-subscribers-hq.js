@@ -117,7 +117,7 @@
     if (d.recipients == null) return '<span id="vpmeCount" data-vpme-count="">' + esc(d.recipients_error || "No count just now.") + "</span>";
     var h = d.held || {}, off = (h.bounced || 0) + (h.blocked || 0) + (h.no_contact || 0) + (h.no_consent || 0);
     return '<span id="vpmeCount" data-vpme-count="' + d.recipients + '">Goes to <b>' + d.recipients + "</b> " + (d.recipients === 1 ? "person" : "people")
-      + (d.left != null && d.left !== d.recipients ? " (" + d.left + " not sent yet)" : "") + "</span>"
+      + (d.left != null && d.left !== d.recipients ? " (" + d.left + " not sent yet)" : "") + ".</span>"
       + (off ? ' <span class="note" style="margin:0">' + off + " kept off: bounced, blocked or do not contact.</span>" : "");
   }
   function meHtml(d) {
@@ -152,20 +152,39 @@
       + "</div>";
   }
   /* THE MAYBE SENT LIST (review 28 Dec, SHOULD 1): owner only, shown on a tap, never sent again on its own. After checking
-     Resend's log, one asked tap settles the whole list shown: mark them as sent, or send them again. */
+     Resend's log, one asked tap settles the TICKED ones (review 28 Dec delta, SHOULD B: a mixed list, so the ones Resend
+     shows delivered are marked sent and the one it never took is sent again). Every address starts ticked. */
+  function meTicked(mb) {
+    if (!mb || !mb.emails) return [];
+    return mb.emails.filter(function (e) { return !(mb.off && mb.off[e]); });
+  }
   function meMaybeHtml(d) {
     var mb = S.meMaybe;
     if (!mb || !d.can_send || mb.month !== d.month) return "";
     var n = mb.emails.length;
-    if (!n) return '<div class="note" id="vpmeMaybeBox" style="margin:10px 0 0">None are maybe sent now.</div>';
-    return '<div class="note" id="vpmeMaybeBox" style="margin:10px 0 0">The email service did not answer for these ' + n + ". Look each one up in Resend's log before you choose: "
-      + "if it shows delivered, mark them as sent; if it is not there, send them again. Anyone Resend did take gets it twice if sent again.</div>"
-      + '<ul id="vpmeMaybeList" style="margin:6px 0 8px;padding-left:20px;overflow-wrap:anywhere">' + mb.emails.map(function (e) { return "<li>" + esc(e) + "</li>"; }).join("") + "</ul>"
+    if (!n) return '<div id="vpmeMaybeWrap"><div class="note" id="vpmeMaybeBox" style="margin:10px 0 0">None are maybe sent now.</div></div>';
+    var k = meTicked(mb).length;
+    return '<div id="vpmeMaybeWrap"><div class="note" id="vpmeMaybeBox" style="margin:10px 0 0">The email service did not answer for these ' + n + ". Look each one up in Resend's log before you choose: "
+      + "tick the ones it shows delivered and mark them as sent; tick the ones it does not show and send them again. Anyone Resend did take gets it twice if sent again.</div>"
+      + '<ul id="vpmeMaybeList" style="margin:6px 0 8px;padding-left:0;list-style:none;overflow-wrap:anywhere">' + mb.emails.map(function (e) {
+        return '<li><label style="display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer"><input type="checkbox" class="vpmeTick" data-vpme-email="' + esc(e) + '"'
+          + (mb.off && mb.off[e] ? "" : " checked") + ' style="width:22px;height:22px;flex:none;margin:0"><span style="min-width:0">' + esc(e) + "</span></label></li>";
+      }).join("") + "</ul>"
       + (mb.settle ? "" : '<div class="note" style="margin:0 0 8px">One was claimed in the last 10 minutes and may still be going. Check again in 10 minutes.</div>')
+      + (mb.settle && !k ? '<div class="note" id="vpmeNoTick" style="margin:0 0 8px">Tick at least one to settle it.</div>' : "")
       + '<div class="rowbetween" style="gap:8px;flex-wrap:wrap">'
-      + (mb.settle ? '<button class="btn ghost" id="vpmeMaybeSent">I checked: mark these ' + n + " as sent</button>" : "")
-      + (mb.settle && d.on ? '<button class="btn ghost" id="vpmeMaybeAgain">I checked: send these ' + n + " again</button>" : "")
-      + "</div>";
+      + (mb.settle && k ? '<button class="btn ghost" id="vpmeMaybeSent">I checked: mark these ' + k + " as sent</button>" : "")
+      + (mb.settle && k && d.on ? '<button class="btn ghost" id="vpmeMaybeAgain">I checked: send these ' + k + " again</button>" : "")
+      + "</div></div>";
+  }
+  /* A tick changed: only the maybe box is drawn again (the words in the card are left as they are). */
+  function meTick(el) {
+    var mb = S.meMaybe, e = el && el.getAttribute && el.getAttribute("data-vpme-email");
+    if (!mb || !e) return;
+    mb.off = mb.off || {};
+    if (el.checked) delete mb.off[e]; else mb.off[e] = true;
+    var w = $("vpmeMaybeWrap");
+    if (w && S.me) w.outerHTML = meMaybeHtml(S.me);
   }
   /* What the message line says after a press. It never says "All sent" while people are left (review 28 Dec, SHOULD 3),
      and it shows the Worker's note when there is one. */
@@ -173,6 +192,8 @@
     if (r.cancelled) return "Not sent.";
     if (r.error) return r.error + " (" + r.sent + " sent before it stopped.)";
     if (r.failed) return r.sent + " sent, then it stopped. " + (r.note || "Try again in a few minutes.");
+    if (r.again) return (r.note ? r.note + " " : "") + "Sent again to " + r.sent + "."
+      + (r.left > 0 ? " " + r.left + " still to go: tap Carry on sending when you are ready." : "");
     if (r.done && !(r.left > 0)) return "All sent: " + r.sent + " this time." + (r.note ? " " + r.note : "");
     return (r.note ? r.note + " " : "") + r.sent + " sent this time. "
       + (r.left > 0 ? r.left + " still to go: press Carry on sending." : r.note ? "" : "Some could not go just now: press Carry on sending.");
@@ -186,7 +207,7 @@
     var retry = kind === "retry", again = kind === "maybe_again";
     var n = retry ? (d && d.failed) : again ? (emails || []).length : (d && d.left);
     var q = retry ? "Send \"" + dr.subject + "\" again to the " + n + " it did not go to?\n\nNobody who got it gets it twice."
-      : again ? "Send \"" + dr.subject + "\" again to the " + n + " maybe sent?\n\nOnly if Resend's log shows they did not go: anyone Resend did take gets it twice."
+      : again ? "Send \"" + dr.subject + "\" again to the " + n + " maybe sent you ticked?\n\nOnly these " + n + ", nobody else. Only if Resend's log shows they did not go: anyone Resend did take gets it twice."
       : "Send \"" + dr.subject + "\" to " + n + " " + (n === 1 ? "person" : "people") + " now?\n\nThis cannot be undone. Each person gets it once this month.";
     if (again && !n) return Promise.resolve({ cancelled: true, sent: 0 });
     if (!ask(q)) return Promise.resolve({ cancelled: true, sent: 0 });
@@ -201,11 +222,19 @@
         if (onStep) onStep(total, r.left);
         if (r.failed || r.unknown) return { stopped: true, failed: true, sent: total, left: r.left, note: r.error_note || "" };
         if (r.done) return { done: true, sent: total, left: r.left, note: r.note || "" };
+        /* "send these N again" is one round: only those N, then it stops (review 28 Dec delta, SHOULD A). */
+        if (again) return { again: true, stopped: true, sent: total, left: r.left, note: r.note || "" };
         if (!r.sent || rounds >= 200) return { stopped: true, sent: total, left: r.left, note: r.note || "" };
         return step();
       });
     }
     return step();
+  }
+  /* What the line says after "mark these as sent": the number the Worker really changed (review 28 Dec delta, NIT 1). */
+  function meMarkedText(r) {
+    if (r.error) return r.error;
+    if (r.marked === 0) return "None marked: they were already settled, maybe in another tab.";
+    return r.marked == null ? "Marked as sent." : r.marked + " marked as sent.";
   }
   function meFields() {
     return { subject: ($("vpmeSubject") || {}).value || "", body: ($("vpmeText") || {}).value || "" };
@@ -257,11 +286,12 @@
     }
     if (t.id === "vpmeMaybeSent") {
       var dk = S.me, mk = S.meMaybe;
-      if (!dk || !mk || !mk.emails.length) return;
-      if (!root.confirm("Mark these " + mk.emails.length + " as sent?\n\nOnly if Resend's log shows each one went. They are not sent it again this month.")) { meSay("Nothing changed."); return; }
+      var tk = meTicked(mk);
+      if (!dk || !mk || !tk.length) return;
+      if (!root.confirm("Mark these " + tk.length + " as sent?\n\nOnly if Resend's log shows each one went. They are not sent it again this month.")) { meSay("Nothing changed."); return; }
       S.meBusy = true; meSay("Marking them as sent...");
-      return post("/admin/monthly-email", { action: "maybe_sent", month: dk.month, confirm: true, emails: mk.emails.slice() }).then(function (r) {
-        S.meBusy = false; S.meMaybe = null; S.meMsg = r.error ? r.error : r.marked + " marked as sent."; return meLoad();
+      return post("/admin/monthly-email", { action: "maybe_sent", month: dk.month, confirm: true, emails: tk }).then(function (r) {
+        S.meBusy = false; S.meMaybe = null; S.meMsg = meMarkedText(r); return meLoad();
       });
     }
     if (t.id === "vpmeSend" || t.id === "vpmeRetry" || t.id === "vpmeMaybeAgain") {
@@ -269,9 +299,9 @@
       if (!d || !d.draft) return;
       if (f.subject !== d.draft.subject || f.body !== d.draft.body) { meSay("Save your changes and check the preview before you send."); return; }
       var kind = t.id === "vpmeRetry" ? "retry" : t.id === "vpmeMaybeAgain" ? "maybe_again" : "send";
-      if (kind === "maybe_again" && !(S.meMaybe && S.meMaybe.emails.length)) return;
+      if (kind === "maybe_again" && !meTicked(S.meMaybe).length) return;
       S.meBusy = true;
-      return sendAll(d, function (q) { return root.confirm(q); }, post, function (n, left) { meSay(n + " sent so far" + (left ? ", " + left + " to go..." : ".")); }, kind, kind === "maybe_again" ? S.meMaybe.emails : null).then(function (r) {
+      return sendAll(d, function (q) { return root.confirm(q); }, post, function (n, left) { meSay(n + " sent so far" + (left ? ", " + left + " to go..." : ".")); }, kind, kind === "maybe_again" ? meTicked(S.meMaybe) : null).then(function (r) {
         S.meBusy = false; S.meMaybe = null;
         S.meMsg = meResult(r);
         return meLoad();
@@ -326,7 +356,10 @@
       + "</style><div id=\"vpmeBox\"></div><div id=\"vpsBody\"><div class=\"note\">Loading website sign-ups...</div></div>";
     host.insertBefore(p, $("paneLive") || null);
     p.addEventListener("click", onClick);
-    p.addEventListener("change", function (e) { if (e.target && e.target.id === "vpsFilter") { S.filter = e.target.value; draw(); } });
+    p.addEventListener("change", function (e) {
+      if (e.target && e.target.id === "vpsFilter") { S.filter = e.target.value; draw(); }
+      else if (e.target && e.target.classList && e.target.classList.contains("vpmeTick")) meTick(e.target);
+    });
   }
   function draw() { var body = $("vpsBody"); if (body && S.data) body.innerHTML = listHtml(S.data); }
   function load() {
@@ -380,6 +413,6 @@
     })();
   }
 
-  root.VPSubscribers = { load: load, _t: { S: S, listHtml: listHtml, matchHtml: matchHtml, meHtml: meHtml, sendAll: sendAll, meResult: meResult } };
+  root.VPSubscribers = { load: load, _t: { S: S, listHtml: listHtml, matchHtml: matchHtml, meHtml: meHtml, sendAll: sendAll, meResult: meResult, meTicked: meTicked, meTick: meTick, meMarkedText: meMarkedText } };
   if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
 })(typeof window !== "undefined" ? window : this);
