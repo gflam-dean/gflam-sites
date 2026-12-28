@@ -50,7 +50,7 @@ function installIds(src) {
 }
 show('bingo (/app/index.html) loads /app/vp-tapguard.js', /\n<script src="\/app\/vp-tapguard\.js"><\/script>/.test(BINGO));
 show('musical loads /app/vp-tapguard.js', /\n<script src="\/app\/vp-tapguard\.js"><\/script>/.test(MUSIC));
-var BQ = ['nextBtn', 'vpAsk'], BF = ['callerGrid', 'callerUndoBtn'], MQ0 = ['vpAsk'], MF = ['playNextBtn'];
+var BQ = ['nextBtn', 'vpAsk', 'vpTakeover'], BF = ['callerGrid', 'callerUndoBtn', 'cancelLobbyBtn', 'downloadRecordBtn'], MQ0 = ['vpAsk'], MF = ['playNextBtn'];
 var bi = installIds(BINGO), mi = installIds(MUSIC);
 show('bingo installs it on the start bar, the claim queue and the real-balls winner bar and Winner! button, with its step', JSON.stringify(bi) === JSON.stringify(BIDS.concat(['|quiet'], BQ, ['|follow'], BF)), JSON.stringify(bi));
 show('musical installs it on the start bar, the claim queue and the carry-on box\'s patterns and End game, with its step', JSON.stringify(mi) === JSON.stringify(MIDS.concat(['|quiet'], MQ0, ['|follow'], MF)), JSON.stringify(mi));
@@ -128,7 +128,7 @@ El.prototype.closest = function () { for (var n = this; n; n = n.parentNode) if 
 El.prototype.addEventListener = function (t, f) { (this.listeners[t] = this.listeners[t] || []).push(f); };
 function btn(text, id, onclick) { var b = new El('button', id); b.textContent = text; if (onclick) b.addEventListener('click', onclick); return b; }
 function world(ids, extra) {
-  var els = {}, cap = [], keys = []; ids.concat(extra || []).forEach(function (id) { els[id] = new El(['callerWinBtn', 'carryEnd', 'nextBtn', 'callerUndoBtn', 'playNextBtn'].indexOf(id) >= 0 ? 'button' : 'div', id); });
+  var els = {}, cap = [], keys = []; ids.concat(extra || []).forEach(function (id) { els[id] = new El(['callerWinBtn', 'carryEnd', 'nextBtn', 'callerUndoBtn', 'playNextBtn', 'cancelLobbyBtn', 'downloadRecordBtn'].indexOf(id) >= 0 ? 'button' : 'div', id); });
   var doc = { getElementById: function (id) { return els[id] || null; }, addEventListener: function (t, f, c) { if (t === 'click' && c === true) cap.push(f); if (t === 'keydown' && c === true) keys.push(f); } };
   return { els: els, doc: doc, key: function (b, repeat) { var ev = { target: b, key: 'Enter', repeat: !!repeat, stopped: false, preventDefault: function () {}, stopImmediatePropagation: function () { ev.stopped = true; } };
     keys.forEach(function (f) { if (!ev.stopped) f(ev); }); return ev; }, click: function (b, detail) { var ev = { target: b, detail: detail === undefined ? 1 : detail, stopped: false };
@@ -248,6 +248,23 @@ W6.els.callerWinBar.appendChild(notw); S6.callerWin = { step: 'check' }; g6.relo
 NOW += 2000; W6.click(notw); NOW += 90; var eg = W6.click(c56);
 show('Not a win, then 90 ms later the finger on a number (the grid slid up under it): swallowed, no stray number', calls.join() === '23,24,56' && eg.stopped && LOG6[LOG6.length - 1] === 'notwin', calls.join());
 NOW += 700; W6.click(c56); show('...a number tapped once the 600 ms are over is called', calls.join() === '23,24,56,56', calls.join());
+
+/* THE TAKEOVER QUESTION (audit 28 Dec 2026, B10; 29 Dec). "Open the lobby here" sits over Close lobby on an iPad, and over
+   Download draw record on a phone: the second tap of a double tap closed the lobby the first had just opened, and with it the
+   night. The page's OWN lists are used here (read off its install line). */
+var PQ0 = bi ? bi.slice(bi.indexOf('|quiet') + 1, bi.indexOf('|follow')) : [], PF0 = bi ? bi.slice(bi.indexOf('|follow') + 1) : [];
+print('\n6a. bingo: "Open the lobby here", then the finger on what is underneath');
+[['cancelLobbyBtn', 'Close lobby'], ['downloadRecordBtn', 'Download draw record']].forEach(function (u) {
+  var W = world(BIDS, PQ0.concat(PF0, ['vpTakeover', u[0]]).filter(function (x, i, a) { return a.indexOf(x) === i; })), L = [], S = { status: 'setup', claims: [], lastWins: [], callerWin: null, won: false };
+  var g = VPTapGuard.install(W.doc, BIDS, { now: clock, moment: bstep(S), quiet: PQ0, follow: PF0, every: function () {} });
+  var under = W.els[u[0]]; under.textContent = u[1]; under.addEventListener('click', function () { L.push(u[1]); });
+  var box = W.els.vpTakeover, yes = btn('Open the lobby here', 'vpTakeoverGo', function () { L.push('open'); box.clear(); S.status = 'lobby'; });
+  box.appendChild(yes); g.relook();
+  NOW += 3000; W.click(yes); NOW += 90; var e2 = W.click(under);
+  show('a double tap (90 ms) opens the lobby and never presses ' + u[1], L.join() === 'open' && e2.stopped, L.join());
+  NOW += 700; W.click(under); show('...a deliberate ' + u[1] + ' after 600 ms works', L.join() === 'open,' + u[1], L.join());
+});
+show('the question the page asks is the box the guard knows (id vpTakeover, vp-session.js askOnPage)', /id: "vpTakeover"/.test(readFile('venueplay/app/vp-session.js')) && PQ0.indexOf('vpTakeover') >= 0, PQ0.join());
 
 print('\n6b. musical: Play song follows');
 var W6m = world(MIDS, MQ0.concat(MF)), plays = 0;

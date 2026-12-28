@@ -5520,6 +5520,8 @@
      vp-ask prompt; and FOLLOW buttons (swallowed inside a window, never start one): the 1 to 90 grid (a caller calls fast) and Undo
      (review 28 Dec SHOULD 2: Undo then the right number straight away must count; Undo's own double tap is callerUndoTap's
      bounce). NOT here: New game / End game (their own two steps).
+     The takeover question (vpTakeover, "Open the lobby here") is QUIET and Close lobby and Download draw record FOLLOW: on an iPad
+     Close lobby is right under that button, so a double tap opened the lobby and closed it (audit 28 Dec 2026, B10).
      tapStep: the step the console is on, so a swap the words do not show (cwCheck to cwNext is a class) still counts. No ball in it:
      a caller taps a number and then Winner! straight away. The GAME in it is G.startedAt, set inside the tap that starts or makes
      a new game, never the draw id (review 28 Dec MUST 1: the id lands from the network after the start tap's repaint, so the
@@ -5530,7 +5532,7 @@
     for(var i=0;i<cl.length;i++) c.push(((cl[i]&&cl[i].pid)||"")+"/"+((cl[i]&&cl[i].seq)||0));
     return G.status+":"+(G.startedAt||"")+":"+c.join(",")+":"+((G.lastWins||[]).length)+":"+(G.callerWin ? G.callerWin.step : "")+":"+(G.won?1:0);
   }
-  if(window.VPTapGuard) G.tapGuard=VPTapGuard.install(document, ["startBar","claimQueue","callerWinBar","callerWinBtn"], { moment:tapStep, quiet:["nextBtn","vpAsk"], follow:["callerGrid","callerUndoBtn"] });
+  if(window.VPTapGuard) G.tapGuard=VPTapGuard.install(document, ["startBar","claimQueue","callerWinBar","callerWinBtn"], { moment:tapStep, quiet:["nextBtn","vpAsk","vpTakeover"], follow:["callerGrid","callerUndoBtn","cancelLobbyBtn","downloadRecordBtn"] });
 
   // ================= INIT =================
   openSignInStep();   // always the mobile and a text code first; the email code is only the "Code not arriving?" fallback
