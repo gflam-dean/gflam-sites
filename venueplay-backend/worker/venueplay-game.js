@@ -8977,7 +8977,7 @@ async function handleHostDraw(request, env, json) {
  *   - raffle: the LATEST round of a raffle game still running whose setting is "draw again" (allow_redraw); its outcome
  *     still 'drawn' after UNCLAIMED_AFTER_MS. That round has the Claimed / No show buttons on the console. A "no draw
  *     again" raffle never resolves its rounds ('drawn' is final there), so it is never listed.
- *   - musical bingo: a claim still 'pending' on a game still running (the console's Confirm / Reject). A claim left on a
+ *   - musical bingo: a winning claim (never a "not yet", which nobody answers) still 'pending' on a game still running (the console's Confirm / Reject). A claim left on a
  *     finished game (another claim was confirmed, or End game) can no longer be acted on and is not listed.
  * The night over (session not lobby, running or paused): { ended: true }, and the console stops asking.
  */
@@ -9014,7 +9014,7 @@ async function handleHostUnclaimed(request, env, json) {
   if (musicIds.length) {
     const fmt = {}; games.forEach((g) => { fmt[g.id] = g.format; });
     const claims = await sbGet(env, 'vp_claims',
-      'game_id=in.(' + musicIds.join(',') + ')&status=eq.pending&select=game_id,claimed_at&order=claimed_at.asc&limit=200');
+      'game_id=in.(' + musicIds.join(',') + ')&status=eq.pending&auto_verdict=eq.valid&select=game_id,claimed_at&order=claimed_at.asc&limit=200');
     claims.forEach((c) => { if (Date.parse(c.claimed_at) <= cutoff) items.push({ kind: 'claim', game_id: c.game_id, format: fmt[c.game_id] || '', at: c.claimed_at }); });
   }
   return json({ ok: true, items: items });

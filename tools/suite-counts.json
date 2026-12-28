@@ -1232,7 +1232,7 @@
   "counted_by": "lines"
  },
  "tools/test-feedback-form.js": {
-  "checks": 126,
+  "checks": 127,
   "counted_by": "lines"
  },
  "tools/test-first-run-guide.js": {

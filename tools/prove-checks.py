@@ -54976,7 +54976,7 @@ MUTATIONS = [
     ('test-feedback-form.js', 'venueplay-backend/worker/venueplay-game.js', "String(r.outcome || 'drawn') !== 'drawn' || !(Date.parse", 'false || !(Date.parse', 'a prize already handed over is still called unclaimed'),
     ('test-feedback-form.js', 'venueplay-backend/worker/venueplay-game.js', "&allow_redraw=is.true&select=game_id&limit=200');", "&select=game_id&limit=200');", 'a "no draw again" raffle (its rounds never resolve) nags the host all night'),
     ('test-feedback-form.js', 'venueplay-backend/worker/venueplay-game.js', "  const games = await sbGet(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&status=eq.running&select=id,format,seq&order=seq.asc&limit=200');", "  const games = await sbGet(env, 'vp_games', 'session_id=eq.' + enc(sessionId) + '&select=id,format,seq&order=seq.asc&limit=200');", 'a claim left on a finished musical game nags the host all night'),
-    ('test-feedback-form.js', 'venueplay-backend/worker/venueplay-game.js', "'game_id=in.(' + musicIds.join(',') + ')&status=eq.pending&select=game_id,claimed_at", "'game_id=in.(' + musicIds.join(',') + ')&select=game_id,claimed_at", 'a confirmed claim is still called unclaimed'),
+    ('test-feedback-form.js', 'venueplay-backend/worker/venueplay-game.js', "'game_id=in.(' + musicIds.join(',') + ')&status=eq.pending&auto_verdict=eq.valid&select=game_id,claimed_at", "'game_id=in.(' + musicIds.join(',') + ')&select=game_id,claimed_at", 'a confirmed claim is still called unclaimed'),
     ('test-feedback-form.js', 'venueplay-backend/worker/venueplay-game.js', "  await requireStaff(env, authUserId, session.venue_id);          // ENFORCED: staff at the venue\n  if (['lobby', 'running', 'paused']", "  if (['lobby', 'running', 'paused']", "any signed-in host can read another venue's unclaimed prizes"),
     ('test-feedback-form.js', 'venueplay-backend/worker/venueplay-game.js', "  if (['lobby', 'running', 'paused'].indexOf(String(session.status || '')) < 0) return json({ ok: true, ended: true, items: [] });\n", '', 'the console keeps asking about a night that has ended'),
     ('test-feedback-form.js', 'venueplay-backend/worker/venueplay-game.js', "  const sessionId = String(b.session_id || '').trim();\n  if (!sessionId) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);\n  assertUuid(sessionId, 'session_id');\n  const session = await getSession(env, sessionId);\n  await requireStaff(env, authUserId, session.venue_id);          // ENFORCED: staff at the venue\n  if (['lobby'", "  const sessionId = String(b.session_id || '').trim();\n  if (!sessionId) return json({ error: 'Missing session_id' }, 400);\n  assertUuid(sessionId, 'session_id');\n  const session = await getSession(env, sessionId);\n  await requireStaff(env, authUserId, session.venue_id);          // ENFORCED: staff at the venue\n  if (['lobby'", 'the host is shown a "Missing session_id" error (26 Nov messages rule)'),
@@ -58640,6 +58640,10 @@ MUTATIONS = [
      '      if (now.oldGame) return json(',
      '      if (false) return json(',
      'S-1: the host is told the card has no pattern, not that the claim is from the last game'),
+    ('test-feedback-form.js', 'venueplay-backend/worker/venueplay-game.js',
+     '&status=eq.pending&auto_verdict=eq.valid&select=game_id,claimed_at',
+     '&status=eq.pending&select=game_id,claimed_at',
+     'S-3: a card told "not yet" is counted as a prize still waiting to be checked'),
     # ---- 20 Dec 2026 (r13/raffle-one-draw-20dec, games breaker M3, review r1 M1 M2 S1): ONE winner for a prize, an in-flight
     # claim refuses the retap, a dead claim is taken over after 30 s, a failed insert hands the round back
     ('test-raffle-one-draw-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
