@@ -1744,7 +1744,7 @@
   "counted_by": "lines"
  },
  "tools/test-prospect-free-month.js": {
-  "checks": 146,
+  "checks": 148,
   "counted_by": "lines"
  },
  "tools/test-prospect-login-mobile.js": {
@@ -3749,6 +3749,10 @@
  },
  "tools/test-both-owners-purge-22dec.js": {
   "checks": 13,
+  "counted_by": "lines"
+ },
+ "tools/test-free-month-local-end-a11m2.js": {
+  "checks": 29,
   "counted_by": "lines"
  }
 }

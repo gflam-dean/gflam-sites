@@ -260,7 +260,7 @@ async function hq(P, ms) { var r = await withClock(ms, function () { return call
   check('"Keep my free month going" on day 10: the cancel undone, the venue on, the SAME end date', r6.state === 'resumed' && /carries on until 6 December/.test(r6.text) &&
     !B.row().cancelled_at && B.v.status === 'active' && B.row().free_month_ends_at === new Date(END).toISOString() && B.row().first_signin_at === new Date(FIRST).toISOString(), [r6, B.row()]);
   check('audited as undone', audits('prospect_cancel_undone', B.v.id).length === 1);
-  var w6 = await walk(dayN(10), END + 3600000, 3600000);
+  var w6 = await walk(dayN(10), END + 4 * 3600000, 3600000);   // A11-M2: to the 3am tick, when the pause comes
   check('the reminders carry on (the newest one due goes) and the month ends on its old date with the usual pause, never a new month',
     REM().length >= 1 && !!B.row().paused_at && B.v.suspended_reason === 'free_month_ended' && B.row().free_month_ends_at === new Date(END).toISOString(), [REM().length, B.v]);
   var r6b = await link(B, END + 2 * 3600000, 'POST', '&action=resume');

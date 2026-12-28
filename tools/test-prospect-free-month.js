@@ -220,8 +220,8 @@ async function walk(fromMs, toMs, stepMs) { var out = []; for (var t = fromMs; t
   Date.now = realNow0;
   check('before the pause, with the November offer closed: their card is still added at the $2.50 they were set up on', lr.status === 200 && lr.body.rate === 2.5 && !lr.body.paused, lr.body);
   check('still on: no pause on Wed 2 Dec at noon', C.v.status === 'active' && !C.row().paused_at);
-  await walk(bne(2026, 12, 2, 23, 0), bne(2026, 12, 3, 1, 0));
-  check('after 11:59:59pm on day 30 with no card: PAUSED (suspended, free_month_ended), recorded and audited', C.v.status === 'suspended' && C.v.suspended_reason === 'free_month_ended' && !!C.row().paused_at &&
+  await walk(bne(2026, 12, 2, 23, 0), bne(2026, 12, 3, 3, 0));   // A11-M2: the pause comes from 3am on the venue's own clock
+  check('after 11:59:59pm on day 30 with no card, at the 3am sweep: PAUSED (suspended, free_month_ended), recorded and audited', C.v.status === 'suspended' && C.v.suspended_reason === 'free_month_ended' && !!C.row().paused_at &&
     DB.vp_admin_audit.some(function (a) { return a.action === 'prospect_paused' && a.target === 'venue:' + C.v.id; }), [C.v.status, C.v.suspended_reason]);
   /* THE 90-DAY CLOCK (Dean, 5 Nov 2026, INBOX item 33): a paused prospect has left, so the pause stamps closed_at
      and the nightly retention sweep clears its player details 90 days later, like every other way of leaving. */
@@ -581,11 +581,13 @@ async function walk(fromMs, toMs, stepMs) { var out = []; for (var t = fromMs; t
   await walk(bne(2026, 12, 2, 21, 0), bne(2026, 12, 2, 23, 0));
   check('still on at 11pm Wed 2 Dec, the last hour of the free month', P.v.status === 'active' && !P.row().paused_at);
   var pb = sent.length;
-  await vpaProspectReminderSweep(ENV, bne(2026, 12, 3, 0, 0));
-  check('the PAUSE is on time: the first sweep after 11:59:59pm (midnight Brisbane) pauses the venue, outside the window',
-    P.v.status === 'suspended' && P.v.suspended_reason === 'free_month_ended' && P.row().paused_at === new Date(bne(2026, 12, 3, 0, 0)).toISOString(), [P.v.status, P.row().paused_at]);
-  check('and sends no email at midnight', sent.length === pb, sent.slice(pb).map(function (m) { return m.subject; }));
-  await walk(bne(2026, 12, 3, 1, 0), bne(2026, 12, 4, 23, 0));
+  await walk(bne(2026, 12, 3, 0, 0), bne(2026, 12, 3, 2, 0));
+  check('A11-M2: still on at midnight, 1am and 2am after the end (the night is not cut), and no email', P.v.status === 'active' && !P.row().paused_at && sent.length === pb, [P.v.status, P.row().paused_at]);
+  await vpaProspectReminderSweep(ENV, bne(2026, 12, 3, 3, 0));
+  check('the PAUSE is on time: the first sweep from 3am on its own clock (Brisbane here) after 11:59:59pm pauses the venue, outside the window',
+    P.v.status === 'suspended' && P.v.suspended_reason === 'free_month_ended' && P.row().paused_at === new Date(bne(2026, 12, 3, 3, 0)).toISOString(), [P.v.status, P.row().paused_at]);
+  check('and sends no email at night', sent.length === pb, sent.slice(pb).map(function (m) { return m.subject; }));
+  await walk(bne(2026, 12, 3, 4, 0), bne(2026, 12, 4, 23, 0));
   check('nothing at all overnight or the next days: the pause has no email of its own, and no reminder goes after it', sent.length === pb && audits(P, 'prospect_paused') === 1, sent.slice(pb).map(function (m) { return m.subject; }));
 
   world(); ENV.FOUNDING_CODES = 'OFFER-NOV-2099';
@@ -593,12 +595,14 @@ async function walk(fromMs, toMs, stepMs) { var out = []; for (var t = fromMs; t
   Q.row().reminders_sent = [3, 23];   // day 29 missed (no sweep ran on 1 Dec), and the month runs out overnight
   var qb = sent.length;
   await vpaProspectReminderSweep(ENV, bne(2026, 12, 3, 0, 30));
-  check('a missed day-29 note never goes at night as the month ends: 12:30am pauses, and sends nothing', Q.v.status === 'suspended' && sent.length === qb, sent.slice(qb).map(function (m) { return m.subject; }));
+  check('a missed day-29 note never goes at night as the month ends: at 12:30am nothing is sent (and, A11-M2, no pause before 3am)', Q.v.status === 'active' && sent.length === qb, sent.slice(qb).map(function (m) { return m.subject; }));
+  await vpaProspectReminderSweep(ENV, bne(2026, 12, 3, 3, 30));
+  check('3:30am pauses, and sends nothing', Q.v.status === 'suspended' && sent.length === qb, sent.slice(qb).map(function (m) { return m.subject; }));
   Q.founding().stripe_subscription_id = 'sub_added_at_night';
-  await vpaProspectReminderSweep(ENV, bne(2026, 12, 3, 1, 30));
-  check('the paused-venue card check: a card added at night switches the venue back on at once (their own action), and sends no email at 1:30am',
+  await vpaProspectReminderSweep(ENV, bne(2026, 12, 3, 4, 30));
+  check('the paused-venue card check: a card added at night switches the venue back on at once (their own action), and sends no email at 4:30am',
     Q.v.status === 'active' && Q.v.suspended_reason === null && audits(Q, 'prospect_unpaused') === 1 && sent.length === qb, [Q.v.status, sent.length - qb]);
-  await walk(bne(2026, 12, 3, 2, 30), bne(2026, 12, 3, 12, 30));
+  await walk(bne(2026, 12, 3, 5, 30), bne(2026, 12, 3, 12, 30));
   check('and none at 9am either, nor a second switch-on', sent.length === qb && audits(Q, 'prospect_unpaused') === 1, sent.length - qb);
 
   /* THE HELPER ITSELF, vpaSendAllowedAt(state, ms): the next moment a message may go, ms itself inside a window. */

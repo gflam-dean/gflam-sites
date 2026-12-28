@@ -151,7 +151,7 @@ var CHARGED = 'Your first payment went through today Your first payment of $';
 
   section('2. A paused prospect adds a card after the month: charged today, and the welcome says so');
   var B = await signedIn('Sunset Deck Two');
-  var tPause = bne(2026, 12, 3, 1, 0);
+  var tPause = bne(2026, 12, 3, 3, 0);   // A11-M2: the pause comes from 3am on the venue's own clock
   await withClock(tPause, function () { return vpaProspectReminderSweep(ENV, tPause); });
   check('set up: paused by the real sweep after the month', B.v.status === 'suspended' && !!B.row().paused_at, [B.v.status, B.row().paused_at]);
   var tB = bne(2026, 12, 10, 11, 0);
