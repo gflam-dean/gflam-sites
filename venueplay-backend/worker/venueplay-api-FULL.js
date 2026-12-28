@@ -853,22 +853,22 @@ export default {
         await vpaAudit(env, actor, 'auto_archive_run', null,
           { archived: res.archived.length, checked: res.checked });
       }
-      /* The day-before warning rides the same trigger. Kept separate from the archive
-         sweep and in its own try, because a venue must still be told its last day is
-         tomorrow on a night when the archive sweep has thrown. */
-      try {
-        const last = await vpaLastDaySweep(env);
-        await vpaAudit(env, actor, 'last_day_sweep_ran', null,
-          { sent: last.sent, checked: last.checked, why: (last.why || []).slice(0, 12) });
-      } catch (e2) {
-        await vpaAudit(env, actor, 'last_day_sweep_failed', null,
-          { error: String((e2 && e2.message) || e2).slice(0, 300) }).catch(() => {});
-      }
     } catch (e) {
       // A failed sweep must never take the Worker down. Nothing here is urgent:
       // a venue that should have been archived tonight can be archived tomorrow.
       try { await vpaAudit(env, actor, 'auto_archive_failed', null,
                            { error: String((e && e.message) || e).slice(0, 300) }); } catch (e2) {}
+    }
+    /* The day-before warning rides the same trigger, OUTSIDE the archive's try (audit 28 Dec 2026, A12-3: it sat inside it, so
+       an archive sweep that threw sent no last-day email that hour). A venue must still be told its last day is tomorrow on a
+       night when the archive sweep has thrown. */
+    try {
+      const last = await vpaLastDaySweep(env);
+      await vpaAudit(env, actor, 'last_day_sweep_ran', null,
+        { sent: last.sent, checked: last.checked, why: (last.why || []).slice(0, 12) });
+    } catch (e2) {
+      await vpaAudit(env, actor, 'last_day_sweep_failed', null,
+        { error: String((e2 && e2.message) || e2).slice(0, 300) }).catch(() => {});
     }
     /* The screen history check (migration 114) rides the same trigger, OUTSIDE the archive's try,
        so a venue's screen is still checked on a night when either sweep above has thrown. */

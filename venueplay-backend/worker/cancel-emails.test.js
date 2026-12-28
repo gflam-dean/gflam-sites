@@ -891,8 +891,26 @@ pass("it runs from the trigger that actually exists, in its own waitUntil",
 pass("the cancel endpoint calls the confirmation", /vpaFireCancelConfirm\(env, \{/.test(BILL));
 pass("the confirmation is NOT sent on an undo", /if \(!undo\) \{\s*await vpaFireCancelConfirm/.test(BILL));
 pass("the scheduled handler runs the day-before sweep", /await vpaLastDaySweep\(env\)/.test(BILL));
-pass("the sweep has its own try, so a failed archive cannot silence it",
-     /try \{\s*const last = await vpaLastDaySweep\(env\)/.test(BILL));
+/* A12-3 (audit 28 Dec 2026): RUN, not word-searched. The REAL scheduled() handler is lifted and its archive sweep made to throw; the last-day
+   sweep must still run. (The old check grepped for the try and was green while that try sat INSIDE the archive's own.) The later sweeps are not
+   lifted here: each has its own try, so each just fails alone. */
+var SCHED=/async scheduled\(event, env, ctx\) \{[\s\S]*?\n  \},\n\};/.exec(BILL);
+var scheduled=SCHED && eval("(async function scheduled"+SCHED[0].slice("async scheduled".length).replace(/\},\n\};$/,"}")+")");
+var vpgInstall=function(){}, vpgStagingProblem=function(){ return null; }, vpaClosedInstall=function(){};
+var RAN=0, AUDITS=[], ARCHIVE_THROWS=true, SAVE_LDS=vpaLastDaySweep;
+var vpaAudit=async function(env,actor,action,target,detail){ AUDITS.push(action); return true; };
+var vpaAutoArchiveSweep=async function(){ if(ARCHIVE_THROWS) throw new Error("a page of vp_sessions failed"); return {archived:[],checked:0}; };
+vpaLastDaySweep=async function(){ RAN++; return {sent:0,checked:0,why:[]}; };
+pass("the scheduled handler was lifted", typeof scheduled==="function");
+await scheduled({},env,{waitUntil:function(){}});
+pass("the archive sweep throws: the last-day sweep still runs, once, and both are recorded",
+     RAN===1 && AUDITS.indexOf("auto_archive_failed")!==-1 && AUDITS.indexOf("last_day_sweep_ran")!==-1, "ran "+RAN+" "+AUDITS.join(","));
+RAN=0; AUDITS=[]; ARCHIVE_THROWS=false; await scheduled({},env,{waitUntil:function(){}});
+pass("a healthy night: the last-day sweep runs once, not twice", RAN===1 && AUDITS.indexOf("auto_archive_failed")===-1, "ran "+RAN+" "+AUDITS.join(","));
+RAN=0; AUDITS=[]; vpaLastDaySweep=async function(){ throw new Error("Stripe down"); }; await scheduled({},env,{waitUntil:function(){}});
+pass("a last-day sweep that throws says so under its own action, not as an archive fault",
+     AUDITS.indexOf("last_day_sweep_failed")!==-1 && AUDITS.indexOf("auto_archive_failed")===-1, AUDITS.join(","));
+vpaLastDaySweep=SAVE_LDS;
 
 }
 var finished=false, failure=null;
