@@ -152,7 +152,14 @@
     var s = el("style"); s.id = "vphCss";
     s.textContent =
       ".vph-foot{text-align:center;padding:22px 16px calc(22px + env(safe-area-inset-bottom));clear:both}" +
-      ".pfoot .vph-foot{margin:0;padding:0}.pfoot .vph-link{padding:4px 12px 2px}" +
+      ".pfoot .vph-foot{margin:0;padding:0}.pfoot .vph-link{padding:4px 12px 2px;position:relative}" +
+      /* R15 (rows 881/882, 25 Dec 2026): the footer Help is 52x24 to look at but a 44px tap target: an invisible ::after hit area, no layout change
+         (the footer is its old height). It grows UP 7px (the BINGO button above sits 7.1px away on the bingo card) plus whatever of the
+         footer's 12px bottom padding the home bar takes, and DOWN 1px plus the rest of that padding, never into env(safe-area-inset-bottom):
+         24.2 + 7 + 1 + 12 = 44.2px. On the bingo and musical card (#vCard) the BINGO button caps the top at 7px, so there the hit area is 44.2px
+         without a home bar and 32.2px with one (the safe area and the BINGO button leave no more room). */
+      ".pfoot .vph-link::after{content:'';position:absolute;left:0;right:0;top:calc(-7px - min(12px, env(safe-area-inset-bottom, 0px)));bottom:calc(-1px - max(0px, 12px - env(safe-area-inset-bottom, 0px)))}" +
+      "#vCard:not(.hidden) ~ .pfoot .vph-link::after{top:-7px}" +
       ".pfoot.vph-has{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}.pfoot.vph-has > svg{grid-column:2}" +
       ".pfoot.vph-has .vph-foot{grid-column:3;justify-self:end}" +
       ".pfoot.vph-has{padding-bottom:max(12px, env(safe-area-inset-bottom, 0px))!important}" +   /* one spot on every screen and game (320.7) */

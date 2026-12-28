@@ -343,6 +343,11 @@ async function openNo(H, no) { H.W.location.hash = '#help-' + no; (H.on.hashchan
   check('no email: no Send and close in the bar, Close and Waiting still there', (barOf(H5) || []).map(function (x) { return x[0]; }).join() === 'hdBack,hdCloseT,hdWaitT', barOf(H5));
   await openNo(H5, 2008);
   check('our own address: no Block sender in the bar (none at the bottom either)', !H5.$('hdBar').querySelector('[data-hdbar="hdBlockT"]') && !H5.$('hdBlockT'), barOf(H5));
+  check('our own address: Mark as junk in the bar and at the bottom, same words (INBOX 1362b)', !!H5.$('hdBar').querySelector('[data-hdbar="hdJunkT"]') && !!H5.$('hdJunkT') && H5.$('hdJunkT').textContent === 'Mark as junk' && H5.$('hdBar').querySelector('[data-hdbar="hdJunkT"]').textContent === 'Mark as junk', barOf(H5));
+  q0 = H5.posts.length; barTap(H5, 'hdJunkT'); await settle();
+  check('...the bar\'s Mark as junk opens the confirm only (nothing asked of the Worker yet)', !H5.$('hdJunkBox').classList.contains('hidden') && nUp(H5, q0, '/admin/help/mark-junk') === 0 && /Nothing is sent to them/.test(H5.$('hdJunkBox').textContent), H5.$('hdJunkBox').textContent);
+  H5.$('hdJunkGo').click(); H5.$('hdJunkGo').click(); await settle();
+  check('...the confirm asks /admin/help/mark-junk ONCE (a double tap), never /admin/help/block, and says so', nUp(H5, q0, '/admin/help/mark-junk') === 1 && nUp(H5, q0, '/admin/help/block') === 0 && H5.$('hdDone').textContent === 'Ticket 2008 marked as junk.', [nUp(H5, q0, '/admin/help/mark-junk'), H5.$('hdDone').textContent]);
   await openNo(H5, 2002);
   check('a waiting ticket: no Waiting on them in the bar or at the bottom', !H5.$('hdBar').querySelector('[data-hdbar="hdWaitT"]') && !H5.$('hdWaitT'));
 

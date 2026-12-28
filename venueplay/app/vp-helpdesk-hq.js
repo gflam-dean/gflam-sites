@@ -50,7 +50,7 @@
   var VIEWS = [["needs", "Needs reply", ["new", "open"]], ["waiting", "Waiting on them", ["waiting"]], ["closed", "Closed", ["closed"]], ["all", "All", null], ["junk", "Junk", null]];
   /* JUNK (row 581): auto-replies, bounces, bulk mail the Worker sorted (t.junk = the reason code). They show ONLY
      under Junk, never in Needs reply or All, so the main list is clean; "Not junk" brings one back in one click. */
-  var JUNK_WORDS = { auto_reply: "An automatic reply or out-of-office", bounce: "A delivery failure notice", report: "An automatic mail report", bulk: "A newsletter or bulk mail", spam_flag: "Marked as spam by the mail filter" };
+  var JUNK_WORDS = { auto_reply: "An automatic reply or out-of-office", bounce: "A delivery failure notice", report: "An automatic mail report", bulk: "A newsletter or bulk mail", spam_flag: "Marked as spam by the mail filter", manual: "Marked as junk by HQ" };
   var AUD = { venue: "venueplay venues", player: "venueplay players", partyplay: "PartyPlay", any: "Everyone" };
   function catLabel(c, b) { return (b === "partyplay" && CAT_PP[c]) || CAT[c] || c; }
   function hdEsc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
@@ -138,12 +138,28 @@
      The bottom row (.hdquick) stays where it was. barTop: the bar's top, in px: under HQ's top bar, or, with a phone's
      keyboard open (the visual viewport scrolled down by vvTop px), at the top of what can still be seen. */
   function barTop(topbarH, vvTop) { return Math.max(Math.max(0, Math.round(+topbarH || 0)), Math.max(0, Math.round(+vvTop || 0))); }
+  /* OUR OWN ADDRESSES (INBOX 1362b, 25 Dec 2026): a From on one of our domains (a spoof such as the fake American Express email
+     "from" sales@venueplay.com.au, ticket #1085) is never blocked, so it gets Mark as junk in place of Block sender. This list is the
+     Worker's HELP_OWN_DOMAINS plus VPA_OUR_MAIL_DOMAINS (a test keeps them the same). Exact domain or a subdomain of one, never a
+     look-alike (venueplay.com.au.evil.com, venueplay-com.au): the domain is what follows the LAST @ of the real address, the one in
+     <angle brackets> when there are any. */
+  var OWN_DOMAINS = ["venueplay.com.au", "partyplay.com.au", "gflam.com.au", "gflam.com", "getvenueplay.com.au", "getvenueplay.com", "venueplay.online", "venueplayhq.com.au", "venueplayhq.com", "venueplaylive.com.au", "venueplaygames.com.au", "venueplaygames.com"];
+  function ownAddress(raw) {
+    var a = String(raw == null ? "" : raw).trim().toLowerCase(), br = /<([^<>]*)>[^<>]*$/.exec(a);
+    if (br) a = br[1].trim();
+    a = a.replace(/\.+$/, "");
+    var at = a.lastIndexOf("@"); if (at < 1 || /\s/.test(a)) return false;
+    var d = a.slice(at + 1);
+    return OWN_DOMAINS.some(function (x) { return d === x || d.slice(-(x.length + 1)) === "." + x; });
+  }
   function barActs(t, inst, blockDomain) {
-    var a = [];
+    var a = [], own = ownAddress(t.contact_email);
+    if (own) blockDomain = "";   // 1362b: never Block sender on our own address
     if (t.contact_email && !inst && t.status !== "closed") a.push(["hdtReplyClose", "Send and close"]);
     a.push(t.junk ? ["hdNotJunk", "Not junk, move to Needs reply"] : t.status === "closed" ? ["hdReopen", "Reopen"] : ["hdCloseT", "Close ticket without replying"]);
     if (t.status !== "waiting" && t.status !== "closed") a.push(["hdWaitT", "Waiting on them"]);
     if (blockDomain) a.push(["hdBlockT", "Block sender"]);
+    if (own && !t.junk) a.push(["hdJunkT", "Mark as junk"]);
     return a;
   }
   function barHtml(t, inst, blockDomain) {
@@ -354,7 +370,7 @@
   /* For tools/test-help-saved-replies.js, which runs these against the migration's rows. Nothing secret. */
   root.VPHelpdeskReplies = { SEED: SEED, fillReply: fillReply, audienceFor: audienceFor, phoneOk: phoneOk, hasPhone: hasPhone, phoneWhyNot: phoneWhyNot, kindHint: kindHint };
   /* For tools/test-hq-ticket-bar-4dec.js (INBOX 1064(1)): what the ticket's top bar holds, and where it sticks. */
-  root.VPHelpdeskBar = { barActs: barActs, barHtml: barHtml, barTop: barTop };
+  root.VPHelpdeskBar = { ownAddress: ownAddress, barActs: barActs, barHtml: barHtml, barTop: barTop };
 
   /* ---- the Worker ---- */
   function token() {
@@ -372,6 +388,57 @@
         return j;
       });
     }).catch(function () { return { error: "Could not reach the server. Try again in a minute." }; });
+  }
+
+  /* ---- SHOW CONTACT ON A "STARTED SIGN-UP, DID NOT FINISH" TICKET (Jobs row 883, review M2, 26 Dec 2026) ----
+     The unfinished sign-up sweep's ticket carries only the mobile's last 3 digits and ends with
+     "Sign-up start: <id> (an HQ owner or accounts login can look the contact up)". For an HQ owner or accounts login only
+     (hq.html's canBilling, through window.hqHome: a staff login never sees the button), the open ticket shows
+     "Show contact", which asks POST /admin/signup-start-contact { start_id } (the Worker checks the role again and writes
+     each look down) and paints the answer under the ticket with textContent only. Only a ticket the sweep raised
+     (raised_by and channel manual) and only the exact id shape the Worker issues (a lowercase version 4 uuid) on a line of
+     its own. Run by tools/test-hq-signup-contact-26dec.js. */
+  var SC_BY = "automatic (unfinished sign-up)";
+  var SC_RE = /(?:^|\n)Sign-up start: ([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}) \(an HQ owner or accounts login can look the contact up\)(?:\n|$)/;
+  var SC_WORDS = { denied: "Owner or accounts only", gone: "This start is not pending any more", again: "Could not load the contact, try again" };
+  function scStartId(t) {
+    if (!t || t.raised_by !== SC_BY || t.channel !== "manual") return null;
+    var m = SC_RE.exec(String(t.message || "")); return m ? m[1] : null;
+  }
+  function scCanSee() { try { return !!(root.hqHome && typeof root.hqHome.canBilling === "function" && root.hqHome.canBilling() === true); } catch (e) { return false; } }
+  function scButtonHtml(t) { return scCanSee() && scStartId(t) ? '<div id="hdSc" style="margin-top:10px"><button class="mini" id="hdScBtn" type="button">Show contact</button><div id="hdScOut"></div></div>' : ""; }
+  function scError(status) { return status === 401 || status === 403 ? SC_WORDS.denied : status === 404 ? SC_WORDS.gone : SC_WORDS.again; }
+  function scLines(st) {
+    return [["Name", st.contact_name], ["Mobile", st.mobile], ["Email", st.email || "None given"], ["Venue", st.venue_name], ["Postcode", st.postcode],
+      ["State", st.au_state], ["Started", when(st.created_at)], ["Codes requested", String(st.code_sent_count == null ? 0 : st.code_sent_count)],
+      ["Tries", String(st.attempts == null ? 0 : st.attempts)], ["Door", st.door]];
+  }
+  function scLoad(id) {
+    return token().then(function (tk) {
+      var h = { "Content-Type": "application/json" }; if (tk) h.Authorization = "Bearer " + tk;
+      return root.fetch(API + "/admin/signup-start-contact", { method: "POST", headers: h, body: JSON.stringify({ start_id: id }) });
+    }).then(function (r) {
+      return r.json().catch(function () { return null; }).then(function (j) {
+        return r.ok && j && j.ok && j.start ? { start: j.start, by: j.viewed_by || "" } : { error: scError(r.status) };
+      });
+    }).catch(function () { return { error: SC_WORDS.again }; });
+  }
+  function scPaint(out, res) {
+    out.textContent = "";
+    if (!res || res.error) { var e = doc.createElement("div"); e.className = "note"; e.textContent = (res && res.error) || SC_WORDS.again; out.appendChild(e); return; }
+    var box = doc.createElement("div"); box.className = "hdwho";
+    scLines(res.start).forEach(function (l) {
+      var d = doc.createElement("div"), b = doc.createElement("b"); b.textContent = l[0] + ": ";
+      d.appendChild(b); d.appendChild(doc.createTextNode(l[1] == null ? "" : String(l[1]))); box.appendChild(d);
+    });
+    var n = doc.createElement("div"); n.className = "note"; n.textContent = "Opened by " + (res.by || "you") + ": this view is recorded";
+    box.appendChild(n); out.appendChild(box);
+  }
+  /* The answer box it found when the ticket was drawn: a late answer lands on that node, never on the next ticket. */
+  function scWire(t) {
+    var b = $("hdScBtn"), out = $("hdScOut"), id = scStartId(t);
+    if (!b || !out || !id || !scCanSee()) return;
+    b.addEventListener("click", function () { b.disabled = true; scLoad(id).then(function (res) { scPaint(out, res); b.disabled = false; }); });
   }
 
   var S = { all: [], venues: {}, assignees: [], allVenues: null, open: null, view: "needs", q: "", replies: null, repliesStored: false, repliesWhy: "" };
@@ -725,6 +792,7 @@
       var blockAt = String(t.contact_email || "").toLowerCase().lastIndexOf("@"), blockDomain = blockAt > 0 ? String(t.contact_email).toLowerCase().slice(blockAt + 1) : "";
       var blockFree = /^(gmail|googlemail|outlook|hotmail|live|msn|yahoo|ymail|icloud|me|aol|proton|protonmail|bigpond|optusnet|tpg|iinet|telstra)\./.test(blockDomain);
       if (/(^|\.)(venueplay|partyplay)\.com\.au$/.test(blockDomain)) blockDomain = "";
+      var own = ownAddress(t.contact_email); if (own) blockDomain = "";   // 1362b: our own address is never blocked; Mark as junk instead
       var KIND = { note: "Note, only HQ sees it", reply: "You emailed them", email_in: "They wrote" };
       var history = (j.notes || []).map(function (n) {
         if (n.kind === "change") return '<div class="hdnote change">' + hdEsc(n.body) + ' <span class="k">&middot; ' + hdEsc(when(n.created_at)) + "</span></div>";
@@ -748,6 +816,7 @@
             '<button class="mini" id="hdUsePending">Use ' + hdEsc(t.contact_email_pending) + '</button> <button class="mini" id="hdKeepContact">Keep ' + hdEsc(t.contact_email || "the original") + "</button></div>" : "") +
           '<div class="panel pad">' +
             '<div class="hdmsg"><div class="k">They wrote &middot; ' + hdEsc(CH[t.channel] || t.channel) + " &middot; " + hdEsc(when(t.created_at)) + "</div>" + hdEsc(t.message || "(no message)") + "</div>" +
+            scButtonHtml(t) +   // row 883: owner or accounts only, an unfinished sign-up ticket only
             '<div id="hdNotes">' + history + "</div>" +
           "</div>" +
           '<div class="panel pad hdcomp" style="margin-top:12px">' +
@@ -771,7 +840,11 @@
               (t.junk ? '<button class="mini" id="hdNotJunk">Not junk, move to Needs reply</button>' : t.status === "closed" ? '<button class="mini" id="hdReopen">Reopen</button>' : '<button class="mini" id="hdCloseT">Close ticket without replying</button>') +
               (t.status !== "waiting" && t.status !== "closed" ? '<button class="mini" id="hdWaitT">Waiting on them</button>' : "") +
               (blockDomain ? '<button class="mini" id="hdBlockT">Block sender</button>' : "") +
+              (own && !t.junk ? '<button class="mini" id="hdJunkT">Mark as junk</button>' : "") +
             "</div>" +
+            (own && !t.junk ? '<div id="hdJunkBox" class="hidden restrict" style="margin-top:9px">Mark this as junk and close the ticket? Nothing is sent to them, and our own address is not blocked.' +
+              '<div class="hdacts" style="margin-top:8px"><button class="btn pink" id="hdJunkGo">Mark as junk and close</button>' +
+              '<button class="btn ghost" id="hdJunkNo">Cancel</button></div></div>' : "") +
             (blockDomain ? '<div id="hdBlockBox" class="hidden restrict" style="margin-top:9px">Block this sender and close the ticket? Their future emails go to spam with no ticket and no reply.' +
               '<div class="hdacts" style="margin-top:8px"><button class="btn pink" id="hdBlockEmail">Block ' + hdEsc(email) + '</button>' +
               (blockFree ? "" : '<button class="btn ghost" id="hdBlockDom">Block everything from @' + hdEsc(blockDomain) + '</button>') +
@@ -806,6 +879,7 @@
       tvFill(t, $("hdTv"));   // row 208: the venue's TV, filled when the read answers; nothing on an error
       ctxFill(t, $("hdCtx"));   // row 208 (5 Dec): venue, history, TV last online; nothing on an error
       $("hdCtx").addEventListener("click", function (e) { var b = e.target.closest && e.target.closest("[data-no]"); if (b) openTicket(null, b.getAttribute("data-no"), true); });
+      scWire(t);   // row 883: Show contact, owner or accounts only
       $("hdBack").addEventListener("click", leaveTicket);
       /* The top bar (INBOX 1064(1), barActs): each button clicks the one already on the page, so its guard runs, once. */
       function reveal(el) { if (!el) return; try { el.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) {} }
@@ -822,7 +896,7 @@
         }
         if (!src || src.disabled) return;
         src.click();
-        reveal(id === "hdBlockT" ? $("hdBlockBox") : id === "hdtReplyClose" ? src : null);
+        reveal(id === "hdBlockT" ? $("hdBlockBox") : id === "hdJunkT" ? $("hdJunkBox") : id === "hdtReplyClose" ? src : null);
       });
       barPlace();
       $("hdPast").addEventListener("click", function (e) { var b = e.target.closest("[data-no]"); if (b) openTicket(null, b.getAttribute("data-no"), true); });
@@ -880,6 +954,13 @@
         };
         $("hdBlockEmail").addEventListener("click", function () { blockGo("email"); });
         if ($("hdBlockDom")) $("hdBlockDom").addEventListener("click", function () { blockGo("domain"); });
+      }
+      if ($("hdJunkT")) {
+        $("hdJunkT").addEventListener("click", function () { $("hdJunkBox").classList.remove("hidden"); });
+        $("hdJunkNo").addEventListener("click", function () { $("hdJunkBox").classList.add("hidden"); });
+        $("hdJunkGo").addEventListener("click", function () {
+          act(this, "/admin/help/mark-junk", {}, function () { after("Ticket " + t.ticket_no + " marked as junk."); });
+        });
       }
       if ($("hdReopen")) $("hdReopen").addEventListener("click", function () { act(this, "/admin/help/update", { status: "open" }, function () { openTicket(t.id); load(); }); });
       if ($("hdNotJunk")) $("hdNotJunk").addEventListener("click", function () {
@@ -1382,6 +1463,7 @@
   root.VPHelpdesk = { venueTickets: venueTickets, openHash: openHash, _alerts: { handledNos: handledNos, clearAlerts: clearAlerts },
     _tv: { wanted: tvWanted, line: tvSeenLine, html: tvSeenHtml, fill: tvFill },
     _ctx: { html: ctxHtml, fill: ctxFill, day: ctxDay },   // row 208: run by tools/test-help-desk-context.js
+    _sc: { startId: scStartId, canSee: scCanSee, buttonHtml: scButtonHtml, error: scError, lines: scLines, load: scLoad, paint: scPaint, wire: scWire },   // row 883: tools/test-hq-signup-contact-26dec.js
     _reply: { instantlyAlert: instantlyAlert, fyiHtml: fyiHtml, holdHtml: holdHtml } };   // _alerts, _tv, _reply: run by tools/test-help-desk.js
 
   /* ---- start ---- */

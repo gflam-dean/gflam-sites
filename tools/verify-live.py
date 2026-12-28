@@ -27,7 +27,8 @@ turns it into an exit code. Nobody has to remember anything.
   python3 tools/verify-live.py --all              every active venue
   python3 tools/verify-live.py --venue wellshot-hotel
   python3 tools/verify-live.py --stamp            record a pass for this commit
-  python3 tools/verify-live.py --all --two        every active venue, TWO screens at a time (never more than two)
+  python3 tools/verify-live.py --all --two        same as --all: two at a time is the DEFAULT (--two is accepted, changes nothing)
+  python3 tools/verify-live.py --all --one        every active venue, ONE screen at a time (the old single-pass run)
   python3 tools/verify-live.py --phone-logo       ONLY the player-phone venue logo check (read-only HTTP, no Chrome)
   python3 tools/verify-live.py --prove            prove that check on stubbed answers (no network at all)
 
@@ -36,14 +37,15 @@ phone at a venue with an uploaded logo is SENT that logo (tools/phonelogo.py, IN
 skips it. It ships in the same release as the Worker fix that sends logo_url (INBOX 1023), never before it: on a
 Worker without that fix it is red, and a red here stops release.py at step 4, after the push.
 
-TWO AT A TIME (Jobs row 304, 7 Dec 2026). --two (or VP_VERIFY_LIVE_LANES=2 in the environment, so release.py and
-real-night-free.py can be trialled without editing them) runs two screens at once, each in its OWN Chrome (own profile,
+TWO AT A TIME IS THE DEFAULT (Jobs row 304, 7 Dec 2026; made the default 25 Dec 2026, R15). Every run checks two screens
+at once unless it is told --one (or VP_VERIFY_LIVE_LANES=1 in the environment). --two and VP_VERIFY_LIVE_LANES=2 still
+work and say the same as the default. --one with --two refuses. release.py needs no flag. Two at once each in its OWN Chrome (own profile,
 own debug port, own socket: nothing is shared between the two). The verdict is the same as one at a time by
 construction: every screen is checked by the same check_one with the same patience, results are kept in a slot per job
 and printed in job order, a lane that crashes or a job no lane reached is a red, and a result whose slug is not its
-job's is a red. Never more than two: any other number refuses. One at a time stays the default until the side-by-side
-trial (full set one at a time vs two at a time) shows no check failing for no reason. Proven on fake browsers in
-tools/screen-check-lanes.test.py.
+job's is a red. Never more than two: any other number refuses. The side-by-side trial on live (25 Dec 2026: --all 35/35
+one at a time in 2314 s, 35/35 two at a time in 1205 s; the default set 162 s vs 106 s, all green both ways) is why two is
+the default. Proven on fake browsers in tools/screen-check-lanes.test.py.
 
 WHY NOT --dump-dom AND --virtual-time-budget, which is three lines instead of two hundred:
 because Chrome's virtual clock races ahead while a WebSocket sits open and idle, so the
@@ -541,13 +543,16 @@ def check_one(br, slug, url, patience):
         br.close_tab(tid)
 
 
-def lanes_wanted(two, env):
-    """1 or 2, never more (Jobs row 304: "never more than two"). --two or VP_VERIFY_LIVE_LANES=2 asks for two; unset,
-    empty or 1 is one at a time; anything else refuses, so a typo can never quietly run three or one."""
+def lanes_wanted(two, env, one=False):
+    """1 or 2, never more (Jobs row 304: "never more than two"). TWO IS THE DEFAULT (R15, 25 Dec 2026): unset, empty or 2
+    in VP_VERIFY_LIVE_LANES, or --two, is two at a time. --one or VP_VERIFY_LIVE_LANES=1 is one at a time (--one beats
+    the environment). --one with --two refuses. Anything else refuses, so a typo can never quietly run three or one."""
+    if one and two:
+        raise SystemExit('--one and --two together: pick one (two at a time is the default, --one is one at a time).')
     raw = (env.get('VP_VERIFY_LIVE_LANES') or '').strip()
     if raw not in ('', '1', '2'):
         raise SystemExit('VP_VERIFY_LIVE_LANES=%r: only 1 or 2 (never more than two screens at a time).' % raw)
-    return 2 if (two or raw == '2') else 1
+    return 1 if (one or (raw == '1' and not two)) else 2
 
 
 def print_result(r, head=True):
@@ -616,7 +621,7 @@ def run_jobs(jobs, patience, lanes=1):
     slugs = [s for s, _ in jobs]
     if len(set(slugs)) != len(slugs):
         # the same screen in both lanes at once would be two TVs on one venue: not what one at a time checks
-        raise SystemExit('--two: a screen is listed twice (%s); run it one at a time.'
+        raise SystemExit('two at a time: a screen is listed twice (%s); run it with --one.'
                          % ', '.join(sorted(set(s for s in slugs if slugs.count(s) > 1))))
     browsers = []
     try:
@@ -847,7 +852,9 @@ def main():
     ap.add_argument('--stamp', action='store_true',
                     help='on a clean pass, record this commit in .verify-live.json')
     ap.add_argument('--two', action='store_true',
-                    help='check two screens at a time, each in its own Chrome (never more than two)')
+                    help='check two screens at a time, each in its own Chrome (never more than two). THE DEFAULT')
+    ap.add_argument('--one', action='store_true',
+                    help='check ONE screen at a time (the old single-pass run); the default is two at a time')
     ap.add_argument('--phone-logo', action='store_true',
                     help='ONLY the player-phone logo check on live: read-only HTTP, no Chrome, no stamp')
     ap.add_argument('--prove', action='store_true',
@@ -855,8 +862,8 @@ def main():
     args = ap.parse_args()
 
     if args.prove or args.phone_logo:
-        if args.stamp or args.only or args.venue or args.all or args.two or (args.prove and args.phone_logo):
-            raise SystemExit('--prove and --phone-logo each run alone (no --stamp, --only, --venue, --all, --two).')
+        if args.stamp or args.only or args.venue or args.all or args.two or args.one or (args.prove and args.phone_logo):
+            raise SystemExit('--prove and --phone-logo each run alone (no --stamp, --only, --venue, --all, --one, --two).')
         if args.prove:
             return prove_phone_logo()
         print('\n%sThe player phone\'s venue logo, on live (read only)%s' % (YELL, OFF))
@@ -869,7 +876,7 @@ def main():
         raise SystemExit('--stamp only records a DEFAULT run (both real venues and PartyPlay). '
                          'Drop --only/--venue/--all, or run without --stamp.')
 
-    lanes = lanes_wanted(args.two, os.environ)
+    lanes = lanes_wanted(args.two, os.environ, args.one)
 
     venues = list(args.venue) or list(REAL_SCREENS)
     if args.all:

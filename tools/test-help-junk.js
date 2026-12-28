@@ -148,7 +148,7 @@ function T(no) { return DB.vp_help_tickets.filter(function (t) { return t.ticket
   var WSRC = readFile('venueplay-backend/worker/venueplay-api-FULL.js'), WJ = /const HELP_JUNK_WORDS = (\{[\s\S]*?\n\});/.exec(WSRC);
   /* eval of the Worker's own constant from this repo (not outside input). */
   var JW = WJ ? eval('(' + WJ[1] + ')') : {};
-  check('every reason code has HQ words in the Worker, and no other code exists', Object.keys(JW).sort().join() === 'auto_reply,bounce,bulk,report,spam_flag' && Object.keys(JW).every(function (k) { return JW[k].length > 5; }), JW);
+  check('every reason code has HQ words in the Worker, and no other code exists', Object.keys(JW).sort().join() === 'auto_reply,bounce,bulk,manual,report,spam_flag' && Object.keys(JW).every(function (k) { return JW[k].length > 5; }), JW);
   var MIG = readFile('venueplay-backend/supabase/venueplay-244-help-ticket-junk.sql');
   check('the migration CHECK allows exactly those codes plus empty', /junk in \('', 'auto_reply', 'bounce', 'report', 'bulk', 'spam_flag'\)/.test(MIG) && /add column if not exists junk text;/.test(MIG) && !/not null/i.test(MIG.split('add column')[1].split(';')[0]));
 

@@ -652,7 +652,7 @@
   "counted_by": "lines"
  },
  "tools/phone-fit-320-in-chrome.test.py": {
-  "checks": 11,
+  "checks": 17,
   "counted_by": "lines"
  },
  "tools/phone-lobby-fit-in-chrome.test.py": {
@@ -772,7 +772,7 @@
   "counted_by": "lines"
  },
  "tools/screen-check-lanes.test.py": {
-  "checks": 90,
+  "checks": 101,
   "counted_by": "lines"
  },
  "tools/screen-history-sql.test.py": {
@@ -2087,6 +2087,10 @@
   "checks": 181,
   "counted_by": "lines"
  },
+ "tools/test-signup-unfinished-ticket-26dec.js": {
+  "checks": 131,
+  "counted_by": "lines"
+ },
  "tools/test-slide-qr.js": {
   "checks": 22,
   "counted_by": "lines"
@@ -3268,7 +3272,7 @@
   "counted_by": "lines"
  },
  "tools/test-phone-fit-fix-24dec.js": {
-  "checks": 26,
+  "checks": 67,
   "counted_by": "lines"
  },
  "tools/test-vp-known.js": {
@@ -3443,8 +3447,16 @@
   "checks": 32,
   "counted_by": "lines"
  },
+ "tools/test-hq-signup-contact-26dec.js": {
+  "checks": 50,
+  "counted_by": "lines"
+ },
  "tools/test-hq-ticket-bar-4dec.js": {
-  "checks": 79,
+  "checks": 82,
+  "counted_by": "lines"
+ },
+ "tools/test-helpdesk-junk-own-25dec.js": {
+  "checks": 134,
   "counted_by": "lines"
  },
  "tools/test-hq-venue-contacts.js": {
