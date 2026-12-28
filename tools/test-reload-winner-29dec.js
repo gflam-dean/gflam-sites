@@ -62,7 +62,7 @@ function raffle(ls, w) {
     "var TVC={ onAir:function(){ return w.onAir!==false; }, whenShowing:function(fn){ if(w.tvSlow) P.tvWaits.push(fn); else fn(true); }, heard:function(){}, release:function(){}, claim:function(){} }, TVA={ heard:function(){} };\n" +
     "function send(m){ P.sent.push(clone(m)); } function rawSend(m){ P.raw.push(clone(m)); }\n" +
     "function apiPost(p,b){ P.calls.push([p,b]); return w.api(p,b,P); } function gameOnAsk(p,b){ return apiPost(p,b); }\n" +
-    "function fetch(u){ P.fetches++; return Promise.resolve(w.snap===undefined ? { ok:false } : { ok:true, json:function(){ return Promise.resolve(clone(w.snap)); } }); }\n" +
+    "function fetch(u){ P.fetches++; if(P.hang) return new Promise(function(){}); return Promise.resolve(w.snap===undefined ? { ok:false } : { ok:true, json:function(){ return Promise.resolve(clone(w.snap)); } }); }\n" +
     "function setTimeout(f,ms){ P.timers.push({f:f,ms:ms}); return P.timers.length; } function clearTimeout(){} function setInterval(){ return 1; } function clearInterval(){}\n" +
     "function hostError(m){ P.errs.push(m); } function hostStatus(){} function clearHostErrorIf(){} function clearHostError(){}\n" +
     ['renderJackWarn', 'renderPrizeList', 'renderResults', 'renderRafflePick', 'drawBtnIdle', 'drawBtnNext', 'drawBtnBusy', 'drawBtnWaiting', 'startLocalSpin', 'stopSpin', 'stopCountdown', 'clearTimers', 'updateCd', 'disarmRedraw', 'rulesAgain', 'addPrize', 'syncStep', 'logResults', 'finalizeSimple', 'sendPick', 'show', 'onCount'].map(function (n) { return 'function ' + n + '(){}'; }).join(' ') + "\n" +
@@ -162,6 +162,45 @@ var done = false;
   P = raffle(store(), { api: function () { return no(500); } }); P.G.gameId = 'g1'; P.G.sessionId = 's1'; P.G.gameSig = P.sig();
   P.reveal({ seq: 1, tickets: [90], allow_redraw: true, time_to_present: 0 }); P.redraw(false); await flush(); P.leave();
   show('k. CONTROL: a redraw that failed is not a spin: leaving hands the TV back', types(P.raw).join() === 'to_ads', types(P.raw).join());
+
+  print('R11. A second device starts a raffle over the running one');
+  function start(x) { BODY = { session_id: S, format: 'raffle', range_min: 1, range_max: 200, winners: 1, time_to_present: 60, spin_seconds: 4, allow_redraw: true, leading_zeros: true, jackpot_on: false, prize: 'Seafood tray', prize_type: 'other' }; for (var k in (x || {})) BODY[k] = x[k]; return handleHostGame(null, ENV, json); }
+  world(); r = await start();
+  show('a. refused, 409 game_on: the console asks the host', r.status === 409 && r.body.code === 'game_on' && JSON.stringify(r.body.running) === '["raffle"]', JSON.stringify(r));
+  show('b. the running raffle still runs, its winner untouched, no new raffle written', g1().status === 'running' && DB.vp_games.length === 1 && DB.vp_raffle_results[0].outcome === 'drawn', g1().status + ' ' + DB.vp_games.length);
+  show('c. the words say another raffle is on and what starting does; no dash', r.body && /^A raffle is already running at this venue/.test(r.body.error) && /ends it/.test(r.body.error) && !/[\u2013\u2014]| - /.test(r.body.error), r.body && r.body.error);
+  world(); r = await start({ end_game: true });
+  show('d. the host says yes: it starts and the first one ends', r.status === 200 && g1().status === 'finished', r.status + ' ' + g1().status);
+  world(); r = await start({ replaces: G1 });
+  show('e. CONTROL: the console running that raffle changes its settings: no second question', r.status === 200 && g1().status === 'finished', r.status + ' ' + g1().status);
+  world(); r = await start({ replaces: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb9' });
+  show('f. replacing some OTHER raffle is still asked', r.status === 409 && g1().status === 'running', r.status + ' ' + g1().status);
+  world(); g1().status = 'finished'; r = await start();
+  show('g. CONTROL: the last raffle finished: starts with no question', r.status === 200, String(r.status));
+  world(); var _get = sbGet; sbGet = async function (env, table, q) { if (table === 'vp_games' && /format=eq\.raffle/.test(q)) throw new Error('db down'); return _get.apply(this, arguments); };
+  r = await start(); sbGet = _get;
+  show('h. a failed read never stops a raffle', r.status === 200, String(r.status));
+  P = raffle(store(), { api: function () { return Promise.resolve({ game_id: 'g2' }); } }); P.G.sessionId = 's1'; P.G.gameId = 'g1'; P.G.gameSig = 'old'; await P.ensure();
+  show('i. the console names the raffle it is replacing', P.calls[0][0] === '/host/game' && P.calls[0][1].replaces === 'g1', JSON.stringify(P.calls));
+  function first(snap) { var p = raffle(store(), { snap: snap, api: function () { return no(409); } }); p.G.sessionId = 's1'; p.G.gameId = 'g1'; p.G.gameSig = p.sig(); return p; }
+  var OTHER = clone(SNAP); OTHER.game.game_id = 'g2';
+  P = first(OTHER); P.pair({ t: 'winner', numbers: [99994] }); P.start(); await flush();
+  show('j. the first console, after another console drew: its Draw sends NOTHING to the TV (that winner stays up) and draws nothing', P.sent.length === 0 && P.calls.length === 0, JSON.stringify([types(P.sent), P.calls]));
+  show('k. ...and says why', P.errs.length === 1 && /another device/.test(P.errs[0]) && P.G.busy === false, JSON.stringify(P.errs));
+  P = first(OTHER); P.reveal({ seq: 1, tickets: [90], allow_redraw: true, time_to_present: 0 }); P.sent.length = 0; P.pair({ t: 'drawing' }); P.redraw(false); await flush();
+  show('l. "Not here, draw again" the same, and its own winner stays on its card', P.sent.length === 0 && P.calls.length === 0 && P.G.round && P.G.round.numbers[0] === 90 && !P.G.round.resolved, JSON.stringify([types(P.sent), P.calls, P.G.round]));
+  P = first(OTHER); P.pair({ t: 'winner', numbers: [99994] }); P.leave();
+  show('l2. leaving or reloading the first console does not send the TV to the ads over the other device\'s winner', types(P.raw).indexOf('to_ads') < 0, types(P.raw).join());
+  P = first(SNAP); P.pair({ t: 'drawing' }); P.start(); await flush();
+  show('m. CONTROL: the raffle is still this one (two consoles on it): the draw goes ahead', P.calls.length === 1 && P.calls[0][0] === '/host/draw', JSON.stringify(P.calls));
+  show('m2. CONTROL: once this console has drawn again it is the one on the TV', P.G.elsewhere === false, String(P.G.elsewhere));
+  P = first(SNAP); P.hang = 1; P.pair({ t: 'drawing' }); P.start(); await flush(); i = P.calls.length;
+  P.timers.filter(function (t) { return t.ms === 4000; }).forEach(function (t) { t.f(); }); await flush();
+  show('m3. an answer that never comes holds the draw 4 seconds, not for good', i === 0 && P.calls.length === 1, i + ' ' + P.calls.length);
+  P = first(undefined); P.pair({ t: 'drawing' }); P.start(); await flush();
+  show('n. CONTROL: could not tell (no answer): the draw goes ahead', P.calls.length === 1, JSON.stringify(P.calls));
+  P = first(SNAP); P.start(); await flush();
+  show('o. CONTROL: nobody else drew: nothing extra is asked', P.fetches === 0 && P.calls.length === 1, P.fetches + ' ' + P.calls.length);
 
   print('D1. Members draw: the console is reloaded while the TV spins');
   ls = store();

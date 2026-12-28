@@ -1732,6 +1732,19 @@ async function bingoFinishedOnRecord(env, venueId, sessionId) {
    lobby and Start; only then does the refusal apply to them. A call with no ask_first (an older console, a direct call)
    ends the running game exactly as it always did, so nothing else that starts a game can break. A second round of the
    SAME game is not "another game" (gameRoot), so trivia round 2 and musical New game are never asked. */
+/* A SECOND DEVICE STARTING A RAFFLE OVER A RUNNING RAFFLE IS ASKED TOO (rig audit R11, 29 Dec 2026). otherGamesRunning leaves
+   the same game out, so a raffle started on another device ended the one in play, its undrawn prizes and its drawn ticket
+   list with it, and nobody was asked. /host/game only: the console names the raffle it is running (replaces), and any other
+   raffle running tonight is refused game_on in these words. Opening the night (/session) is not asked: it ends nothing. */
+const RAFFLE_ON_WORDS = 'A raffle is already running at this venue, maybe on another device. Starting a new one ends it, with any prizes not drawn yet. Carry on from that device, or end it and start a new raffle here.';
+async function raffleOverRaffleRefusal(env, json, b, session) {
+  if (isDemoSession(session) || b.end_game === true) return null;   // end_game: the host was asked and said yes
+  try {
+    const on = await sbGet(env, 'vp_games', 'session_id=eq.' + enc(session.id) + '&status=eq.running&format=eq.raffle&select=id');
+    if (!on.some((g) => String(g.id) !== String(b.replaces || ''))) return null;
+  } catch (e) { return null; }   // a failed read never stops a game
+  return json({ error: RAFFLE_ON_WORDS, code: 'game_on', running: ['raffle'] }, 409);
+}
 async function raffleGameOnRefusal(env, json, b, session, venueId, kind) {
   const starting = kind === 'trivia' ? 'trivia' : kind === 'musical' ? 'musical bingo' : '';
   if (b.end_game === true || isDemoSession(session)) return null;
@@ -7646,6 +7659,7 @@ async function handleHostGame(request, env, json) {
   }
   if (isRaffle) { const on = await raffleGameOnRefusal(env, json, b, session); if (on) return on; }   // games breaker 20 Dec: never end the quiz without asking
   else if (isTrivia || isMusical) { const on = await raffleGameOnRefusal(env, json, b, session, undefined, isTrivia ? 'trivia' : 'musical'); if (on) return on; }   // 22 Dec: trivia and musical ask too, when the console says ask_first
+  if (isRaffle) { const on = await raffleOverRaffleRefusal(env, json, b, session); if (on) return on; }   // nor another device's raffle (rig audit R11)
 
   // Once-a-week limit for trivia + musical bingo, checked BEFORE the rollover below so a
   // blocked start can never finish the game already running. Extra rounds within THIS
