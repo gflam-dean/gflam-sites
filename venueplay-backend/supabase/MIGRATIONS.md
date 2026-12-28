@@ -1344,6 +1344,17 @@ writes the table. ORDER: this, then the switch. NUMBER 273 (272 on r13/assembly2
 on LIVE. TEST first, then LIVE, then RLS-BASELINE.json MUST BE DUMPED AGAIN (and COLUMNS-BASELINE.json): the release check is
 red on the new table until then. Read back and rollback in the file header.
 
+`venueplay-277-paused-host-no-member-names.sql` (Jobs row 856 leftover, 28 Dec 2026; branch `r16/paused-host-members-28dec`;
+~/venue-enrich/builds/row-856-paused-host-members-28dec.md): A PAUSED OR LAPSED HOST PLAN LOGIN READS NO MEMBER NAMES. New
+definer helper `vp_host_plan_held_venue_ids()` (the game Worker's venueHostPubGameHold rule, for reads: a host staff row only,
+at a venue with no account or group of its own, a host plan login, and no active link to a host that is active with plan_on
+true, own login or team host given the venue). `v_vp_members_list` (same seven columns) and the policy
+`vp_member_draw_results_host_select` leave those venues out; HQ, owners, managers, ordinary venues' hosts and running host plans
+read as before. No column, no table, no Worker or page change. NUMBER 277 (276 reserved by r16/monthly-email-28dec). WRITTEN,
+NOT RUN: not on TEST, not on LIVE. Needs 208, 235, 262 (the preflight refuses without them). After it runs RLS-BASELINE.json
+MUST BE DUMPED AGAIN (one policy text, one definer function). Read back and rollback at the end of the file. Suite:
+venueplay-backend/worker/paused-host-members-277.test.js.
+
 ## Run state checked 15 Dec 2026
 
 Read from the records only, not from the database: the commits that re-dumped RLS-BASELINE.json and COLUMNS-BASELINE.json
