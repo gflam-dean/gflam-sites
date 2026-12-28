@@ -58365,6 +58365,23 @@ MUTATIONS = [
      'var MD_OPEN_MAX_AGE=10*60*1000;',
      'var MD_OPEN_MAX_AGE=20*60*1000;',
      'D1: the running draw note is trusted too long'),
+    # ---- 29 Dec 2026 (r16/reload-winner-29dec): M1, a musical bingo claim is said again to a console that reloaded
+    ('test-reload-winner-29dec.js', 'venueplay/app/musical/play.html',
+     'if(m.t==="rollcall" && P.claimPending && P.claimMsg && P.claimMsg.claim_id===P.claimId && !P.won && !P.ended) send(P.claimMsg);',
+     '',
+     'M1: a console that reloads never hears a claim that was waiting'),
+    ('test-reload-winner-29dec.js', 'venueplay/app/musical/play.html',
+     'if(m.t==="rollcall" && P.claimPending &&',
+     'if(P.claimPending &&',
+     'M1: the phone repeats its claim on every heartbeat'),
+    ('test-reload-winner-29dec.js', 'venueplay/app/musical/play.html',
+     'if(m.t==="rollcall" && P.claimPending && P.claimMsg',
+     'if(m.t==="rollcall" && P.claimMsg',
+     'M1: a claim the host has answered is said again'),
+    ('test-reload-winner-29dec.js', 'venueplay/app/musical/play.html',
+     'if(m.t==="rollcall" && P.claimPending && P.claimMsg && P.claimMsg.claim_id===P.claimId &&',
+     'if(m.t==="rollcall" && P.claimPending && P.claimMsg &&',
+     'M1: a new claim still at the server sends the last one'),
     # ---- 20 Dec 2026 (r13/raffle-one-draw-20dec, games breaker M3, review r1 M1 M2 S1): ONE winner for a prize, an in-flight
     # claim refuses the retap, a dead claim is taken over after 30 s, a failed insert hands the round back
     ('test-raffle-one-draw-20dec.js', 'venueplay-backend/worker/venueplay-game.js',

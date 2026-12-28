@@ -187,6 +187,27 @@ var done = false;
   Q = members(ls, { api: never, drawnToday: 1 }); Q.restore(); Q.start();
   show('m. CONTROL: ten minutes on, that note is too old to trust: Draw asks as usual', Q.asks === 1 && Q.calls.length === 0, Q.asks + ' ' + Q.calls.length);
 
+  print('M1. Musical bingo: the console is reloaded with a claim waiting');
+  function phone(o) {
+    var X = { sent: [] }, src = "var P={ joined:true, pid:'p1', name:'Mia', cells:[1], room:'ABCDEF', claimPending:false, won:false, ended:false };for(var k in o) P[k]=o[k];\n" +
+      "function send(m){ X.sent.push(clone(m)); } function vpPublicId(){ return 'pub'; } function fetchCard(){} var window={};\n" + lift(UP, 'onMsg') + 'X.on=onMsg; X.P=P; return X;';
+    return new Function('X', 'o', 'clone', src)(X, o, clone);
+  }
+  var CL = { t: 'claim', claim_id: 'k1', pid: 'p1', name: 'Mia', cardNo: 17, cells: [1] };
+  i = phone({ claimPending: true, claimId: 'k1', claimMsg: CL }); i.on({ t: 'rollcall' });
+  show('a. the phone hears the console come back (rollcall) and says its claim again', types(i.sent).join() === 'join,claim' && i.sent[1].claim_id === 'k1', JSON.stringify(i.sent));
+  i = phone({ claimPending: true, claimId: 'k1', claimMsg: CL }); i.on({ t: 'host_here' });
+  show('b. CONTROL: not on the 30 second heartbeat', types(i.sent).join() === 'join', types(i.sent).join());
+  i = phone({ claimPending: false, claimId: 'k1', claimMsg: CL }); i.on({ t: 'rollcall' });
+  show('c. CONTROL: a claim the host has already answered is not said again', types(i.sent).join() === 'join', types(i.sent).join());
+  i = phone({ claimPending: true, claimId: '', claimMsg: CL }); i.on({ t: 'rollcall' });
+  show('d. CONTROL: a new claim still at the server does not send the last one', types(i.sent).join() === 'join', types(i.sent).join());
+  var MS = { status: 'running', session_id: 's1', join_code: 'ABCDEF', game: { game_id: 'm1', format: 'musical_bingo', pattern: 'one_line', prize: 'Bar tab', all_songs: [{ song_id: 'a', title: 'A' }], played_songs: [{ song_id: 'a', title: 'A' }] } };
+  function live(ls, w) { var p = musical(ls, w); p.G.status = 'running'; p.G.gameId = 'm1'; p.G.sessionId = 's1'; p.save(); return p; }
+  ls = store(); P = live(ls, { api: never }); P.claim(CL);
+  Q = musical(ls, { snap: MS, api: never }); await Q.boot(); Q.claim(CL); Q.claim(CL);
+  show('e. the reloaded console lists the claim once and the TV says it is being checked', Q.G.claims.length === 1 && Q.G.claims[0].claimId === 'k1' && Q.tv.filter(function (m) { return m.t === 'claim_pending'; }).length === 1, JSON.stringify([Q.G.claims, types(Q.tv)]));
+
   done = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); bad++; });
 drainMicrotasks();
