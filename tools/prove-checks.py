@@ -2583,6 +2583,12 @@ MUTATIONS = [
     ('test-function-nights-link.js', 'venueplay/function-nights.html',
      'Linked from the shared footer and listed in sitemap.xml', 'Not linked from any page and not in sitemap.xml',
      'the page comment goes back to saying it is unlinked'),
+    ('function-nights-link-pages.test.py', 'venueplay/christmas.html',
+     '<a href="/function-nights">Function nights</a>', '',
+     'a page with the shared footer (FAQs and Contact) has no Function nights link'),
+    ('site-offer-footer-in-chrome.test.py', 'venueplay/nsw.html',
+     '</body>', '<script>addEventListener("load",function(){var a=document.querySelector(\'footer a[href="/function-nights"]\');a.nextElementSibling.remove();a.remove();});</script></body>',
+     'a page script takes the Function nights link out of the /nsw footer after it loads'),
     # ---- 18 Nov 2026 (Jobs row 265): the function nights page and the features its claims rest on (tools/test-function-nights-page.js), proven red by hand
     ('test-function-nights-page.js', 'venueplay/function-nights.html',
      '<<ANY:utm_medium=functions-page>>', 'utm_medium=page',
