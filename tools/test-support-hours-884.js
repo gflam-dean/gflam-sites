@@ -59,7 +59,7 @@ var VP_FILL = function (h) { return vpaFillSupport(h); };
 print('The one line: written once in the Worker, the same everywhere else');
 check('the Worker\'s line is exactly the cancel page\'s words', __HOURS_LINE === CANON && __HOURS === HOURS_WORDS, [__HOURS_LINE, __HOURS]);
 check('the hours words are typed once in the billing Worker (the constant); every other place builds from it', count(WSRC.replace(/\/\*[\s\S]*?\*\//g, ' '), HOURS_WORDS) === 1, count(WSRC.replace(/\/\*[\s\S]*?\*\//g, ' '), HOURS_WORDS));
-check('the cancel page\'s foot IS that constant, not a second copy of the words', /\n  FOOT = VP_SUPPORT_HOURS_LINE;/.test(WSRC));
+check('the cancel page\'s foot is the email line, never the phone line: the page needs no sign-in', /\n  const FOOT = 'Need a hand\? Email support@venueplay\.com\.au\.';/.test(WSRC));
 var GSRC = readFile('venueplay-backend/worker/venueplay-game.js');
 var gl = /^const VP_SUPPORT_HOURS_LINE = '([^']+)';/m.exec(GSRC);
 check('the game Worker\'s copy of the line (it cannot import) is the same words', !!gl && gl[1] === CANON, gl && gl[1]);
@@ -319,7 +319,7 @@ async function main() {
   var forged = await vpaProspectCancel(cReq('?f=f1&t=wrong-token&reply=json'), ENV, function (o) { return o; });
   check('a made-up token: no number', JSON.stringify(forged).indexOf(NUMBER) === -1 && forged.foot === EMAIL_FOOT, forged);
   var signed = await vpaProspectCancel(cReq('?f=f1&t=signed-token-of-this-venue&reply=json'), ENV, function (o) { return o; });
-  check('the venue\'s own signed link (from their email): the foot is the hours line, once, and the text does not carry it', signed.foot === CANON && String(signed.text).indexOf(HOURS_WORDS) === -1, signed);
+  check('the venue\'s own signed link (from their email) is not a sign-in: no number there either', signed.foot === EMAIL_FOOT && JSON.stringify(signed).indexOf(NUMBER) === -1 && JSON.stringify(signed).indexOf(HOURS_WORDS) === -1, signed);
   vpaProspectCancelToken = oldTok; vpaProspectRowFor = oldPro;
   var cPage = readFile('venueplay/prospect/cancel/index.html');
   check('the cancel page file: no message of its own carries the hours (its #foot shows the Worker\'s line), and the foot is set from the reply', cPage.indexOf('Monday to Friday') === -1 && cPage.indexOf('SUPPORT_HOURS_LINE') === -1 && /if \(a\.foot\) \$\("foot"\)\.textContent = a\.foot;/.test(cPage));

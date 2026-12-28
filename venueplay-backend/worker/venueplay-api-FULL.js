@@ -10987,9 +10987,9 @@ async function vpaProspectCardState(env, venue, foundingId) {
 async function vpaProspectCancel(request, env, json) {
   const startMs450 = Date.now();   // row 450: when this request began, before the cancel state is read (vpaCancelConfirmKey)
   // Dean, 1 Nov 2026: more professional, and the line is staffed Monday to Friday only.
-  /* A9 S7 (28 Dec 2026): anyone can open this with a made-up f and t, so the support number (only behind sign-in and in
-     emails) is not shown until the signed token from their own email has passed. */
-  let FOOT = 'Need a hand? Email support@venueplay.com.au.';
+  /* A9 S7 (28 Dec 2026): the support number shows only behind sign-in (and in emails). This page needs none, signed link or
+     not, so its foot gives the support email. */
+  const FOOT = 'Need a hand? Email support@venueplay.com.au.';
   let asJson = false;
   const plain = (s) => String(s).replace(/&(amp|lt|gt|quot|#39);/g, (m, k) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" }[k]));
   let screen = null;
@@ -11018,7 +11018,6 @@ async function vpaProspectCancel(request, env, json) {
   }
   const want = await vpaProspectCancelToken(env, f);
   if (!f || !want || !vpaSameSecret(t, want)) return page('That link has not worked', 'Email support@venueplay.com.au and we will sort it out for you.');
-  FOOT = VP_SUPPORT_HOURS_LINE;   // their own signed link; written once, beside the number (INBOX 884)
   const prow = await vpaProspectRowFor(env, 'founding_id', f);
   const vr = prow ? await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(prow.venue_id) + '&select=id,name,status,suspended_reason,group_id,founding_id&limit=1') : [];
   const v = vr && vr[0];

@@ -42704,7 +42704,7 @@ MUTATIONS = [
      "function vpaSupportPhoneLines() {\n  return vpaSupportHoursLines();\n}", "function vpaSupportPhoneLines() {\n  return vpaSupportHoursLines().concat(vpaSupportHoursLines());\n}",   # main 1181 (a)
      'a venue email shows the support hours line twice'),
     ('test-support-hours-884.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     'FOOT = VP_SUPPORT_HOURS_LINE;', "FOOT = 'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';",
+     "const FOOT = 'Need a hand? Email support@venueplay.com.au.';", "const FOOT = 'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';",
      'the cancel page foot is retyped, a second copy of the hours words that can drift'),
     ('test-support-hours-884.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '        vpaSupportHoursLines()[0], vpaSupportHoursLines()[1],\n', '',
@@ -60257,9 +60257,9 @@ MUTATIONS = [
      '      done();',
      'A9 S6: offline, a tap on More info shows nothing'),
     ('test-support-hours-884.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "let FOOT = 'Need a hand? Email support@venueplay.com.au.';",
-     'let FOOT = VP_SUPPORT_HOURS_LINE;',
-     'A9 S7: the public bad-link cancel page shows the support phone in its foot'),
+     "const FOOT = 'Need a hand? Email support@venueplay.com.au.';",
+     'const FOOT = VP_SUPPORT_HOURS_LINE;',
+     'A9 S7: the cancel page, which needs no sign-in, shows the support phone in its foot'),
 ]
 
 
