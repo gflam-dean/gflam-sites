@@ -872,15 +872,45 @@ async function main() {
   var r10 = await call('/host-signup/begin', four()), r10s = await call('/host-signup/resend', { start_id: r10.body.start_id });
   check('a resend carries the tick on: the new start has a: 1 and its code makes the host', !!r10s.body.start_id && payload(r10s.body.start_id).a === 1 &&
     (await call('/host-signup/verify', { start_id: r10s.body.start_id, code: lastCode() })).body.outcome === 'made', r10s.body);
-  /* A start WITHOUT the tick (as one minted by the Worker before this shipped): signed right, so only the a: 1 rule stops it. */
+  /* A start with NO marker at all (no a, no o: as the OLD live Worker mints every start, review-host-terms-tick-28dec-grace
+     SHOULD 1): signed right. In the grace it is the old page's flow under the old Worker (a host mid-code at deploy), so it
+     is MADE with the old page's words and no ticked; after the grace it is refused with the reload words. A start whose
+     marker is THERE but not 1 (a: 0, o: 2) is never one the Worker minted: refused even in the grace. */
+  var OLDW10 = 'By starting you agree to the Terms and Conditions and Privacy Policy.';   // dfe492151 venueplay/host-signup.html, word for word
+  function terms10a() { return DB.vp_host_events.filter(function (e) { return e.action === 'host_terms_accepted'; }); }
   world();
   var o10 = await call('/host-signup/begin', four()), o10c = lastCode(), o10p = payload(o10.body.start_id); delete o10p.a;
-  var o10v = await call('/host-signup/verify', { start_id: reSign(o10p, 's'), code: o10c });
-  check('a signed start with NO tick in it (no a: 1, no o: 1), even in the grace: verify REFUSES (400, terms: true, reload words), no login made, no host account, no Terms record',
-    Date.now() < VHS_TICK_GRACE_UNTIL && o10v.status === 400 && o10v.body.terms === true && o10v.body.error === 'Reload this page, then tick the box to agree to the Terms.' &&
-    AUTH.length === 0 && hosts().length === 0 && DB.vp_host_events.length === 0 && GL.length === 0, [o10v, AUTH, hosts()]);
-  var o10r = await call('/host-signup/resend', { start_id: reSign(o10p, 's') });
-  check('...and a resend of it sends no code (a start with no tick can never mint one)', !o10r.body.start_id && TEXTS.length === 1, [o10r.body, TEXTS.length]);
+  var o10v = await call('/host-signup/verify', { start_id: reSign(o10p, 's'), code: o10c }), o10t = terms10a();
+  check('a signed start with NO marker (no a, no o: the old Worker\'s) IN the grace: verify MAKES the host, and the ONE Terms record holds the OLD page\'s words and NO ticked',
+    Date.now() < VHS_TICK_GRACE_UNTIL && !('a' in o10p) && !('o' in o10p) && o10v.body.outcome === 'made' && hosts().length === 1 && o10t.length === 1 &&
+    o10t[0].detail.words === OLDW10 && !('ticked' in o10t[0].detail) && o10t[0].detail.where === 'signup_page' && o10t[0].detail.source === 'self_signup', [o10v.body, o10t]);
+  world();
+  var om10 = await call('/host-signup/begin', four()), om10p = payload(om10.body.start_id); delete om10p.a;
+  var om10r = await call('/host-signup/resend', { start_id: reSign(om10p, 's') }), om10rp = om10r.body.start_id ? payload(om10r.body.start_id) : {};
+  var om10v = om10r.body.start_id ? await call('/host-signup/verify', { start_id: om10r.body.start_id, code: lastCode() }) : { body: {} }, om10t = terms10a();
+  check('...Send it again on a marker-less start IN the grace sends a new code signed o: 1, never a: 1, and that code makes the host with the OLD words, no ticked',
+    Date.now() < VHS_TICK_GRACE_UNTIL && TEXTS.length === 2 && om10rp.o === 1 && !('a' in om10rp) && om10v.body.outcome === 'made' && om10t.length === 1 &&
+    om10t[0].detail.words === OLDW10 && !('ticked' in om10t[0].detail), [om10r.body, om10rp, om10v.body, om10t]);
+  world(); Date.now = function () { return VHS_TICK_GRACE_UNTIL - 60000; };
+  var ox10 = await call('/host-signup/begin', four()), ox10c = lastCode(), ox10p = payload(ox10.body.start_id); delete ox10p.a;
+  Date.now = function () { return VHS_TICK_GRACE_UNTIL + 60000; };
+  var ox10v = await call('/host-signup/verify', { start_id: reSign(ox10p, 's'), code: ox10c });
+  check('a signed start with NO marker AFTER the grace: verify REFUSES (400, terms: true, reload words), no login made, no host account, no Terms record',
+    ox10v.status === 400 && ox10v.body.terms === true && ox10v.body.error === 'Reload this page, then tick the box to agree to the Terms.' &&
+    AUTH.length === 0 && hosts().length === 0 && DB.vp_host_events.length === 0 && GL.length === 0, [ox10v, AUTH, hosts()]);
+  var ox10r = await call('/host-signup/resend', { start_id: reSign(ox10p, 's') });
+  Date.now = NOW10;
+  check('...and after the grace a resend of it sends no code (a marker-less start can never mint one then)', !ox10r.body.start_id && TEXTS.length === 1, [ox10r.body, TEXTS.length]);
+  var bm10 = [];
+  for (var q10m = 0; q10m < 2; q10m++) {
+    world();
+    var bm10b = await call('/host-signup/begin', four()), bm10c = lastCode(), bm10p = payload(bm10b.body.start_id); delete bm10p.a;
+    if (q10m === 0) bm10p.a = 0; else bm10p.o = 2;
+    var bm10v = await call('/host-signup/verify', { start_id: reSign(bm10p, 's'), code: bm10c }), bm10r = await call('/host-signup/resend', { start_id: reSign(bm10p, 's') });
+    bm10.push(bm10v.status + ' ' + bm10v.body.terms + ' ' + bm10v.body.error + ' | ' + (bm10r.body.start_id ? 'sent' : 'none') + ' ' + TEXTS.length + ' ' + AUTH.length + ' ' + hosts().length + ' ' + DB.vp_host_events.length);
+  }
+  check('a start with a marker THERE but not 1 (a: 0, then o: 2) IN the grace: verify REFUSES (400, terms: true, reload words), resend sends nothing, nothing made',
+    Date.now() < VHS_TICK_GRACE_UNTIL && bm10.length === 2 && bm10.every(function (x) { return x === '400 true Reload this page, then tick the box to agree to the Terms. | none 1 0 0 0'; }), bm10);
   /* THE OLD HOST: already a host with a Terms record from before the tick (the old "By starting" words, no ticked). */
   world();
   AUTH.push({ id: 'a0000000-0000-4000-8000-0000000000d1', email: '', phone: '61412345678' });

@@ -6604,8 +6604,10 @@ async function vhsSchemaThere(env) {
   catch (e) { if (e && (e.status === 404 || e.status === 400)) return false; throw e; }
 }
 
-/* A signed start may make a host: a: 1 (the tick), or o: 1 (the old page) while the grace lasts. Fail closed. */
-function vhsTickOk(p) { return !!p && (p.a === 1 || (p.o === 1 && vhsTickGrace())); }
+/* A signed start may make a host: a: 1 (the tick), or, while the grace lasts, o: 1 (the old page) or NO marker at all (a
+   start the old live Worker minted, a host mid-code at deploy: review-host-terms-tick-28dec-grace SHOULD 1). A marker that
+   is THERE but not 1 (a: 0, o: 2) is never one this Worker minted: refused. Fail closed. */
+function vhsTickOk(p) { return !!p && (p.a === 1 || ((p.o === 1 || (p.a === undefined && p.o === undefined)) && vhsTickGrace())); }
 
 async function vhsBegin(request, env, json) {
   if (!vhsDoorOn(env)) return vhsOff(json);   // HOST_SIGNUP off, no SMS hook, or no bot check (secret AND site key): nothing counted, nothing sent
@@ -6880,9 +6882,9 @@ async function vhsVerify(request, env, json) {
   const p = await vhsRead(env, _b.body.start_id);
   const code = String(_b.body.code || '').replace(/\D/g, '');
   if (!p || !(p.x > Date.now())) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);
-  /* THE TICK, AGAIN (row 719): only a start with a: 1, or an old page's o: 1 while the grace lasts, goes on. Any other (minted
-     before the tick shipped, at most ten minutes; an old page's after the grace) makes nothing: no login, no host account,
-     no Terms record. Only an old page can hold such a start, so the words say reload; the new page goes back to the form. */
+  /* THE TICK, AGAIN (row 719): only a start with a: 1, or (while the grace lasts) an old page's o: 1 or the old Worker's
+     marker-less start, goes on. Any other (an old page's or the old Worker's after the grace; a marker not 1) makes
+     nothing: no login, no host account, no Terms record. Only an old page can hold such a start, so the words say reload; the new page goes back to the form. */
   if (!vhsTickOk(p)) return json({ error: VHS_WORDS.terms_reload, terms: true, field: 'terms' }, 400);
   const latest = await vhsIsLatest(env, p);
   if (latest === null) return json({ error: VPS_START_WORDS.blip }, 503);
