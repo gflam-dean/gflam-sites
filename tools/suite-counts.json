@@ -1071,8 +1071,12 @@
   "checks": 20,
   "counted_by": "lines"
  },
+ "tools/test-host-missed-bill-28dec.js": {
+  "checks": 42,
+  "counted_by": "lines"
+ },
  "tools/test-host-free-month-pause-20dec.js": {
-  "checks": 58,
+  "checks": 69,
   "counted_by": "lines"
  },
  "tools/test-slide-size-tip.js": {

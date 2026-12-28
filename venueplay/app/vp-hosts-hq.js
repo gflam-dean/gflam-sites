@@ -26,6 +26,7 @@
                   It reads the list fresh first and again after a stop, and stops at a venue with a game on (no "anyway")
      bill-preview what a hand bill for a period would cover (writes nothing)
      bill-record  Record a bill: the amount HQ typed from the preview; the Worker works it out again and refuses any other
+                   (both with missed: true and a reason: a hand bill nobody recorded in time, at the team counts of that time)
      bill-status  a recorded bill moves to invoiced, paid or void
    HOSTS ARE BILLED THE MONTH AHEAD (Dean, 30 Nov 2026). The Worker says bill_timing 'advance'; with any other value
    this tab shows no Record button (only the advance rules are built). Recording a bill charges nothing and sends
@@ -121,6 +122,9 @@
     link:   function (hostId, venueId, games, teamCount) { return ["/admin/host-plan/venue-link", { host_id: hostId, venue_id: venueId, games: games, team_count: teamCount }]; },
     access: function (linkId) { return ["/admin/host-plan/venue-access", { link_id: linkId }]; },
     end:    function (linkId, reason) { return ["/admin/host-plan/venue-end", { link_id: linkId, reason: reason || "" }]; },
+    /* A hand bill missed at the time, recorded late with a reason (audit A11-S2, 28 Dec 2026). */
+    missedPreview: function (hostId, ps, pe) { return ["/admin/host-plan/bill-preview", { host_id: hostId, period_start: ps, period_end: pe, missed: true }]; },
+    missedRecord: function (hostId, ps, pe, amountCents, ref, reason) { return ["/admin/host-plan/bill-record", { host_id: hostId, period_start: ps, period_end: pe, amount_cents: amountCents, reference: ref || "", missed: true, reason: reason }]; },
     preview: function (hostId, ps, pe) { return ["/admin/host-plan/bill-preview", { host_id: hostId, period_start: ps, period_end: pe }]; },
     record: function (hostId, ps, pe, amountCents, ref) { return ["/admin/host-plan/bill-record", { host_id: hostId, period_start: ps, period_end: pe, amount_cents: amountCents, reference: ref || "" }]; },
     hostAdd: function (contact, trading, mobile, email) { return ["/admin/host-plan/host-add", { contact_name: contact, trading_name: trading, mobile: mobile, email: email || "" }]; },
@@ -420,6 +424,20 @@
     return '<div class="note" data-vph-billing="yes" style="margin:2px 0 0">Host plan started ' + esc(dayWords(b.plan_start)) + " · first month free to the end of " + esc(dayWords(dayBefore(b.free_until)))
       + " · billed on " + esc(b.bill_day_words || "") + (n.words ? " · next bill " + esc(n.words) + (n.billable ? "" : " (can be made from " + esc(dayWords(n.from)) + ")") : "") + "</div>";
   }
+  /* The hand bills nobody recorded in time (the Worker's list): each with its own button while the host can be billed. */
+  function missedLine(h, timing) {
+    var can = timing === "advance" && h.plan_on === true && h.status === "active";
+    return (h.missed_bills || []).map(function (m) {
+      return '<div class="note" data-vph-missed="' + esc(m.period_start) + '" style="margin:6px 0 0;color:#FF6B6B">No bill was recorded for ' + esc(m.words) + "."
+        + (can ? ' <button class="btn ghost" data-vph-act="recordmissed" data-host="' + esc(h.id) + '" data-ps="' + esc(m.period_start) + '" data-pe="' + esc(m.period_end) + '" data-words="' + esc(m.words) + '">Record missed bill</button>' : "") + "</div>";
+    }).join("");
+  }
+  /* What a missed bill comes to, line by line, asked before anything is recorded. */
+  function missedAsk(j, words) {
+    return "Record the missed bill for " + words + ": " + money(j.total_cents) + "? "
+      + (j.venues || []).concat(j.part_month || []).map(function (v) { return v.name + " " + teams(v.team_count) + (v.days ? ", " + v.days + " of " + v.of_days + " days" : "") + ", " + money(v.amount_cents); }).join("; ")
+      + ". These are the team counts from that time, not today's. Nothing is charged or sent: you still send them the bill." + countWarn(j);
+  }
   function cardStartAsk(name, words) {
     return "Start card billing for " + name + " from " + words + "?\n\nOnly say yes if NO bill for " + words + " has been sent to them by hand (a Stripe invoice or a payment link). If one has, record it here first, or that month is charged twice.";
   }
@@ -460,6 +478,7 @@
         : ' <span class="note" style="margin:0" data-vph-norecord>Recording a bill waits: only billing for the month ahead is built.</span>')
       + "</div>")
       + ((h.bills || []).length ? '<div style="margin:8px 0 0"><div class="note" style="margin:0">Bills (nothing is charged or sent from here)</div>' + h.bills.map(function (b) { return billRow(b, nextStart(h)); }).join("") + "</div>" : "")
+      + missedLine(h, timing)
       + '<div class="note" data-vph-msg="' + id + '" style="margin:8px 0 0' + (m && m.bad ? ";color:#FF6B6B" : "") + '">' + esc(m ? m.text : "") + "</div>"
       + "</div>";
   }
@@ -778,6 +797,25 @@
         });
       });
     }
+    if (kind === "recordmissed") {
+      var mps = t.getAttribute("data-ps"), mpe = t.getAttribute("data-pe"), mw = t.getAttribute("data-words") || mps, bk = "missed:" + hostId;
+      var mref = String((q('[data-vph-ref="' + hostId + '"]') || {}).value || "").trim();
+      if (BUSY[bk]) return;
+      BUSY[bk] = true;
+      var pa = ACT.missedPreview(hostId, mps, mpe);
+      return post(pa[0], pa[1]).then(function (j) {
+        if (!j || j.error || !(j.total_cents > 0)) return say(hostId, (j && j.error) || "Nothing to bill for " + mw + ".", true);
+        return ask(missedAsk(j, mw)).then(function (yes) {
+          if (!yes) return;
+          return askText("Why is this bill being recorded late? It is kept on the bill.", "").then(function (typed) {
+            var why = String(typed || "").trim();
+            if (why === "") return;
+            var a = ACT.missedRecord(hostId, mps, mpe, j.total_cents, mref, why);
+            return act(hostId, (j.count_warnings || []).length ? withCountOk(a) : a);
+          });
+        });
+      }).then(function (r) { BUSY[bk] = false; return r; }, function (e) { BUSY[bk] = false; throw e; });
+    }
     if (kind === "bstatus") {
       var to = t.getAttribute("data-to"), billId = t.getAttribute("data-bill");
       if (to !== "void") return act(hostId, ACT.bstatus(billId, to, ""));
@@ -802,6 +840,6 @@
     })();
   }
 
-  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom, previewWords: previewWords, busyWords: busyWords, voidWarning: voidWarning, countAsk: countAsk, billingSwitchHtml: billingSwitchHtml, billingAskWords: billingAsk, hqTvName: hqTvName, brandWords: brandWords, shellHtml: shellHtml, addHostHtml: addHostHtml, shellFrom: shellFrom, shellAsk: shellAsk, shellDone: shellDone, reqId: reqId, REQ: REQ, BUSY: BUSY, looksAsk: looksAsk, venueTags: venueTags, closeHost: closeHost, endVenue: endVenue, withRunningOk: withRunningOk, runningAsk: runningAsk, closeAsk: closeAsk, leftAloneWords: leftAloneWords } };
+  root.VPHostsHQ = { load: load, _t: { S: S, listHtml: listHtml, hostHtml: hostHtml, ACT: ACT, act: act, onClick: onClick, cents: cents, recordFrom: recordFrom, previewWords: previewWords, busyWords: busyWords, voidWarning: voidWarning, countAsk: countAsk, missedAsk: missedAsk, billingSwitchHtml: billingSwitchHtml, billingAskWords: billingAsk, hqTvName: hqTvName, brandWords: brandWords, shellHtml: shellHtml, addHostHtml: addHostHtml, shellFrom: shellFrom, shellAsk: shellAsk, shellDone: shellDone, reqId: reqId, REQ: REQ, BUSY: BUSY, looksAsk: looksAsk, venueTags: venueTags, closeHost: closeHost, endVenue: endVenue, withRunningOk: withRunningOk, runningAsk: runningAsk, closeAsk: closeAsk, leftAloneWords: leftAloneWords } };
   if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
 })(typeof window !== "undefined" ? window : this);
