@@ -14075,7 +14075,11 @@ function secsSince(iso) { const t = Date.parse(iso || ''); return isNaN(t) ? nul
    paid it the Two lines prize. A winner is never refused: the squares checked at the claim are enough on their own whenever
    they make the pattern now on, so an ordinary win reads nothing else; only when they do not is the card checked again
    against every song played. cells: the squares that make it now, when they are not the ones the claim was filed with. */
-async function musicClaimNow(env, claim) {
+async function musicClaimNow(env, claim, game) {
+  /* THE LAST GAME'S CLAIM (review S-1, 29 Dec 2026): a phone that was offline can hand it over once a new game is on, and it won
+     the new game's prize. Only a NEWER musical game counts, so an old one never closed on the record cannot hold up a winner; and
+     whatever its status, because confirming the first of two full houses finishes the game before the second is looked at. */
+  if (game.seq != null && (await sbGet(env, 'vp_games', 'session_id=eq.' + enc(game.session_id) + '&format=eq.musical_bingo&seq=gt.' + enc(game.seq) + '&select=id&limit=1')).length) return { valid: false, oldGame: true };
   const mg = await sbGet(env, 'vp_music_games', 'game_id=eq.' + enc(claim.game_id) + '&select=pattern');
   if (!mg.length) return { valid: true };   // no pattern to judge by: as it always was
   const squares = Array.from({ length: 25 }, (_, i) => ({ song_id: 'sq' + i }));
@@ -14102,7 +14106,7 @@ async function handleClaimResolve(request, env, json) {
   // bingo.claim_result to the TV overlay.
   if (claim.status !== 'pending') return json({ error: 'This claim has already been resolved', already: claim.status, resolved_ago: secsSince(claim.resolved_at) }, 409);   // already: a console whose first answer was lost can tell it landed (29 Dec 2026)
 
-  const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(claim.game_id) + '&select=id,session_id,format');
+  const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(claim.game_id) + '&select=id,session_id,format,seq');
   if (!games.length) return json({ error: 'Game not found' }, 404);
   const session = await getSession(env, games[0].session_id);
   const staff = await requireStaff(env, authUserId, session.venue_id);   // ENFORCED: staff at the claim's venue (also kill-switch)
@@ -14118,10 +14122,12 @@ async function handleClaimResolve(request, env, json) {
   const status = decision === 'confirm' ? 'confirmed' : 'rejected';
   let moved = null;   // the squares that make this round's pattern, when they are not the ones the claim was filed with
   if (decision === 'confirm') {
-    const now = await musicClaimNow(env, claim);
+    const now = await musicClaimNow(env, claim, games[0]);
     if (!now.valid) {
       const who = await sbGet(env, 'vp_players', 'id=eq.' + enc(claim.player_id) + '&select=display_name').catch(() => []);
-      return json({ error: ((who[0] && who[0].display_name) ? who[0].display_name + '\'s' : 'That') + ' card does not have the pattern you are playing for now, so it was not confirmed. Tap "Not a winner" or "Not this one" on that card.', code: 'not_this_pattern' }, 409);
+      const whose = (who[0] && who[0].display_name) ? who[0].display_name + '\'s' : 'That';
+      if (now.oldGame) return json({ error: whose + ' claim is from the last game, so it was not confirmed. Tap "Not a winner" or "Not this one" on that card.', code: 'last_game' }, 409);
+      return json({ error: whose + ' card does not have the pattern you are playing for now, so it was not confirmed. Tap "Not a winner" or "Not this one" on that card.', code: 'not_this_pattern' }, 409);
     }
     if (now.cells) moved = { winning_cells: now.cells };
   }
