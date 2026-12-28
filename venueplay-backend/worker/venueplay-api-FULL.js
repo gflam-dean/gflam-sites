@@ -6355,7 +6355,7 @@ async function vpsStartVerify(request, env, json) {
  * their phone login. A login a venue already added them on is REUSED: the code proved the phone, and a host has no free
  * month to protect. No venue is made, nothing is billed, no player table is read.
  *
- *   POST /host-signup/begin   { name, mobile, business, email, src?, turnstile?, website? (honeypot) } -> { ok, start_id }
+ *   POST /host-signup/begin   { name, mobile, business, email, terms: true (the tick, row 719), src?, turnstile?, website? (honeypot) } -> { ok, start_id }
  *   POST /host-signup/resend  { start_id } -> { ok: true, start_id? } (a NEW start_id when a new code went)
  *   POST /host-signup/verify  { start_id, code } -> { ok, outcome: made | already | held, ... }
  *   POST /host-signup/card    the card step: 503 off unless HOST_SIGNUP_CARD is on, then 501 (billing is Dean's yes;
@@ -6406,6 +6406,8 @@ const VHS_WORDS = {
   held: 'Thanks, we\'ll get you set up, usually within a business day.',
   already: 'You already have a host account. Sign in with your mobile.',
   code_wrong_newest: 'That code is not right. Use the code in the newest text.',   // after Send it again (fix round 2; copy: Dean)
+  terms: 'Tick the box to agree to the Terms.',                                     // row 719: begin without the tick
+  terms_again: 'Tick the box to agree to the Terms, then press Text me my code again.',   // row 719: a start with no tick in it
 };
 /* THE SWITCH ORDER, ENFORCED (review-host-way-in-fix2-30nov S1, queue/host-stack-tiny): host sign-up also needs the host plan
    (vphOn: VPH_HOST_PLAN exactly '1'). The welcome email and text tell a new host to sign in to see their host plan; with the
@@ -6486,6 +6488,7 @@ async function vhsMint(env, f, madeAt, after) {
   const p = { v: VHS_TOKEN_V, n: nonce, m: f.mobile, nm: f.name, b: f.business, e: f.email, s: f.src,
     t: madeAt || Date.now(), i: i, x: Date.now() + VPS_START_CODE_MIN * 60000, h: h };
   if (after) p.r = 1;   // minted by Send it again: a wrong code then is most likely the older text
+  if (f.terms === true) p.a = 1;   // the Terms tick (row 719): verify refuses a start without it
   const body = vhsB64(JSON.stringify(p));
   const sig = await vhsSign(env, body);
   return sig ? { token: body + '.' + sig, code: code, p: p } : null;
@@ -6599,6 +6602,13 @@ async function vhsBegin(request, env, json) {
   if (helpLine(b.website, 200)) return json({ ok: true, start_id: vpsUuid() });   // the honeypot: nothing made or sent
   const f = vhsFields(b);
   if (f.error) return json({ error: f.error, field: f.field }, 400);
+  /* THE TICK (Jobs row 719, option (a), main 23 Dec 2026; Terms 12.12: "You accept these Terms when you sign up as a host").
+     The sign-up page's "I agree to the Terms" box sends terms: true; nothing else counts (not "true", not 1). Without it the
+     start is REFUSED here, FAIL CLOSED, before the bot check, before any text cap is counted and before any code is texted:
+     nothing is made or sent. The signed start then carries a: 1 (vhsMint), a resend carries it on, and /host-signup/verify
+     refuses any start without it, so no host account is ever made from a start that did not come through the tick. */
+  if (b.terms !== true) return json({ error: VHS_WORDS.terms, field: 'terms' }, 400);
+  f.terms = true;
   const bot = await vhsTurnstile(env, b.turnstile, ip);
   if (bot.off) return vhsOff(json);
   if (bot.unchecked) return json({ error: VHS_WORDS.later, later: true }, 429);   // Cloudflare did not answer: refused, never let through
@@ -6625,8 +6635,9 @@ async function vhsResend(request, env, json) {
   if (!p || !(Date.now() - p.t < VHS_RESEND_WITHIN_MIN * 60000)) return json({ ok: true });
   // Only the mobile's LATEST start may send again: a token a resend (or a later begin) replaced is dead, and so is one we cannot check.
   if ((await vhsIsLatest(env, p)) !== true) return json({ ok: true });
+  if (p.a !== 1) return json({ ok: true });   // a start with no Terms tick (row 719) never mints another code
   if (!(await vhsTextCaps(env, p.m, ip))) return json({ ok: true });
-  const m = await vhsMint(env, { mobile: p.m, name: p.nm, business: p.b, email: p.e, src: p.s }, p.t, p.i);
+  const m = await vhsMint(env, { mobile: p.m, name: p.nm, business: p.b, email: p.e, src: p.s, terms: true }, p.t, p.i);
   if (!m || !(await vhsMarkLive(env, m.p))) return json({ ok: true });   // the new marker sorts last: the old code is dead from here
   await vpsSendCodeText(env, p.m, m.code, VHS_SMS_ID);
   return json({ ok: true, start_id: m.token });
@@ -6850,6 +6861,9 @@ async function vhsVerify(request, env, json) {
   const p = await vhsRead(env, _b.body.start_id);
   const code = String(_b.body.code || '').replace(/\D/g, '');
   if (!p || !(p.x > Date.now())) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);
+  /* THE TICK, AGAIN (row 719): a start with no a: 1 (minted before the tick shipped, at most ten minutes) makes nothing:
+     no login, no host account, no Terms record. The page takes them back to the form to tick and start again. */
+  if (p.a !== 1) return json({ error: VHS_WORDS.terms_again, terms: true, field: 'terms' }, 400);
   const latest = await vhsIsLatest(env, p);
   if (latest === null) return json({ error: VPS_START_WORDS.blip }, 503);
   if (!latest) return json({ error: VPS_START_WORDS.code_gone, gone: true }, 410);   // a later code was sent to this mobile
@@ -38621,7 +38635,7 @@ async function vphEvent(env, hostId, venueId, action, detail, actor, actorLabel)
    HQ's host card shows "Terms: not on record yet", and the next host page load tries again. */
 const VPH_TERMS_ACTION = 'host_terms_accepted';
 const VPH_TERMS_VERSION = 'terms-2026-10-28';   // the effective date of venueplay/terms.html; a suite holds it to VPA_TERMS_EFFECTIVE
-const VPH_TERMS_SIGNUP_WORDS = 'By starting you agree to the Terms and Conditions and Privacy Policy.';   // venueplay/host-signup.html, word for word
+const VPH_TERMS_SIGNUP_WORDS = 'I agree to the Terms and Privacy Policy.';   // venueplay/host-signup.html's tick label (row 719), word for word; before 28 Dec the line read 'By starting you agree to the Terms and Conditions and Privacy Policy.'
 const VPH_TERMS_PAGE_WORDS = 'By using your host plan you agree to the venueplay Terms and Conditions and Privacy Policy.';   // venueplay/app/host-plan.html, word for word
 /* The host's Terms record: the EARLIEST row, or null. A read that fails throws (never read as "none"). */
 async function vphTermsOnRecord(env, hostId) {
@@ -38637,7 +38651,8 @@ async function vphTermsRecord(env, host, authUserId, where) {
     const at = new Date().toISOString();
     await vphEventWrite(env, host.id, null, VPH_TERMS_ACTION, { terms_effective: VPA_TERMS_EFFECTIVE, terms_version: VPH_TERMS_VERSION,
       source: host.src === 'hq' ? 'hq_added' : 'self_signup', where: where,
-      words: where === 'signup_page' ? VPH_TERMS_SIGNUP_WORDS : VPH_TERMS_PAGE_WORDS, accepted_at: at },
+      words: where === 'signup_page' ? VPH_TERMS_SIGNUP_WORDS : VPH_TERMS_PAGE_WORDS, accepted_at: at,
+      ...(where === 'signup_page' ? { ticked: true } : {}) },   // row 719: the sign-up page's box was ticked (verify refuses a start without it)
       authUserId || null, host.contact_name || host.trading_name || 'host');
     const back = await vphTermsOnRecord(env, host.id);
     if (!back) throw new Error('written but not read back');

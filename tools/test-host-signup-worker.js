@@ -128,7 +128,7 @@ async function call(path, body, headers) {
   var parsed = null; try { parsed = res.body ? JSON.parse(res.body) : null; } catch (e) { parsed = res.body; }
   return { status: res.status, body: parsed || {} };
 }
-function four(o) { return Object.assign({ name: 'Sam Host', mobile: '0412 345 678', business: 'Rock Trivia', email: 'Sam@RockTrivia.example', turnstile: 'human' }, o || {}); }
+function four(o) { return Object.assign({ name: 'Sam Host', mobile: '0412 345 678', business: 'Rock Trivia', email: 'Sam@RockTrivia.example', turnstile: 'human', terms: true }, o || {}); }   // terms: the page's tick (row 719), sent once ticked
 function lastCode() { return TEXTS.length ? TEXTS[TEXTS.length - 1].body.sms.otp : null; }
 function hosts() { return DB.vp_host_accounts; }
 function audit(a) { return DB.vp_admin_audit.filter(function (r) { return r.action === a; }); }
@@ -828,6 +828,75 @@ async function main() {
   var b9e = await call('/host-signup/begin', four()), v9e = await call('/host-signup/verify', { start_id: b9e.body.start_id, code: lastCode() });
   globalThis.fetch = _f9;
   check('v3: the told row will not write AFTER the email went: one email to HQ (never lost), the sign-up still made, logged', v9e.body.outcome === 'made' && hqMail().length === 1 && LOGS.some(function (l) { return /host_new_told: sent, but the trail would not take the row/.test(l); }), [v9e.body, LOGS]);
+
+  /* 10. THE TICK (Jobs row 719, option (a), main 23 Dec 2026; Terms 12.12 "You accept these Terms when you sign up as a host").
+     The page's "I agree to the Terms" box must be ticked: /host-signup/begin REFUSES a start without terms === true (400,
+     field terms, plain words), before the bot check, before any text cap is counted, before any code is texted; the signed
+     start carries a: 1 (the tick), a resend carries it on, and /host-signup/verify REFUSES a start without it (a start
+     minted before this shipped, or any start that did not come through the tick): nothing made, no login, no record. */
+  section('10. The tick: a host sign-up without "I agree to the Terms" is refused at the Worker (fail closed), with it as before');
+  var SRC10 = readFile('venueplay-backend/worker/venueplay-api-FULL.js');
+  var SW10 = (new RegExp("\\nconst VPH_TERMS_SIGNUP_WORDS = '([^']*)';").exec(SRC10) || [])[1];
+  function noTick(o) { var f = four(o); delete f.terms; return f; }
+  world();
+  var n10 = await call('/host-signup/begin', noTick());
+  check('NO tick: begin answers 400, field terms, "Tick the box to agree to the Terms.", nothing texted, Cloudflare not asked, no code marker filed',
+    n10.status === 400 && n10.body.field === 'terms' && n10.body.error === 'Tick the box to agree to the Terms.' && !n10.body.start_id &&
+    TEXTS.length === 0 && TS_CALLS === 0 && DB.vp_help_limits.filter(function (r) { return /^hsl:/.test(r.key); }).length === 0 && !Object.keys(HITS).some(function (k) { return /^hsl:|^hstart:m:day:|^start:m:/.test(k); }), [n10, TEXTS.length, TS_CALLS, HITS]);
+  check('...and nothing made: no login, no host account, no event, no audit row, no email', AUTH.length === 0 && hosts().length === 0 && DB.vp_host_events.length === 0 && DB.vp_admin_audit.length === 0 && sent.length === 0, [AUTH, hosts(), DB.vp_host_events]);
+  var odd10 = [];
+  for (var q10 = 0; q10 < 6; q10++) { var tv10 = ['true', 1, 'yes', 'on', false, null][q10]; odd10.push((await call('/host-signup/begin', four({ terms: tv10 }))).status); }
+  check('ONLY terms === true counts as the tick ("true", 1, yes, on, false, null are each refused 400, nothing texted)', odd10.join() === '400,400,400,400,400,400' && TEXTS.length === 0, odd10);
+  var bad10 = await call('/host-signup/begin', noTick({ name: '' }));
+  check('a missing name still says the name first (the field order the page shows), never the tick', bad10.status === 400 && bad10.body.field === 'name', bad10.body);
+  var hp10 = await call('/host-signup/begin', noTick({ website: 'http://spam.example' }));
+  check('the honeypot still answers its quiet ok before the tick is looked at (a bot learns nothing), nothing texted', hp10.status === 200 && hp10.body.ok === true && TEXTS.length === 0, hp10.body);
+  world();
+  var y10 = await call('/host-signup/begin', four()), y10p = payload(y10.body.start_id);
+  check('WITH the tick: begin as before (ok, one code texted), and the signed start carries a: 1', y10.status === 200 && y10.body.ok && TEXTS.length === 1 && y10p.a === 1, [y10.body, y10p]);
+  var y10v = await call('/host-signup/verify', { start_id: y10.body.start_id, code: lastCode() });
+  var tr10 = DB.vp_host_events.filter(function (e) { return e.action === 'host_terms_accepted'; });
+  check('...verify makes the host as before, and the ONE Terms record holds the tick words (VPH_TERMS_SIGNUP_WORDS = the page\'s label) and ticked: true',
+    y10v.body.outcome === 'made' && hosts().length === 1 && tr10.length === 1 && SW10 === 'I agree to the Terms and Privacy Policy.' && tr10[0].detail.words === SW10 &&
+    tr10[0].detail.ticked === true && tr10[0].detail.where === 'signup_page' && tr10[0].detail.source === 'self_signup', [y10v.body, tr10, SW10]);
+  world();
+  var r10 = await call('/host-signup/begin', four()), r10s = await call('/host-signup/resend', { start_id: r10.body.start_id });
+  check('a resend carries the tick on: the new start has a: 1 and its code makes the host', !!r10s.body.start_id && payload(r10s.body.start_id).a === 1 &&
+    (await call('/host-signup/verify', { start_id: r10s.body.start_id, code: lastCode() })).body.outcome === 'made', r10s.body);
+  /* A start WITHOUT the tick (as one minted by the Worker before this shipped): signed right, so only the a: 1 rule stops it. */
+  world();
+  var o10 = await call('/host-signup/begin', four()), o10c = lastCode(), o10p = payload(o10.body.start_id); delete o10p.a;
+  var o10v = await call('/host-signup/verify', { start_id: reSign(o10p, 's'), code: o10c });
+  check('a signed start with NO tick in it: verify REFUSES (400, terms: true, "tick the box" words), no login made, no host account, no Terms record',
+    o10v.status === 400 && o10v.body.terms === true && o10v.body.error === 'Tick the box to agree to the Terms, then press Text me my code again.' &&
+    AUTH.length === 0 && hosts().length === 0 && DB.vp_host_events.length === 0 && GL.length === 0, [o10v, AUTH, hosts()]);
+  var o10r = await call('/host-signup/resend', { start_id: reSign(o10p, 's') });
+  check('...and a resend of it sends no code (a start with no tick can never mint one)', !o10r.body.start_id && TEXTS.length === 1, [o10r.body, TEXTS.length]);
+  /* THE OLD HOST: already a host with a Terms record from before the tick (the old "By starting" words, no ticked). */
+  world();
+  AUTH.push({ id: 'a0000000-0000-4000-8000-0000000000d1', email: '', phone: '61412345678' });
+  DB.vp_host_accounts.push({ id: 'h-d1', auth_user_id: 'a0000000-0000-4000-8000-0000000000d1', trading_name: 'Rock Trivia', status: 'active', src: 'hosts' });
+  var old10 = { id: 'e-d1', host_id: 'h-d1', action: 'host_terms_accepted', at: '2026-12-05T01:00:00Z',
+    detail: { accepted_at: '2026-12-05T01:00:00Z', source: 'self_signup', where: 'signup_page', words: 'By starting you agree to the Terms and Conditions and Privacy Policy.' } };
+  DB.vp_host_events.push(old10); var old10was = JSON.stringify(old10);
+  var a10 = await call('/host-signup/begin', four()), a10v = await call('/host-signup/verify', { start_id: a10.body.start_id, code: lastCode() });
+  check('an OLD host (accepted before the tick) who uses the page again: already, still one host account, its old record untouched, NO second record',
+    a10v.body.outcome === 'already' && hosts().length === 1 && DB.vp_host_events.filter(function (e) { return e.action === 'host_terms_accepted'; }).length === 1 &&
+    JSON.stringify(DB.vp_host_events.filter(function (e) { return e.id === 'e-d1'; })[0]) === old10was, [a10v.body, DB.vp_host_events]);
+  var a10n = await call('/host-signup/begin', noTick());
+  check('...but even an old host is refused at begin without the tick (the page always asks; nothing texted)', a10n.status === 400 && a10n.body.field === 'terms' && TEXTS.length === 1, a10n.body);
+  /* ...and an OLD host HQ added, who accepted on their host page before the tick: the "already" path asks vphTermsRecord
+     (vphHqFirstProof), which must read their record and write nothing (no second record, no welcome). */
+  world();
+  AUTH.push({ id: 'a0000000-0000-4000-8000-0000000000d2', email: '', phone: '61412345678' });
+  DB.vp_host_accounts.push({ id: 'h-d2', auth_user_id: 'a0000000-0000-4000-8000-0000000000d2', trading_name: 'Rock Trivia', status: 'active', src: 'hq', created_at: '2026-12-20T00:00:00Z' });
+  var oldq10 = { id: 'e-d2', host_id: 'h-d2', action: 'host_terms_accepted', at: '2026-12-21T01:00:00Z',
+    detail: { accepted_at: '2026-12-21T01:00:00Z', source: 'hq_added', where: 'host_page', words: 'By using your host plan you agree to the venueplay Terms and Conditions and Privacy Policy.' } };
+  DB.vp_host_events.push(oldq10); var oldq10was = JSON.stringify(oldq10);
+  var q10b = await call('/host-signup/begin', four()), q10v = await call('/host-signup/verify', { start_id: q10b.body.start_id, code: lastCode() });
+  check('an OLD host HQ added (accepted on their host page before the tick) who uses the page: already, its record untouched, NO second record, no welcome sent',
+    q10v.body.outcome === 'already' && DB.vp_host_events.filter(function (e) { return e.action === 'host_terms_accepted'; }).length === 1 &&
+    JSON.stringify(DB.vp_host_events.filter(function (e) { return e.id === 'e-d2'; })[0]) === oldq10was && mine().length === 0, [q10v.body, DB.vp_host_events, mine().length]);
 
   print('');
   if (bad) print(bad + ' of ' + ran + ' checks FAILED'); else print('ALL ' + ran + ' CHECKS PASSED');

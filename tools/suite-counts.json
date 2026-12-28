@@ -391,6 +391,10 @@
   "checks": 41,
   "counted_by": "lines"
  },
+ "tools/host-terms-tick-in-chrome.test.py": {
+  "checks": 49,
+  "counted_by": "lines"
+ },
  "tools/host-two-venues-in-chrome.test.py": {
   "checks": 39,
   "counted_by": "lines"
@@ -2856,7 +2860,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-plan.test.js": {
-  "checks": 139,
+  "checks": 140,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-takeover.test.js": {
@@ -3452,7 +3456,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-signup-page.js": {
-  "checks": 68,
+  "checks": 80,
   "counted_by": "lines"
  },
  "tools/test-host-plan-no-host-box.js": {
@@ -3464,7 +3468,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-signup-worker.js": {
-  "checks": 165,
+  "checks": 178,
   "counted_by": "lines"
  },
  "tools/test-hq-host-first-signin.js": {
@@ -3476,7 +3480,7 @@
   "counted_by": "lines"
  },
  "tools/host-signup-in-chrome.test.py": {
-  "checks": 38,
+  "checks": 40,
   "counted_by": "lines"
  },
  "tools/hosts-page-price.test.py": {
