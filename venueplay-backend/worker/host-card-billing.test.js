@@ -67,10 +67,11 @@ function stripe(url, opts) {
     if (method === 'POST' && seg[0] === 'customers' && seg.length === 2) { var cu = ST.customers[seg[1]]; if (!cu) return [404, { error: { message: 'no customer' } }]; if (f['invoice_settings[default_payment_method]']) cu.invoice_settings.default_payment_method = f['invoice_settings[default_payment_method]']; if (f.email) cu.email = f.email; return [200, cu]; }
     if (method === 'POST' && p === 'checkout/sessions') { var s = { id: sid('cs'), url: 'https://checkout.stripe.test/' + n, mode: f.mode, customer: f.customer, currency: f.currency, metadata: mdOf(f), form: f }; ST.sessions[s.id] = s; return [200, s]; }
     if (method === 'GET' && seg[0] === 'setup_intents') { var si = ST.setups[seg[1]]; return si ? [200, CL(si)] : [404, { error: { message: 'no setup' } }]; }
-    if (method === 'GET' && p === 'invoices') { var cus = /customer=([^&]+)/.exec(path); return [200, { data: Object.keys(ST.invoices).map(function (k) { return ST.invoices[k]; }).filter(function (i) { return !cus || i.customer === decodeURIComponent(cus[1]); }).map(J) }]; }
+    if (method === 'GET' && p === 'invoices') { var cus = /customer=([^&]+)/.exec(path), stq = /[?&]status=([a-z]+)/.exec(path);   /* status= is honoured, as Stripe does (28 Dec 2026, C-M2) */
+      return [200, { data: Object.keys(ST.invoices).map(function (k) { return ST.invoices[k]; }).filter(function (i) { return (!cus || i.customer === decodeURIComponent(cus[1])) && (!stq || i.status === stq[1]); }).map(CL) }]; }   // CL, not the rig's J: J wrapped each invoice, so nothing was ever found by its bill
     if (method === 'POST' && p === 'invoices') { var inv = { id: sid('in'), status: 'draft', customer: f.customer, currency: f.currency, description: f.description, collection_method: f.collection_method, auto_advance: f.auto_advance, pending: f.pending_invoice_items_behavior, metadata: mdOf(f), total: 0, lines: [], attempt_count: 0 }; ST.invoices[inv.id] = inv; return [200, CL(inv)]; }
     if (seg[0] === 'invoices' && seg[1]) {
-      var iv = ST.invoices[seg[1]]; if (!iv) return [404, { error: { message: 'no invoice' } }];
+      var iv = ST.invoices[seg[1]]; if (!iv) return [404, { error: { type: 'invalid_request_error', code: 'resource_missing', message: 'No such invoice: ' + seg[1] } }];
       if (method === 'GET' && seg.length === 2) return [200, CL(Object.assign({}, iv, { lines: { data: iv.lines } }))];
       if (method === 'GET' && seg[2] === 'lines') return [200, { data: CL(iv.lines) }];
       if (method === 'POST' && seg[2] === 'finalize') { if (iv.status !== 'draft') return [400, { error: { message: 'not a draft' } }]; iv.status = 'open'; iv.auto_advance = f.auto_advance; iv.amount_due = iv.total; iv.customer_email = (ST.customers[iv.customer] || {}).email; iv.hosted_invoice_url = 'https://invoice.stripe.test/' + iv.id; iv.number = 'HOST-' + iv.id.slice(-6); return [200, CL(iv)]; }
@@ -611,6 +612,44 @@ function invoiceFailedEvent(inv, tries) { var o = asEvent(inv); o.attempt_count 
   var gs = await vphCardChargeSweep(ENV, Date.now());
   vphCardLines = realLines;
   check('lines that do not add up: held BEFORE any bill row is written (the month is not held), no Stripe call', bills(HA).length === 0 && !scalls(/invoices/).length && /do not add up/.test(gs.held[0].why), gs);
+
+  section('G1b. ONE BILL IS ONE CHARGE, WHATEVER STRIPE OR THE DATABASE DROPS (billing audit 28 Dec 2026, C-M2 and C-S1)');
+  /* Stripe collects any finalised open invoice by itself about an hour later, and tells us. */
+  async function stripeCollects() {
+    for (var i of invs()) if (i.status === 'open' && String(i.auto_advance) === 'true') await stripe('https://api.stripe.com/v1/invoices/' + i.id + '/pay', { method: 'POST', body: '', headers: {} });
+    for (var j of invs()) if (j.status === 'paid') await hook(invoicePaidEvent(j));
+  }
+  function taken() { return invs().filter(function (i) { return i.status === 'paid'; }).reduce(function (t, i) { return t + i.total; }, 0); }
+  var NEXT_HOUR = '2027-01-01T01:30:00Z', f0 = globalThis.fetch;
+  async function finalisedNotWritten() {   // tick 1 finalises the invoice, then the write of 'invoiced' fails
+    world('charge'); await addCard(HOSTA); at(BILLDAY);
+    globalThis.fetch = function (u, o) { return (/vp_host_bills\?.*status=eq\.recorded/.test(String(u)) && (o && o.method) === 'PATCH' && /invoiced/.test(o.body)) ? RS(503, 'blip') : f0(u, o); };
+    await vphCardChargeSweep(ENV, Date.now()); globalThis.fetch = f0; at(NEXT_HOUR);
+  }
+  await finalisedNotWritten();
+  check('(setup) the invoice is open at Stripe and the bill still says recorded', invs().length === 1 && invs()[0].status === 'open' && bills(HA)[0].status === 'recorded' && bills(HA)[0].stripe_invoice_id === invs()[0].id, [invs(), bills(HA)]);
+  ST.FAIL['^GET invoices/in_'] = 1;
+  await vphCardChargeSweep(ENV, Date.now());
+  check('the next hour cannot read that invoice (a Stripe 500): no second invoice is made, and that hour stops there (nothing else asked, nothing taken)', invs().length === 1 && invs()[0].status === 'open' && bills(HA)[0].status === 'recorded', [invs().map(function (i) { return [i.id, i.status]; }), bills(HA)[0].status]);
+  await vphCardChargeSweep(ENV, Date.now()); await stripeCollects();
+  check('...and once it can be read the bill is taken once and shows paid', invs().length === 1 && taken() === bills(HA)[0].amount_cents && bills(HA)[0].status === 'paid', [taken(), bills(HA)[0]]);
+  await finalisedNotWritten();
+  bills(HA)[0].stripe_invoice_id = null;
+  await vphCardChargeSweep(ENV, Date.now()); await stripeCollects();
+  check('the bill lost its invoice id: the open invoice is found by the bill, not only a draft, and taken once', invs().length === 1 && taken() === bills(HA)[0].amount_cents && bills(HA)[0].status === 'paid', [invs().map(function (i) { return [i.id, i.status]; }), bills(HA)[0]]);
+
+  async function draftDeleted() {   // tick 1 stops with a draft, which somebody then deletes in Stripe
+    world('charge'); await addCard(HOSTA); at(BILLDAY);
+    ST.FAIL['^POST invoiceitems$'] = 1; await vphCardChargeSweep(ENV, Date.now());
+    delete ST.invoices[bills(HA)[0].stripe_invoice_id]; at(NEXT_HOUR);
+  }
+  await draftDeleted(); var oldId = bills(HA)[0].stripe_invoice_id;
+  await vphCardChargeSweep(ENV, Date.now()); await stripeCollects();
+  check('a draft deleted by hand in Stripe: the bill names the new invoice, is taken once and shows paid', invs().length === 1 && invs()[0].id !== oldId && bills(HA)[0].stripe_invoice_id === invs()[0].id && taken() === bills(HA)[0].amount_cents && bills(HA)[0].status === 'paid', [invs().map(function (i) { return [i.id, i.status]; }), bills(HA)[0]]);
+  await draftDeleted();
+  globalThis.fetch = function (u, o) { return (/vp_host_bills\?/.test(String(u)) && (o && o.method) === 'PATCH' && /stripe_invoice_id/.test(o.body)) ? RS(200, []) : f0(u, o); };
+  await vphCardChargeSweep(ENV, Date.now()); globalThis.fetch = f0;
+  check('...and if the new invoice cannot be written on the bill, the card is not charged', taken() === 0 && invs().every(function (i) { return i.status === 'draft'; }), invs().map(function (i) { return [i.id, i.status]; }));
 
   section('G2. CLOSING A HOST VOIDS ITS OPEN CARD BILL FIRST');
   world('charge');

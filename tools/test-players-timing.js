@@ -56,6 +56,8 @@ function arm(opts) {
     calls.push({ path: path, params: params, idem: idem });
     return Promise.resolve({ id: 'obj_' + calls.length });
   };
+  /* The checked quantity write (28 Dec 2026, C-M3) goes through vpaStripeCall: the same recorder. */
+  vpaStripeCall = function (env, method, path, params, idem) { return vpbStripePost(env, path, params, idem).then(function (d) { return { ok: true, data: d }; }); };
   vpaPatch = function (env, table, q, body) { patched.push({ table: table, q: q, body: body }); return Promise.resolve({}); };
   vpaInsert = function (env, table, row) { audits.push(row); return Promise.resolve({}); };
   /* Rule 4 reads the last increase's audit row and whether a game has STARTED since. */
@@ -157,7 +159,8 @@ check('the invoice item id is kept with the add, so the undo can delete that exa
 var u1 = run({ current: 110, lastUp: lastUp(59, 80, 110) }, { venue_id: 'v1', players: 80 }, ON);
 check('undo at 59 min, no game: the invoice line is deleted, so nothing goes on the next bill', deletes.length === 1 && deletes[0] === 'invoiceitems/ii_1', deletes);
 check('undo at 59 min: the page is told it was undone and the $75.00 that will not be billed', u1 && u1.applied === 'undone' && u1.undone_cents === 7500, u1);
-check('undo at 59 min: the capacity goes back NOW (max_players 80), nothing pending', patched.length === 1 && patched[0].body.max_players === 80 && patched[0].body.pending_players === null, patched);
+/* 28 Dec 2026 (C-M3): the number is held and taken by Stripe first, the line deleted second, so the undo is two writes; the last is what stands. */
+check('undo at 59 min: the capacity goes back NOW (max_players 80), nothing pending', patched.length === 2 && patched[0].body.max_players === undefined && patched[1].body.max_players === 80 && patched[1].body.pending_players === null, patched);
 check('undo at 59 min: the Stripe quantity goes back now, no credit and no second charge', quantities().length === 1 && credits().length === 0 && charges().length === 0, calls);
 check('undo at 59 min: HQ history gets a players_increase_undone row with the minutes and the money', audits.some(function (a) { return a.action === 'players_increase_undone' && a.detail.minutes_after === 59 && a.detail.undone_cents === 7500 && a.detail.invoice_item === 'ii_1'; }), audits);
 /* 61 minutes: too late, the month stands and the decrease waits for the next cycle. */
@@ -174,7 +177,7 @@ check('switch off at 10 min, no game: no undo, the ordinary reduction', deletes.
 var u5 = run({ current: 110, lastUp: lastUp(10, 80, 110) }, { venue_id: 'v1', players: 90 }, ON);
 check('dropping only part of the way back (110 to 90) is a reduction, not an undo', deletes.length === 0 && u5 && u5.applied === 'next_renewal' && u5.pending === 90, [deletes, u5]);
 var u5b = run({ current: 110, lastUp: lastUp(10, 80, 110) }, { venue_id: 'v1', players: 70 }, ON);
-check('dropping below the number before the add (110 to 70) is undone to 70', deletes.length === 1 && u5b && u5b.applied === 'undone' && patched[0].body.max_players === 70, [deletes, u5b, patched]);
+check('dropping below the number before the add (110 to 70) is undone to 70', deletes.length === 1 && u5b && u5b.applied === 'undone' && patched[1].body.max_players === 70, [deletes, u5b, patched]);
 /* Stripe will not delete the line (the bill has already run): the increase stands, and the page is told. */
 var u6 = run({ current: 110, lastUp: lastUp(10, 80, 110), refuseDelete: true }, { venue_id: 'v1', players: 80 }, ON);
 check('Stripe refuses the delete: the ordinary reduction, and the page is told the undo did not happen', deletes.length === 1 && u6 && u6.applied === 'next_renewal' && u6.undo_failed === true, [deletes, u6]);
