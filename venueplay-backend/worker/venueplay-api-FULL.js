@@ -40664,15 +40664,18 @@ async function vphAdminVenueTakeover(request, env, json) {
    Throws when a read fails: the caller then changes nothing.
    DRAWS THAT OPEN NO SESSION (audit A10-S5, 28 Dec 2026): the game Worker runs two live things that vp_sessions never
    sees, and since row 856 a host runs both, so taking the pub off (or off a team host) mid-draw cut the console:
-     - a STANDALONE number bingo draw (real balls or the server's): a vp_bingo_draws row with no session_id that is not
-       finished (finished_at null). A draw WITH a session is that night's and is already asked through the session (and
-       the session's close finishes it), so it is not read twice. The game Worker has no stale cut-off for a draw with
-       no session (the 3am sweep finishes only a session's draws), so this uses vp_sessions' own: opened in the last
-       VPH_GAME_ON_HOURS. A stuck row from an earlier night never blocks.
+     - a STANDALONE number bingo draw (real balls or the server's): a vp_bingo_draws row that is not finished
+       (finished_at null), WHATEVER its session_id: /host/bingo/draw keeps this venue's own CLOSED night's id on a draw
+       opened after that night closed (review r16 F1), so "no session" cannot be read off the column. A draw of a live
+       night is finished when the night closes, so this never blocks longer than the session would. The game Worker has
+       no stale cut-off for a draw whose night is not closed again (the 3am sweep finishes only a session's draws), so
+       this uses vp_sessions' own: opened in the last VPH_GAME_ON_HOURS. A stuck row from an earlier night never blocks.
      - a MEMBERS DRAW: it opens no session (game membersRulesGate). The game Worker counts a draw as still running
        tonight when it had a pick (vp_member_draw_results.drawn_at) in the last VPH_HOST_DRAW_RUNNING_MS, 6 hours
        (game VPH_HOST_DRAW_RUNNING_MS, the same value); this reads the same field with the same window. There is no
-       "ended" state for a members draw night in that Worker, so the window is the cut-off.
+       "ended" state for a members draw night in that Worker, so the window is the cut-off. The venue's draws are read
+       most recently drawn first (last_drawn_at, stamped on every pick before the result row, migration 69), so a venue
+       with more than the read's 200 draws cannot leave tonight's out (review r16 N1).
    Not read: a raffle (Open lobby, so a session); the purchase raffle draw (one request after entries close, nothing
    left running); Jag the Joker (parked off the Worker). Sessions are asked FIRST and answered exactly as before. */
 const VPH_GAME_ON_HOURS = 12;
@@ -40686,12 +40689,12 @@ async function vphGameOn(env, venueId) {
     encodeURIComponent(since) + '&order=created_at.desc&select=id,created_at&limit=1'))[0];
   if (s) started = s.created_at;
   if (!s) {
-    const d = (await vphRead(env, 'vp_bingo_draws', vq + '&session_id=is.null&finished_at=is.null&created_at=gte.' +
+    const d = (await vphRead(env, 'vp_bingo_draws', vq + '&finished_at=is.null&created_at=gte.' +
       encodeURIComponent(since) + '&order=created_at.desc&select=id,created_at&limit=1'))[0];
     if (d) { started = d.created_at; kind = 'bingo_draw'; }
   }
   if (!started) {
-    const md = await vphRead(env, 'vp_member_draws', vq + '&select=id&order=id.asc&limit=200');
+    const md = await vphRead(env, 'vp_member_draws', vq + '&select=id&order=last_drawn_at.desc.nullslast,id.asc&limit=200');
     const ids = md.map(function (x) { return String((x && x.id) || ''); }).filter(Boolean);
     if (ids.length) {
       const drawSince = new Date(Date.now() - VPH_GAME_ON_DRAW_MS).toISOString();

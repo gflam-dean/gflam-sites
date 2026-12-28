@@ -149,6 +149,10 @@ function teamKept() { return staff(mateUid(), V1).length === 1 && mate().venue_i
   world(); DB.vp_bingo_draws = [liveBall()];
   var bHq = await call('/admin/host-plan/venue-end', { link_id: LA1 }, ADMIN);
   check('live standalone draw: HQ Take off the plan 409 freeze words (same as a session)', bHq.status === 409 && bHq.body.error === sHq.body.error, bHq.body);
+  world(); DB.vp_sessions = [{ id: 'sess-closed', venue_id: V1, status: 'ended', created_at: '2026-12-12T23:00:00Z', ended_at: '2026-12-13T01:00:00Z' }];
+  DB.vp_bingo_draws = [liveBall(null, { session_id: 'sess-closed' })];
+  var closedS = await removeV1();
+  check('BREAK F1: an unfinished draw with this venue\'s CLOSED session id, opened after the close, blocks', closedS.status === 409 && closedS.body.error === sRem.body.error && kept(), closedS.body);
   world(); DB.vp_bingo_draws = [liveBall(null, { draw_seed: 'x', mode: 'server', fallback_why: null })];
   var srv = await removeV1();
   check('a standalone SERVER number bingo draw blocks too', srv.status === 409 && kept(), srv.body);
@@ -160,6 +164,12 @@ function teamKept() { return staff(mateUid(), V1).length === 1 && mate().venue_i
   world(); members();
   var mTeam = await teamDropV1();
   check('BREAK S5d: members pick 30 min ago: team-host venue change 409 game_on, same words, nothing changed', mTeam.status === 409 && mTeam.body.code === 'game_on' && mTeam.body.error === sTeam.body.error && teamKept(), mTeam.body);
+  world(); members(); DB.vp_member_draws = [];
+  for (var i = 0; i < 250; i++) DB.vp_member_draws.push({ id: '00000000-0000-4000-8000-' + ('000000000000' + i).slice(-12), venue_id: V1, name: 'old ' + i, last_drawn_at: '2026-10-01T00:00:00Z' });
+  DB.vp_member_draws.push({ id: 'ffffffff-0000-4000-8000-000000000001', venue_id: V1, name: 'Tonight', last_drawn_at: '2026-12-13T01:30:00Z' });
+  DB.vp_member_draw_results = [{ id: 'r9', draw_id: 'ffffffff-0000-4000-8000-000000000001', outcome: 'drawn', drawn_at: '2026-12-13T01:30:00Z' }];
+  var many = await removeV1();
+  check('BREAK N1: a venue with 251 members draws, tonight\'s sorting last by id: still 409', many.status === 409 && kept(), many.body);
   world(); members('2026-12-12T20:30:00Z');
   var m5 = await removeV1();
   check('a pick 5.5 hours ago is still tonight\'s draw (inside the game Worker\'s 6 hours): 409', m5.status === 409 && kept(), m5.body);
@@ -171,9 +181,10 @@ function teamKept() { return staff(mateUid(), V1).length === 1 && mate().venue_i
   world(); DB.vp_bingo_draws = [liveBall('2026-12-12T13:00:00Z')];
   var stale = await removeV1();
   check('a draw left open from 13 hours ago (vp_sessions\' 12 hour cut-off): removed, a stuck row never blocks', stale.status === 200 && link(LA1).status === 'ended', stale.body);
-  world(); DB.vp_bingo_draws = [liveBall(null, { session_id: 'sess-closed' })];
+  world(); DB.vp_sessions = [{ id: 'sess-old', venue_id: V1, status: 'running', created_at: '2026-12-12T08:00:00Z' }];
+  DB.vp_bingo_draws = [liveBall(null, { session_id: 'sess-old', finished_at: '2026-12-12T12:00:00Z' })];
   var withS = await removeV1();
-  check('an unfinished draw that belongs to a session (the session is the check): removed', withS.status === 200, withS.body);
+  check('a finished draw of a live (but stale) night: removed, the session rules as before', withS.status === 200, withS.body);
   world(); DB.vp_bingo_draws = [liveBall(null, { venue_id: VB })];
   var elsewhere = await removeV1();
   check('a live draw at another venue: removed', elsewhere.status === 200, elsewhere.body);
