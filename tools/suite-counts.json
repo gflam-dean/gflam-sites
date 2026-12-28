@@ -3471,6 +3471,14 @@
   "checks": 30,
   "counted_by": "lines"
  },
+ "tools/function-nights-link-pages.test.py": {
+  "checks": 2,
+  "counted_by": "lines"
+ },
+ "tools/test-function-nights-link.js": {
+  "checks": 19,
+  "counted_by": "lines"
+ },
  "tools/test-christmas-placemat-page.js": {
   "checks": 36,
   "counted_by": "lines"
