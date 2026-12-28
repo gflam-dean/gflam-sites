@@ -214,6 +214,12 @@ rc, calls, out = run(BOTH, lambda m, u, b, h: (500, 'echo ' + h.get('CF-Access-C
 ok('SECRET: a response body that echoes the secret is redacted in the RED line', SECRET not in out and rc == 1, [rc, out[-200:]])
 rc, calls, out = run(BOTH, lambda m, u, b, h: (200, {'ok': True, 'build': SECRET}))
 ok('SECRET: a build string that is the secret is redacted too', SECRET not in out, out[-200:])
+# the one path Net does not mask at source: a Red / NotRun raised inside the HTTP layer is passed on as it is, so the
+# mask on what the canary says is what holds the secret back
+def redraw(m, u, b, h):
+    raise C.Red('refused with headers %r' % (h,))
+rc, calls, out = run(BOTH, redraw)
+ok('SECRET: a Red from the HTTP layer that quotes the headers is masked in what is printed', SECRET not in out and '***' in out and rc == 1, [rc, out[-200:]])
 def neterr(m, u, b, h):
     raise OSError('connection reset ' + repr(h))
 rc, calls, out = run(BOTH, neterr)
