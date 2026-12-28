@@ -288,7 +288,7 @@
   "counted_by": "lines"
  },
  "tools/email-fit-in-chrome.test.py": {
-  "checks": 51,
+  "checks": 58,
   "counted_by": "lines"
  },
  "tools/email-footer-in-chrome.test.py": {
@@ -1468,7 +1468,7 @@
   "counted_by": "lines"
  },
  "tools/test-monthly-report.js": {
-  "checks": 153,
+  "checks": 166,
   "counted_by": "lines"
  },
  "tools/test-monthly-sweep-skip.js": {

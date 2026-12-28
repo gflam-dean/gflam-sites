@@ -248,11 +248,18 @@
 
     /* Slides counted by the TV (migration 135). null = not counted yet: the section stays away rather than saying 0. */
     var ad=a.ads;
+    /* Row 168: on how many days one slide ran. Never a screen count (one TV reopened reads as two). Same words as the email. */
+    function where(x){
+      if(!x || String(x.key||"").indexOf("auto:")===0) return "";
+      var ni=parseInt(x.nights,10)||0;
+      if(!ni) return "";
+      return ", "+(ni===1?"on 1 day":"on "+ni+" days");
+    }
     show("adsWrap", !!(ad && ad.shows));
     if(ad && ad.shows){
       var onFor = ad.minutes>=90 ? plural(Math.round(ad.minutes/60),"hour","hours") : plural(ad.minutes,"minute","minutes");
       $("adsLine").innerHTML='<p>Your adverts and slides were on screen <b>'+n(ad.shows)+' times</b>, about <b>'+esc(onFor)+'</b> in all, across '+esc(plural(ad.nights,"day","days"))+(ad.screens>1?' and up to '+ad.screens+' screens':'')+'.</p>';
-      $("ads").innerHTML=(ad.slides||[]).map(function(x){ return row(esc(x.label), "about "+esc(x.minutes>=90 ? plural(Math.round(x.minutes/60),"hour","hours") : plural(x.minutes,"minute","minutes"))+" on screen", n(x.shows), "times"); }).join("");
+      $("ads").innerHTML=(ad.slides||[]).map(function(x){ return row(esc(x.label), "about "+esc(x.minutes>=90 ? plural(Math.round(x.minutes/60),"hour","hours") : plural(x.minutes,"minute","minutes"))+" on screen"+where(x), n(x.shows), "times"); }).join("");
     }
     /* The ratings a venue is shown, labelled as on the phone (Dean, 2 Nov 2026). Nothing when there are none. */
     var lk=a.liked||{}; show("likedWrap", !!lk.total);
@@ -317,7 +324,7 @@
           busiest_night:{ night:"2026-10-23", players:47, formats:["trivia","raffle"] }, busiest_game:{ format:"trivia", night:"2026-10-23", players:45 },
           night_list:[{ night:"2026-10-02", formats:["trivia"], players:31 },{ night:"2026-10-09", formats:["trivia","bingo90"], players:38 },{ night:"2026-10-16", formats:["trivia"], players:33 },{ night:"2026-10-23", formats:["trivia","raffle"], players:47 },{ night:"2026-10-30", formats:["bingo90","raffle"], players:33 }],
           top_teams:[{ name:"The Quizzards", wins:2, games:4, points:212 },{ name:"Pub Legends", wins:1, games:4, points:198 },{ name:"Les Quizerables", wins:1, games:3, points:150 }], optins:17, subscribers:{ new_count:17, total:212, parts:[{ p:'In October you gained <b>17 new subscribers</b>: 7 from trivia, 5 from Coaster Trivia and 5 from other places.' },{ p:'That makes <b>212 subscribers</b> in all.' },{ title:'Where all 212 came from', rows:[['Trivia','118'],['Bingo','52'],['Coaster Trivia','27'],['Other places','15']] },{ small:true, p:'A subscriber is a player who ticked "Send me offers from The Royal Hotel". Each person counts once, under where they first ticked it. Any group under 5 is added into Other places, so no one player can be picked out. Your list is on the Marketing page.' }] }, liked:{ shown:[{ key:"loved", label:"Loved it" },{ key:"good", label:"Good" }], counts:{ loved:41, good:12 }, total:53, formats:{}, nights:[] },
-          ads:{ counted:true, shows:4180, minutes:487, nights:31, screens:2, slides:[{ label:"Parma night, $22", shows:1520, minutes:177 },{ label:"Members draws board", shows:1350, minutes:157 },{ label:"Live music Saturday", shows:1310, minutes:153 }] } },
+          ads:{ counted:true, shows:4180, minutes:487, nights:31, screens:2, slides:[{ label:"Parma night, $22", shows:1520, minutes:177, screens:2, nights:18 },{ label:"Members draws board", shows:1350, minutes:157 },{ label:"Live music Saturday", shows:1310, minutes:153 }] } },
         last_month:{ nights:4, player_visits:139 },
         compare:{ nights:{ now:5, was:4, diff:1 }, player_visits:{ now:182, was:139, diff:43 }, unique_phones:{ now:118, was:97, diff:21 }, returning:{ now:41, was:30, diff:11 }, new_phones:{ now:63, was:58, diff:5 }, avg_per_night:{ now:36, was:35, diff:1 }, optins:{ now:17, was:11, diff:6 }, ad_shows:{ now:4180, was:3900, diff:280 } } } };
     S.members_parts=[{ p:"<b>64 members</b> played in October, and <b>54 players were</b> not members." },{ p:"<b>22 members</b> came back 3 or more times." },

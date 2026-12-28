@@ -29843,6 +29843,15 @@ function vprSlideLabel(key, labels) {
   if (key.indexOf('v:') === 0) return 'A video slide';   // job 256
   return 'A picture slide no longer on your screen';
 }
+/* Row 168: on how many days one of the venue's own slides ran, in words. Never people, and never a screen count: a
+   "screen" in the data is a browser tab on the TV page, so one TV closed and reopened reads as two. `screens` stays in
+   the data for HQ. Empty for the two automatic slides and for an old stored copy with no counts. */
+function vprSlideWhere(x) {
+  if (!x || String(x.key || '').indexOf('auto:') === 0) return '';
+  const ni = parseInt(x.nights, 10) || 0;
+  if (!ni) return '';
+  return ni === 1 ? 'on 1 day' : 'on ' + ni + ' days';
+}
 /* The month's slide counts, or null when nothing can count them yet (migration 135 not run). */
 function vprAds(rows, month) {
   if (!rows.shows) return null;
@@ -29855,11 +29864,14 @@ function vprAds(rows, month) {
     if (!a) return;
     shows += a; secs += b; nights[n] = (nights[n] || 0) + a;
     (perNightScreens[n] = perNightScreens[n] || new Set()).add(r.screen_id);
-    const k = byKey[r.slide_key] = byKey[r.slide_key] || { key: r.slide_key, shows: 0, seconds: 0 };
+    const k = byKey[r.slide_key] = byKey[r.slide_key] || { key: r.slide_key, shows: 0, seconds: 0, perNight: {} };
     k.shows += a; k.seconds += b;
+    /* Row 168: per slide, which screens ran it on each night (a screen is a browser tab on the TV page, not a counted TV). */
+    (k.perNight[n] = k.perNight[n] || new Set()).add(r.screen_id);
   });
   const slides = Object.keys(byKey).map((k) => byKey[k]).sort((x, y) => y.shows - x.shows || (x.key < y.key ? -1 : 1))
-    .slice(0, 8).map((x) => ({ key: x.key, label: vprSlideLabel(x.key, rows.labels), shows: x.shows, minutes: Math.round(x.seconds / 60) }));
+    .slice(0, 8).map((x) => ({ key: x.key, label: vprSlideLabel(x.key, rows.labels), shows: x.shows, minutes: Math.round(x.seconds / 60),
+      screens: Object.keys(x.perNight).reduce((m, nn) => Math.max(m, x.perNight[nn].size), 0), nights: Object.keys(x.perNight).length }));
   let screens = 0;
   Object.keys(perNightScreens).forEach((n) => { if (perNightScreens[n].size > screens) screens = perNightScreens[n].size; });
   return { counted: true, shows: shows, minutes: Math.round(secs / 60), nights: Object.keys(nights).length, screens: screens, slides: slides };
@@ -30620,7 +30632,7 @@ async function vprHqReport(env, month, now) {
       nights: na.nights, empty_nights: na.empty_nights, games: na.games, player_visits: a.player_visits, avg_per_night: na.avg_per_night,
       unique_phones: a.unique_phones, returning: a.returning, new_phones: a.new_phones, optins: a.optins,
       formats: a.formats, busiest_night: a.busiest_night, top_team: a.top_teams[0] ? a.top_teams[0].name : '',
-      ads: a.ads ? { shows: a.ads.shows, minutes: a.ads.minutes, nights: a.ads.nights } : null,
+      ads: a.ads ? { shows: a.ads.shows, minutes: a.ads.minutes, nights: a.ads.nights, screens: a.ads.screens } : null,
       last: { nights: nb.nights, empty_nights: nb.empty_nights, player_visits: b.player_visits, unique_phones: b.unique_phones, returning: b.returning },
       trend: vprTrend(cmp) });
   });
@@ -30912,7 +30924,9 @@ async function vprEmailHtml(env, venue, rep, opts) {
       const onFor = a.ads.minutes >= 90 ? 'about <b>' + plural(Math.round(a.ads.minutes / 60), 'hour', 'hours') + '</b>' : 'about <b>' + plural(a.ads.minutes, 'minute', 'minutes') + '</b>';
       body += p('Your adverts and slides were on screen <b>' + n(a.ads.shows) + ' times</b>, ' + onFor + ' in all, across '
         + plural(a.ads.nights, 'day', 'days') + (a.ads.screens > 1 ? ' and up to ' + a.ads.screens + ' screens' : '') + '.');
-      body += table(a.ads.slides.slice(0, 5).map((x) => row(vpaEsc(x.label), n(x.shows) + ' times')).join(''));
+      /* Row 168: the days go on a small line under the name. The right cell never wraps, so words there squeeze the name on a phone. */
+      body += table(a.ads.slides.slice(0, 5).map((x) => { const days = vprSlideWhere(x);
+        return row(vpaEsc(x.label) + (days ? '<br><span style="color:' + DIM + ';font-size:12.5px">' + days + '</span>' : ''), n(x.shows) + ' times'); }).join(''));
     }
     if (a.liked && a.liked.total) {
       body += h2('What players thought');
