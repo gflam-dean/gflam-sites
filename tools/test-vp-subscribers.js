@@ -794,7 +794,7 @@ var VPS_CONSENT_TEXT = K('VPS_CONSENT_TEXT'), VPS_CONSENT_VERSION = K('VPS_CONSE
   var thS = await me(SEND());
   globalThis.fetch = thFetch;
   var thAfter = toList().slice(thN);
-  check('Retry never sends an unknown one again, and neither does the next Send', thR.body.retried === 0 && thAfter.indexOf(thTo) < 0 && thS.body.done === true && thS.body.sent === WANT.length - 2, [thR.body, thS.body, thAfter]);
+  check('Retry never sends an unknown one again, and neither does the next Send (which sends the rest and leaves the month open while one is maybe sent)', thR.body.retried === 0 && thAfter.indexOf(thTo) < 0 && thS.body.done === false && thS.body.left === 0 && thS.body.sent === WANT.length - 2 && DB.vp_monthly_emails[0].status === 'sending', [thR.body, thS.body, thAfter]);
   check('every monthly email carries Resend\'s Idempotency-Key monthly-<month>-<email>', KEYS.length === WANT.length && KEYS.every(function (k) { return /^monthly-2026-11-[^@]+@[a-z.]+$/.test(k || ''); })
     && KEYS.indexOf('monthly-2026-11-one@pub.com.au') >= 0, KEYS);
   var testKeys = []; var tkF = globalThis.fetch;
@@ -822,7 +822,7 @@ var VPS_CONSENT_TEXT = K('VPS_CONSENT_TEXT'), VPS_CONSENT_VERSION = K('VPS_CONSE
   globalThis.fetch = oFetch;
   var oGot = toList();
   check('after the outage: Retry sends none of the unknown ones again, the next press sends the rest, and every person who asked got it exactly once',
-    oR.body.retried === 0 && o3.body.done === true && o3.body.sent === WANT.length - 2
+    oR.body.retried === 0 && o3.body.done === false && o3.body.left === 0 && o3.body.sent === WANT.length - 2
     && WANT.every(function (e) { return oGot.filter(function (x) { return x === e; }).length === 1; }) && oGot.length === WANT.length, [oR.body, o3.body, oGot]);
   var oG = await me({ action: 'get' });
   check('HQ counts the two as maybe sent, apart from sent and refused', oG.body.sent === WANT.length - 2 && oG.body.failed === 0 && oG.body.unknown === 2, oG.body);
@@ -955,6 +955,107 @@ var VPS_CONSENT_TEXT = K('VPS_CONSENT_TEXT'), VPS_CONSENT_VERSION = K('VPS_CONSE
   globalThis.fetch = rcF;
   check('"mark these as sent" says the number it really changed: 0 when another tab marked them a moment before, and the audit says 0',
     rcM.status === 200 && rcM.body.marked === 0 && DB.vp_admin_audit.some(function (a) { return a.action === 'monthly_email_maybe_marked_sent' && a.detail.count === 0 && a.detail.asked === 2; }), [rcM.body]);
+
+  // ROUND 3 SHOULD 1 (review 28 Dec round 3): THE MONTH NEVER FINISHES WITH SOMEONE STILL MAYBE SENT, WHATEVER THE PRESS.
+  // Resend answers 503 for the first email of batch 1 (maybe sent); Carry on sending then sends everyone else cleanly.
+  // done stays false, the month stays 'sending', no monthly_email_sent, and on the 1st HQ is still shown that month.
+  async function r3Unknown(down) {
+    meWorld(); await me(GOOD); ENV.MONTHLY_EMAIL_BATCH = '2';
+    var f0 = globalThis.fetch, first = true;
+    globalThis.fetch = function (url, opts) {
+      if (/api\.resend\.com/.test(String(url)) && down && first) { first = false; return f0(url, opts).then(function () { return RS(503, { message: 'down' }); }); }
+      return f0(url, opts);
+    };
+    var b1 = await me(SEND()); ENV.MONTHLY_EMAIL_BATCH = '50';
+    var b2 = await me(SEND());
+    globalThis.fetch = f0;
+    /* "Next month": the same rows moved back one month, so the suite's fixed clock reads them as last month's. */
+    var st = DB.vp_monthly_emails[0].status;
+    DB.vp_monthly_emails.forEach(function (x) { x.month = '2026-10'; });
+    DB.vp_monthly_email_sends.forEach(function (x) { x.month = '2026-10'; });
+    var nx = await me({ action: 'get' });
+    return { b1: b1.body, b2: b2.body, st: st, nx: nx.body, sentAudit: DB.vp_admin_audit.some(function (a) { return a.action === 'monthly_email_sent'; }) };
+  }
+  var r3u = await r3Unknown(true);
+  check('round 3 SHOULD 1: one maybe sent in batch 1, then Carry on sending sends the rest: done false, the month stays sending (never monthly_email_sent), and the note says who to check',
+    r3u.b1.unknown === 1 && r3u.b1.done === false && r3u.b2.sent === WANT.length - 1 && r3u.b2.left === 0 && r3u.b2.done === false && r3u.st === 'sending' && !r3u.sentAudit
+    && /1 maybe sent: check Resend's log/.test(r3u.b2.note || ''), r3u);
+  check('round 3 SHOULD 1: and on the 1st of next month HQ is still shown that month first, with its 1 maybe sent to settle',
+    r3u.nx.month === '2026-10' && r3u.nx.unknown === 1 && r3u.nx.draft && r3u.nx.draft.status === 'sending', r3u.nx);
+  var r3k = await r3Unknown(false);
+  check('round 3 SHOULD 1, the opposite: nobody maybe sent, so Carry on sending finishes the month (sent, audited) and next month HQ shows the new month',
+    r3k.b2.done === true && r3k.st === 'sent' && r3k.sentAudit && r3k.nx.month === MON && r3k.nx.draft === null, r3k);
+
+  // ROUND 3 NIT 3: a refused one (Resend never took it) never holds the month open once the last maybe sent one is settled.
+  async function r3Refused() {
+    meWorld(); await me(GOOD);
+    var L = (await vpmeRecipients(ENV)).list.map(function (x) { return x.email; });
+    L.forEach(function (e, i) { DB.vp_monthly_email_sends.push({ id: 'R' + i, month: MON, email: e, accepted: i === 0 ? false : i === 1 ? null : true, created_at: OLD, sent_at: OLD }); });
+    DB.vp_monthly_emails[0].status = 'sending';
+    return L;
+  }
+  var rfL = await r3Refused();
+  var rfS = await me({ action: 'maybe_sent', confirm: true, month: MON, emails: [rfL[1]] });
+  var rfSt = DB.vp_monthly_emails[0].status;
+  rfL = await r3Refused();
+  var rfN = sent.length, rfA = await me(SEND({ action: 'maybe_again', emails: [rfL[1]] }));
+  check('round 3 NIT 3: with one refused (shown as did not go, Retry still there), marking the last maybe sent one as sent, or sending it again, finishes the month',
+    rfS.body.marked === 1 && rfSt === 'sent' && rfA.body.sent === 1 && rfA.body.done === true && DB.vp_monthly_emails[0].status === 'sent' && sent.length === rfN + 1, [rfS.body, rfSt, rfA.body]);
+
+  // ROUND 3 SHOULD 2 and NIT 2: THE CONSENT RE-CHECK ON "SEND THESE N AGAIN". Three are maybe sent; since their claims one
+  // unsubscribed and one bounced. All three ticked: only the third is sent; the two are kept off, keep their maybe sent
+  // claim (so a re-subscribe later this month never brings them a second copy) and the answer says so.
+  var cs = await mbWorld(3);
+  DB.vp_monthly_email_sends.forEach(function (x) { x.created_at = OLD; });
+  DB.vp_unsubscribes.push({ email: cs[0].toUpperCase(), created_at: new Date().toISOString() });
+  DB.vp_admin_audit.push({ action: 'email_bounced', target: 'email:z', detail: { address: cs[1] } });
+  var csN = sent.length, csClaim = function (e) { return DB.vp_monthly_email_sends.filter(function (x) { return x.email === e; }); };
+  var csA = await me(SEND({ action: 'maybe_again', emails: cs }));
+  var csGot = toList().slice(csN);
+  check('round 3 SHOULD 2: send again with an unsubscribed and a bounced one ticked: only the third is sent; the two get no Resend call, are counted held (2) with a note, and keep their maybe sent claim',
+    csA.status === 200 && csA.body.sent === 1 && JSON.stringify(csGot) === JSON.stringify([cs[2]]) && csA.body.held === 2 && csA.body.kept_off === 2
+    && /Not sent to 2: unsubscribed, bounced or blocked/.test(csA.body.note || '') && !csA.body.audit_failed
+    && csClaim(cs[0]).length === 1 && csClaim(cs[0])[0].accepted === null && csClaim(cs[1]).length === 1 && csClaim(cs[1])[0].accepted === null, [csA.body, csGot, DB.vp_monthly_email_sends]);
+  var csB = await me(SEND({ action: 'maybe_again', emails: [cs[0], cs[1]] }));
+  check('round 3 SHOULD 2: send again with ONLY those two ticked: nobody is sent anything, nothing is taken off, and the note says why',
+    csB.status === 200 && csB.body.sent === 0 && csB.body.held === 2 && toList().length === csN + 1 && /^Not sent: those 2 have unsubscribed, bounced or been blocked since/.test(csB.body.note || '')
+    && csClaim(cs[0]).length === 1 && csClaim(cs[1]).length === 1, [csB.body, toList().slice(csN)]);
+  // ...and one who unsubscribes DURING the press (after their claim is taken off) is not sent either: the send list is the
+  // fresh read of the list, never the addresses the page sent.
+  var cl = await mbWorld(1);
+  DB.vp_monthly_email_sends.forEach(function (x) { x.created_at = OLD; });
+  var clF = globalThis.fetch, clN = sent.length;
+  globalThis.fetch = function (url, opts) {
+    if (/vp_monthly_email_sends\?/.test(String(url)) && opts && opts.method === 'DELETE') DB.vp_unsubscribes.push({ email: cl[0], created_at: new Date().toISOString() });
+    return clF(url, opts);
+  };
+  var clA = await me(SEND({ action: 'maybe_again', emails: cl }));
+  globalThis.fetch = clF;
+  check('round 3 SHOULD 2: one who unsubscribes during the send again press is not sent (no Resend call) and is counted held with a note',
+    clA.status === 200 && clA.body.sent === 0 && sent.length === clN && clA.body.held === 1 && /Not sent to 1/.test(clA.body.note || ''), [clA.body, toList().slice(clN)]);
+
+  // ROUND 3 SHOULD 3: THE TWO RACE GUARDS ON THE SEND AGAIN DELETE. The up-front check reads the claims; then, before this
+  // tab's DELETE lands, another tab changes the row underneath (the same pattern as the "marked 0" race above).
+  async function r3Race(flip) {
+    var who = await mbWorld(1);
+    DB.vp_monthly_email_sends.forEach(function (x) { x.created_at = OLD; });
+    var f0 = globalThis.fetch, n0 = sent.length, flipped = false;
+    globalThis.fetch = function (url, opts) {
+      if (!flipped && /vp_monthly_email_sends\?/.test(String(url)) && opts && opts.method === 'DELETE') { flipped = true; DB.vp_monthly_email_sends.forEach(flip); }
+      return f0(url, opts);
+    };
+    var r = await me(SEND({ action: 'maybe_again', emails: who }));
+    globalThis.fetch = f0;
+    return { r: r.body, flipped: flipped, got: toList().slice(n0), claims: DB.vp_monthly_email_sends.slice() };
+  }
+  // (a) the other tab's send again took the old claim off, wrote a FRESH claim and its send is in flight (accepted null, young).
+  var rcy = await r3Race(function (x) { x.created_at = new Date().toISOString(); x.id = 'tab1'; });
+  check('round 3 SHOULD 3 (the 10 minute cutoff): a stale second tab never takes off the first tab\'s fresh claim still in flight, so that person is never sent it twice',
+    rcy.flipped && rcy.r.sent === 0 && rcy.got.length === 0 && /none of those is still maybe sent/.test(rcy.r.note || '') && rcy.claims.length === 1 && rcy.claims[0].id === 'tab1', rcy);
+  // (b) the other tab marked it as sent (Resend's log showed it delivered).
+  var rcs = await r3Race(function (x) { x.accepted = true; });
+  check('round 3 SHOULD 3 (still maybe sent): a claim another tab has just marked sent is never taken off and sent again',
+    rcs.flipped && rcs.r.sent === 0 && rcs.got.length === 0 && rcs.claims.length === 1 && rcs.claims[0].accepted === true, rcs);
 
   // THE MONTH THE PRESS WAS SHOWN (review SHOULD 3)
   meWorld();

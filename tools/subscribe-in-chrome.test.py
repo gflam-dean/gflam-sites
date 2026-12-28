@@ -394,9 +394,20 @@ try:
         time.sleep(0.4)
         return tid, sid
 
+    # THE STICKY BAR NEVER COVERS THE TOP OF A SHOT (review 28 Dec round 3, NIT 1): after scrolling the box to the top, the
+    # page goes back by the height of whatever stays stuck at the top, plus a gap, and the box's first line must then be the
+    # thing painted there (elementFromPoint), not the bar.
+    UNDER_BAR = r'''(function(id){var el=document.getElementById(id);el.scrollIntoView({block:"start",behavior:"instant"});
+      var bar=0;[].forEach.call(document.querySelectorAll("body *"),function(e){var p=getComputedStyle(e).position;if(p!=="sticky"&&p!=="fixed")return;
+        var r=e.getBoundingClientRect();if(r.top<=1&&r.bottom>0&&r.width>innerWidth/2)bar=Math.max(bar,r.bottom);});
+      if(bar)window.scrollBy(0,-(bar+12));var r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+Math.min(40,r.width/2),r.top+6);
+      return JSON.stringify({bar:bar,top:r.top,seen:!!hit&&(el===hit||el.contains(hit))});})(%s)'''
+
     def look(sid, tag, words, want, never, name, top='vpmeCard'):
-        S.js(sid, 'document.getElementById("%s").scrollIntoView({block:"start",behavior:"instant"});true' % top)
+        U = j(S.js(sid, UNDER_BAR % json.dumps(top)))
         time.sleep(0.3)
+        if top != 'vpmeCard':
+            ok('%s: the first line of #%s is in the shot, below the sticky bar, not under it' % (tag, top), U.get('seen') is True and U.get('top', -1) >= U.get('bar', 0), U)
         C = j(S.js(sid, CARD))
         text, btns = C.get('text') or '', C.get('btns') or []
         ids = [b.get('id') for b in btns]
@@ -432,13 +443,14 @@ try:
                 ok('sending at %d px: the four claimed are people on the list, so the counts add up (people less not sent yet is 4), and the count ends its sentence' % w,
                    m and int(m.group(1)) - int(m.group(2)) == len(CLAIMS) and str(m.group(1)) == str(cnt.get('n')) and 'Carry on sending (%s left)' % m.group(2) in (C0.get('text') or ''), [cnt, (C0.get('text') or '')[:400]])
             if name == 'sending':
+                SENT0 = len(S.W.sent())   # the phone pass sends one again (below): only what this width sends counts here
                 S.js(sid, 'document.getElementById("vpmeMaybe").click();true')
                 S.until(sid, '!!document.getElementById("vpmeMaybeList")', 10)
                 look(sid, 'the maybe sent list opened at %d px' % w, ['maybe1@pub.com.au', 'maybe.two@the-long-name-hotel-and-bowls-club.com.au', "Resend's log", 'gets it twice'],
                      ['vpmeMaybeSent', 'vpmeMaybeAgain', 'vpmeRetry', 'vpmeSend'], ['vpmeMaybe'], 'maybe-list-%s' % wn, top='vpmeMaybeBox')
                 ok('the maybe sent list at %d px: nothing was changed or sent by showing it' % w,
                    [x.get('accepted') for x in sorted(S.W.table('vp_monthly_email_sends') or [], key=lambda x: x.get('id'))] == [True, False, None, None]
-                   and not [x for x in S.W.sent() if 'maybe' in str(x.get('to'))], S.W.table('vp_monthly_email_sends'))
+                   and not [x for x in S.W.sent()[SENT0:] if 'maybe' in str(x.get('to'))], S.W.table('vp_monthly_email_sends'))
                 # A MIXED LIST (review 28 Dec delta, SHOULD B): a tick for each address, all ticked; untick one, and only the
                 # ticked one is settled.
                 T = j(S.js(sid, '(function(){var c=document.getElementById("vpmeCard").getBoundingClientRect();return JSON.stringify([].map.call(document.querySelectorAll("#vpmeMaybeList li"),function(li){'
@@ -457,8 +469,33 @@ try:
                 cl = dict((x.get('email'), x.get('accepted')) for x in (S.W.table('vp_monthly_email_sends') or []))
                 ok('unticking one at %d px: the buttons say 1, and "mark these 1 as sent" marks only the ticked one, sends nothing, and the card shows 1 maybe sent' % w,
                    one == 'I checked: mark these 1 as sent' and again == 'I checked: send these 1 again' and cl.get('maybe1@pub.com.au') is True
-                   and cl.get('maybe.two@the-long-name-hotel-and-bowls-club.com.au') is None and not [x for x in S.W.sent() if 'maybe' in str(x.get('to'))]
+                   and cl.get('maybe.two@the-long-name-hotel-and-bowls-club.com.au') is None and not [x for x in S.W.sent()[SENT0:] if 'maybe' in str(x.get('to'))]
                    and isinstance(after, str) and '1 maybe sent' in after, [one, again, cl, (after or '')[:300] if isinstance(after, str) else after])
+            if name == 'sending':
+                # "SEND THESE N AGAIN" POSTS ONLY THE TICKED ONES (review 28 Dec round 3, SHOULD 4): the two maybe sent again,
+                # one unticked, "send these 1 again" pressed: the request body names only the ticked address, and only that
+                # one is sent. The page's own fetch is watched, so a handler posting every address is caught at the source.
+                S.W.seed('vp_monthly_emails', [dict(SENDING)])
+                S.W.seed('vp_monthly_email_sends', [dict(x) for x in CLAIMS])
+                S.close_tab(tid)
+                tid, sid = hq_card(w, h, mob)
+                S.js(sid, 'window.__mePosts=[];(function(f){window.fetch=function(u,o){try{if(/monthly-email/.test(String(u))&&o&&o.body)window.__mePosts.push(JSON.parse(o.body));}catch(e){}return f.apply(this,arguments);};})(window.fetch);'
+                          'window.confirm=function(){return true;};document.getElementById("vpmeMaybe").click();true')
+                S.until(sid, '!!document.querySelector(\'input.vpmeTick[data-vpme-email="maybe.two@the-long-name-hotel-and-bowls-club.com.au"]\')', 10)
+                S.js(sid, 'document.querySelector(\'input.vpmeTick[data-vpme-email="maybe.two@the-long-name-hotel-and-bowls-club.com.au"]\').click();true')
+                again1 = S.until(sid, '(document.getElementById("vpmeMaybeAgain")||{}).textContent||""', 5)
+                n0 = len(S.W.sent())
+                S.js(sid, 'document.getElementById("vpmeMaybeAgain").click();true')
+                S.until(sid, '/Sent again to 1\\./.test((document.getElementById("vpmeMsg")||{}).textContent||"")', 15)
+                posts = S.js(sid, 'JSON.stringify(window.__mePosts.filter(function(b){return b.action==="maybe_again";}))')
+                posts = json.loads(posts) if isinstance(posts, str) else []
+                got = [str((x.get('to') or [''])[0] if isinstance(x.get('to'), list) else x.get('to')) for x in S.W.sent()[n0:]]
+                cl = dict((x.get('email'), x.get('accepted')) for x in (S.W.table('vp_monthly_email_sends') or []))
+                msg = S.js(sid, '(document.getElementById("vpmeMsg")||{}).textContent||""')
+                ok('unticking one at %d px: "send these 1 again" posts ONLY the ticked address (one maybe_again press), only it is sent, and the unticked one stays maybe sent' % w,
+                   again1 == 'I checked: send these 1 again' and len(posts) == 1 and posts[0].get('emails') == ['maybe1@pub.com.au'] and posts[0].get('confirm') is True
+                   and got == ['maybe1@pub.com.au'] and cl.get('maybe.two@the-long-name-hotel-and-bowls-club.com.au') is None and cl.get('maybe1@pub.com.au') is True,
+                   [again1, posts, got, cl, msg])
             if name == 'draft':
                 # The preview the Worker builds names the logo on venueplay.com.au, which a test browser must never reach: the
                 # same preview is asked for here (as the Preview button asks it), its logo pointed at this checkout, and the
