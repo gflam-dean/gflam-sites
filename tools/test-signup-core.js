@@ -227,7 +227,28 @@ async function moreSections() {
   check('the done screen gets the TV code and a one-tap way in', /^TV\d{4}$/.test(a.verify.body.tv_code || '') && /\/app\/go#t=/.test(a.verify.body.go_url || ''), a.verify.body);
   check('the sign-up is recorded as made, with the list row it matched', DB.vp_signup_starts[0].outcome === 'made' && /Grand Hotel, 4217/.test(DB.vp_signup_starts[0].licensed_match || ''), DB.vp_signup_starts[0]);
   var again = await call('/start/verify', { start_id: a.id, code: TEXTS[0].body.sms.otp }, NET());
-  check('the same code again makes nothing more', again.body.outcome === 'done_before' && snapshot().f === s1.f + 1, again.body);
+  /* THE LOST ANSWER (A9 S4, desk breaker 28 Dec 2026): the venue is made, the answer never reaches the phone, the same
+     code is sent again. It gets the done screen again (a fresh way in), never "already dealt with". */
+  var tx = TEXTS.length, au = AUTH.length;
+  check('the same code again makes nothing more, texts nothing more', snapshot().f === s1.f + 1 && AUTH.length === au && TEXTS.length === tx, again.body);
+  check('and answers as made again: the venue, the TV code, a fresh one-tap way in', again.status === 200 && again.body.outcome === 'made' && again.body.again === true && again.body.tv_code === a.verify.body.tv_code && again.body.venue === a.verify.body.venue && /\/app\/go#t=/.test(again.body.go_url || '') && again.body.go_url !== a.verify.body.go_url, again.body);
+  var wrong = await call('/start/verify', { start_id: a.id, code: TEXTS[0].body.sms.otp === '000000' ? '111111' : '000000' }, NET());
+  check('a wrong code on a made start gets no link', wrong.status === 400 && !wrong.body.go_url, wrong.body);
+  var srow = DB.vp_signup_starts.filter(function (x) { return x.id === a.id; })[0], kept = srow.verified_at;
+  srow.verified_at = new Date(Date.now() - 11 * 60000).toISOString();
+  var late = await call('/start/verify', { start_id: a.id, code: TEXTS[0].body.sms.otp }, NET());
+  check('11 minutes after it was made: done_before, no link', late.body.outcome === 'done_before' && !late.body.go_url, late.body);
+  srow.verified_at = kept;
+  var owner = AUTH.filter(function (u) { return u.phone === '61412345678'; })[0], was = owner.phone;
+  owner.phone = '61499999999';
+  var other = await call('/start/verify', { start_id: a.id, code: TEXTS[0].body.sms.otp }, NET());
+  check('the owner login is no longer on the mobile that passed the code: the done screen, but no one-tap link', other.body.outcome === 'made' && !other.body.go_url, other.body);
+  owner.phone = was;
+  srow.outcome = 'held_known';
+  Object.keys(HITS).forEach(function (k) { if (k.indexOf('start:try:') === 0) delete HITS[k]; });   // five tries a code; this block has used them
+  var held = await call('/start/verify', { start_id: a.id, code: TEXTS[0].body.sms.otp }, NET());
+  check('a held sign-up whose answer was lost reads the held words again', held.body.outcome === 'held' && /we'll check your venue/.test(held.body.message || ''), held.body);
+  srow.outcome = 'made';
 
   section('7. NOT ON OUR LIST (Dean, 6 Nov 2026: a name and a postcode let them through): made straight away AND flagged for HQ');
   var s2 = snapshot();

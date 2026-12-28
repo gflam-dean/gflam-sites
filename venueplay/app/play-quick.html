@@ -276,11 +276,17 @@
     try{ var k="vpFirstRun:"+S.venueId, st=JSON.parse(localStorage.getItem(k)||"null")||{}; st.dismissed=false; localStorage.setItem(k, JSON.stringify(st)); }catch(e){}
     setTimeout(function(){ location.href="/app/"; }, 150);
   });
+  var infoBusy=false;   // one request per tap (A9 S6)
   $("qpInfo").addEventListener("click", function(){
+    if(infoBusy) return; infoBusy=true; $("qpInfo").disabled=true;
     qtrack("choice_info"); $("qpErr").classList.remove("show");
+    function done(){ infoBusy=false; $("qpInfo").disabled=false; }
     bill("/quick/more-info", { venue_id:S.venueId, game:"trivia" }).then(function(j){
+      done();
       if(j && !j.error){ $("qpChoicesHead").hidden=true; $("qpChoicesAsk").hidden=true; $("qpInfo").hidden=true; $("qpThanks").hidden=false; $("qpThanksWords").textContent=j.words||"Thanks, we'll be in touch."; }
       else { $("qpErr").textContent=(j&&j.error)||"We could not pass that on just then. Please try again."; $("qpErr").classList.add("show"); }
+    }).catch(function(){
+      done(); $("qpErr").textContent="We could not pass that on just then. Please try again."; $("qpErr").classList.add("show");
     });
   });
   $("qpCard").addEventListener("click", function(){

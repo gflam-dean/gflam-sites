@@ -59,7 +59,7 @@ var VP_FILL = function (h) { return vpaFillSupport(h); };
 print('The one line: written once in the Worker, the same everywhere else');
 check('the Worker\'s line is exactly the cancel page\'s words', __HOURS_LINE === CANON && __HOURS === HOURS_WORDS, [__HOURS_LINE, __HOURS]);
 check('the hours words are typed once in the billing Worker (the constant); every other place builds from it', count(WSRC.replace(/\/\*[\s\S]*?\*\//g, ' '), HOURS_WORDS) === 1, count(WSRC.replace(/\/\*[\s\S]*?\*\//g, ' '), HOURS_WORDS));
-check('the cancel page\'s foot IS that constant, not a second copy of the words', /const FOOT = VP_SUPPORT_HOURS_LINE;/.test(WSRC));
+check('the cancel page\'s foot is the email line, never the phone line: the page needs no sign-in', /\n  const FOOT = 'Need a hand\? Email support@venueplay\.com\.au\.';/.test(WSRC));
 var GSRC = readFile('venueplay-backend/worker/venueplay-game.js');
 var gl = /^const VP_SUPPORT_HOURS_LINE = '([^']+)';/m.exec(GSRC);
 check('the game Worker\'s copy of the line (it cannot import) is the same words', !!gl && gl[1] === CANON, gl && gl[1]);
@@ -307,10 +307,46 @@ async function main() {
   Response = function (b, init) { this.b = b; this.init = init; }; Response.prototype.text = function () { return Promise.resolve(this.b); };
   URL = function (u) { var q = String(u).split('?')[1] || '', m = {}; q.split('&').forEach(function (kv) { var i = kv.indexOf('='); if (i > 0) m[kv.slice(0, i)] = decodeURIComponent(kv.slice(i + 1)); }); this.searchParams = { get: function (k) { return k in m ? m[k] : null; } }; this.pathname = String(u).split('?')[0].replace(/^https?:\/\/[^\/]+/, ''); this.origin = 'https://api.venueplay.com.au'; };
   var cReq = function (q, m) { return { url: 'https://api.venueplay.com.au/prospect/cancel' + q, method: m || 'GET', text: function () { return Promise.resolve(''); }, headers: { get: function () { return ''; } } }; };
+  /* A BAD LINK IS A PUBLIC PAGE (A9 S7, 28 Dec 2026): anyone can type f and t, so it gives the support email, never the number. */
+  var EMAIL_FOOT = 'Need a hand? Email support@venueplay.com.au.';
   var cHtml = (await vpaProspectCancel(cReq(''), ENV, null)).b;
-  check('the cancel page (a link that did not work), as HTML: the line once on the screen', count(visible(cHtml), CANON) === 1 && visible(cHtml).indexOf('Call us and we will sort it out') !== -1 && count(visible(cHtml), NUMBER) === 1, visible(cHtml).slice(-260));
+  check('the cancel page (a link that did not work), as HTML: the support email, no number, no "Call us"', visible(cHtml).indexOf('Email support@venueplay.com.au and we will sort it out') !== -1 && visible(cHtml).indexOf(EMAIL_FOOT) !== -1 && count(visible(cHtml), NUMBER) === 0 && !/call us/i.test(visible(cHtml)), visible(cHtml).slice(-260));
   var cJson = await vpaProspectCancel(cReq('?reply=json'), ENV, function (o) { return o; });
-  check('the cancel page as JSON: the foot is the line, and the message text does not carry it (the page shows both)', cJson.foot === CANON && String(cJson.text).indexOf(HOURS_WORDS) === -1, cJson);
+  check('the cancel page as JSON, bad link: the foot is the email line, the number nowhere in the answer', cJson.foot === EMAIL_FOOT && JSON.stringify(cJson).indexOf(NUMBER) === -1 && JSON.stringify(cJson).indexOf(HOURS_WORDS) === -1, cJson);
+  var oldTok = vpaProspectCancelToken, oldPro = vpaProspectRowFor;
+  vpaProspectCancelToken = function () { return Promise.resolve('signed-token-of-this-venue'); };
+  vpaProspectRowFor = function () { return Promise.resolve(null); };
+  var forged = await vpaProspectCancel(cReq('?f=f1&t=wrong-token&reply=json'), ENV, function (o) { return o; });
+  check('a made-up token: no number', JSON.stringify(forged).indexOf(NUMBER) === -1 && forged.foot === EMAIL_FOOT, forged);
+  var signed = await vpaProspectCancel(cReq('?f=f1&t=signed-token-of-this-venue&reply=json'), ENV, function (o) { return o; });
+  check('the venue\'s own signed link (from their email) is not a sign-in: no number there either', signed.foot === EMAIL_FOOT && JSON.stringify(signed).indexOf(NUMBER) === -1 && JSON.stringify(signed).indexOf(HOURS_WORDS) === -1, signed);
+  /* "CALL US" WITH NO NUMBER IS A DEAD END (desk review 28 Dec 2026, SHOULD 2-1): the number left this page, so every
+     message that asks them to get in touch gives the support email. Each of the five is RENDERED. */
+  var kept = { sel: vpaSelect, card: vpaProspectCardState, keep: vpaKeepTicket, hand: vpaTransferTicket, cancel: vpaProspectTrialCancel, audit: vpaAudit, alert: vpaTrialCancelAlert, fire: vpaFireTrialCancelConfirm };
+  var SIGNED = 'f=f1&t=signed-token-of-this-venue';
+  var post = function (extra) { return { url: 'https://api.venueplay.com.au/prospect/cancel', method: 'POST', text: function () { return Promise.resolve(SIGNED + extra); }, headers: { get: function () { return ''; } } }; };
+  var shows = async function (req, words) { var h = visible((await vpaProspectCancel(req, ENV, null)).b); return { ok: h.indexOf(words) !== -1 && !/call us/i.test(h) && count(h, NUMBER) === 0, saw: h.slice(-320) }; };
+  var SORT = 'Email support@venueplay.com.au and we will sort it out for you.';
+  var r = await shows(cReq('?' + SIGNED), SORT);
+  check('cancel page, signed link, venue not found: "email support@venueplay.com.au", no "call us"', r.ok, r.saw);
+  vpaProspectRowFor = function () { return Promise.resolve({ venue_id: 'v1' }); };
+  vpaSelect = function () { return Promise.resolve([{ id: 'v1', name: 'The Royal Hotel', status: 'active' }]); };
+  vpaProspectCardState = function () { return Promise.resolve({ known: false, signedUp: false }); };
+  r = await shows(cReq('?' + SIGNED), 'Please try this link again in a few minutes, or email support@venueplay.com.au and we will sort it out for you.');
+  check('cancel page, could not check: "email support@venueplay.com.au", no "call us"', r.ok, r.saw);
+  vpaProspectCardState = function () { return Promise.resolve({ known: true, signedUp: false }); };
+  vpaKeepTicket = vpaTransferTicket = function () { return Promise.reject(new Error('down')); };
+  r = await shows(post('&action=keep'), SORT);
+  check('cancel page, "Keep the basics" did not go through: "email support@venueplay.com.au", no "call us"', r.ok, r.saw);
+  r = await shows(post('&action=transfer&new_name=Sam&new_email=sam%40pub.com'), SORT);
+  check('cancel page, hand to a new owner did not go through: "email support@venueplay.com.au", no "call us"', r.ok, r.saw);
+  vpaProspectTrialCancel = function () { return Promise.resolve({ keepMs: NaN }); };
+  vpaAudit = vpaTrialCancelAlert = vpaFireTrialCancelConfirm = function () { return Promise.resolve(); };
+  r = await shows(post(''), 'If you change your mind, email support@venueplay.com.au.');
+  check('cancel page, "All done": a change of mind goes to support@venueplay.com.au, no "call us"', r.ok, r.saw);
+  vpaSelect = kept.sel; vpaProspectCardState = kept.card; vpaKeepTicket = kept.keep; vpaTransferTicket = kept.hand; vpaProspectTrialCancel = kept.cancel;
+  vpaAudit = kept.audit; vpaTrialCancelAlert = kept.alert; vpaFireTrialCancelConfirm = kept.fire;
+  vpaProspectCancelToken = oldTok; vpaProspectRowFor = oldPro;
   var cPage = readFile('venueplay/prospect/cancel/index.html');
   check('the cancel page file: no message of its own carries the hours (its #foot shows the Worker\'s line), and the foot is set from the reply', cPage.indexOf('Monday to Friday') === -1 && cPage.indexOf('SUPPORT_HOURS_LINE') === -1 && /if \(a\.foot\) \$\("foot"\)\.textContent = a\.foot;/.test(cPage));
   /* The add-card pages: a comp account's page, and the "on hold" page (the real vpbProspectHeld, a venue gone more than 90 days). */
@@ -354,12 +390,12 @@ async function main() {
      JSON errors: no "press 2" (the game-night key, wrong in a cancel or card question) and the number ONCE per message. */
   var WNC = WSRC.replace(/\/\*[\s\S]*?\*\//g, ' ');
   check('INBOX 1104: the Worker\'s cancel page "That has not gone through" (keep, transfer): no "press 2", the number once',
-    count(WNC, "page('That has not gone through', 'Call us and we will sort it out for you.')") === 2 && WNC.indexOf('press 2, and we will') === -1);
+    count(WNC, "page('That has not gone through', 'Email support@venueplay.com.au and we will sort it out for you.')") === 2 && WNC.indexOf('press 2, and we will') === -1);
   /* Review of 3-4dec (S2): every message of the Worker's cancel page keeps its action words and drops the number; the page's
      foot (FOOT, the help line) carries it, so the screen shows it ONCE. */
   var CXL = (function () { var i = WNC.indexOf('async function vpaProspectCancel('), j = WNC.indexOf('\nasync function ', i + 10); return i < 0 ? '' : WNC.slice(i, j < 0 ? undefined : j); })();
-  check('INBOX 1104: the Worker\'s cancel page: no message body names the number (the foot carries it once): link not worked x2, could not check, not gone through x2',
-    !!CXL && CXL.indexOf(NUMBER) === -1 && count(CXL, "'Call us and we will sort it out for you.')") === 4 && count(CXL, 'or call us and we will sort it out for you.') === 1, CXL ? CXL.indexOf(NUMBER) : 'no function');
+  check('INBOX 1104: the Worker\'s cancel page: no message body names the number (the foot carries it once): and every one gives the email (unsigned link, no venue, not gone through x2, could not check)',
+    !!CXL && CXL.indexOf(NUMBER) === -1 && count(CXL, "'Email support@venueplay.com.au and we will sort it out for you.')") === 4 && count(CXL, 'or email support@venueplay.com.au and we will sort it out for you.') === 1 && !/call us/i.test(CXL), CXL ? CXL.indexOf(NUMBER) : 'no function');
   check('INBOX 1104: the keep / transfer JSON errors: no "press 2", the number once (in the help line)',
     count(WNC, "json({ error: 'We could not send that just now. ' + VP_SUPPORT_HOURS_LINE }, 503)") === 2 && WNC.indexOf("press 2. ' + VP_SUPPORT_HOURS_LINE") === -1
     && count('We could not send that just now. ' + __HOURS_LINE, NUMBER) === 1);

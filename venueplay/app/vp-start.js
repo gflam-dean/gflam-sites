@@ -217,7 +217,11 @@
     post("/start/verify", { start_id: S.id, code: c, kind: S.kind }).then(function (j) {
       busy(btn, false, "Check my code");
       if (j.ok && j.outcome === "made") return done(j);
-      if (j.ok) { var h = $("st-held-words"); if (h) h.textContent = j.message || WORDS.held; show("st-held"); return; }
+      if (j.ok) {
+        var h = $("st-held-words"); if (h) h.textContent = j.message || WORDS.held;
+        var si = $("st-held-signin"); if (si) si.hidden = j.outcome !== "done_before";   // "already dealt with" keeps a way in (A9 S4)
+        show("st-held"); return;
+      }
       /* The boxes are emptied FIRST: clearCode() also wipes the message line, and it used to run after the words
          were set, so a wrong or run-out code cleared the boxes and said nothing (website audit P1b, 13 Nov 2026). */
       if (j.gone || j._status === 400) { clearCode(); var f = $("st-c1"); if (f) f.focus(); }

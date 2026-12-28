@@ -1588,7 +1588,7 @@
   "counted_by": "lines"
  },
  "tools/test-one-click-signin.js": {
-  "checks": 140,
+  "checks": 159,
   "counted_by": "lines"
  },
  "tools/test-one-room-one-identity.js": {
@@ -1852,7 +1852,7 @@
   "counted_by": "lines"
  },
  "tools/test-quick-start.js": {
-  "checks": 63,
+  "checks": 68,
   "counted_by": "lines"
  },
  "tools/test-quick-signup-warnings.js": {
@@ -2064,7 +2064,7 @@
   "counted_by": "lines"
  },
  "tools/test-signup-core.js": {
-  "checks": 132,
+  "checks": 137,
   "counted_by": "lines"
  },
  "tools/test-signup-pack-p1-23dec.js": {
@@ -2116,7 +2116,7 @@
   "counted_by": "lines"
  },
  "tools/test-support-hours-884.js": {
-  "checks": 138,
+  "checks": 145,
   "counted_by": "lines"
  },
  "tools/test-ta-match.js": {

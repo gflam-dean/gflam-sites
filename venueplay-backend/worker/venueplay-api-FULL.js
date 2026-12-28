@@ -6337,6 +6337,28 @@ async function vpsDecide(env, json, row) {
   return json({ ok: true, outcome: 'made', venue: done.venue, tv_code: done.tv_code, slug: done.slug, go_url: done.go_url, players: VPS_START_PLAYERS, ready: ready });
 }
 
+/* THE LOST ANSWER (A9 S4, 28 Dec 2026): the code was right and the sign-up was decided, the answer never reached the
+   phone, and they send the same code again. Only a request that has just passed vpsCheckCode gets here (the code, still in
+   its ten minutes). A held one reads the held words again. A made one, within 10 minutes of being made, gets the done
+   screen again with a fresh one-tap link, and only for an owner login that is still on the mobile that passed the code.
+   Nothing is made, texted or emailed. null = "already dealt with". */
+const VPS_AGAIN_MS = 10 * 60000;
+async function vpsAnswerAgain(env, row) {
+  if (/^held_/.test(String(row.outcome))) return { ok: true, outcome: 'held', message: VPS_START_WORDS.unlisted };
+  if (row.outcome !== 'made' || !row.venue_id || !(Date.now() - Date.parse(row.verified_at) < VPS_AGAIN_MS)) return null;
+  try {
+    const nine = String(row.mobile || '').replace(/\D/g, '').slice(-9);
+    const staff = await vpaSelect(env, 'vp_venue_staff', 'venue_id=eq.' + encodeURIComponent(row.venue_id) + '&role=eq.owner&select=auth_user_id&limit=5');
+    let loginId = null;
+    for (const s of (staff || [])) {
+      const u = await vpaAuthGetUser(env, s.auth_user_id);
+      if (u && nine.length === 9 && String(u.phone || '').replace(/\D/g, '').slice(-9) === nine) { loginId = u.id; break; }
+    }
+    const done = await vpsDone(env, row.venue_id, loginId);
+    return { ok: true, outcome: 'made', again: true, venue: done.venue, tv_code: done.tv_code, slug: done.slug, go_url: done.go_url, players: VPS_START_PLAYERS };
+  } catch (e) { console.log('[start] answer again: ' + String((e && e.message) || e).slice(0, 200)); return null; }
+}
+
 async function vpsStartVerify(request, env, json) {
   const ip = request.headers.get('cf-connecting-ip') || '';
   if (!(await helpIpLimit(env, 'startv', ip, VPS_START_VERIFY_PER_IP, 600))) return json({ error: VPS_START_WORDS.busy }, 429);
@@ -6347,7 +6369,7 @@ async function vpsStartVerify(request, env, json) {
   /* A start claimed but with nothing made (another tab still making it, or a failure after the claim): try again, never
      "already dealt with" for a sign-up that has no venue (review r2 S2). */
   if (c.row.outcome === 'made' && !c.row.venue_id && !c.row.founding_id) return json({ error: VPS_START_WORDS.blip, try_again: true }, 503);
-  if (c.row.outcome !== 'pending') return json({ ok: true, outcome: 'done_before', message: VPS_START_WORDS.done_before });
+  if (c.row.outcome !== 'pending') return json((await vpsAnswerAgain(env, c.row)) || { ok: true, outcome: 'done_before', message: VPS_START_WORDS.done_before });
   if (vpsEntity(_b.body.kind)) c.row.kind = _b.body.kind;
   return await vpsDecide(env, json, c.row);
 }
@@ -7234,7 +7256,7 @@ async function vpqMoreInfoBefore(env, venueId) {
   try {
     const rows = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + venueId) + '&action=eq.quick_more_info&select=id&limit=1');
     return !!(rows && rows.length);
-  } catch (e) { return true; }
+  } catch (e) { return false; }   // A9 S6: a read that drops files the ticket (a rare second one beats a lost lead)
 }
 
 /* THE EMAIL STRIPE ASKED FOR (INBOX 412 UPDATE 7; changed after the security review of 15 Nov 2026). Nobody has proven they own
@@ -11165,7 +11187,9 @@ async function vpaProspectCardState(env, venue, foundingId) {
 async function vpaProspectCancel(request, env, json) {
   const startMs450 = Date.now();   // row 450: when this request began, before the cancel state is read (vpaCancelConfirmKey)
   // Dean, 1 Nov 2026: more professional, and the line is staffed Monday to Friday only.
-  const FOOT = VP_SUPPORT_HOURS_LINE;   // written once, beside the number (INBOX 884)
+  /* A9 S7 (28 Dec 2026): the support number shows only behind sign-in (and in emails). This page needs none, signed link or
+     not, so its foot gives the support email. */
+  const FOOT = 'Need a hand? Email support@venueplay.com.au.';
   let asJson = false;
   const plain = (s) => String(s).replace(/&(amp|lt|gt|quot|#39);/g, (m, k) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" }[k]));
   let screen = null;
@@ -11193,11 +11217,11 @@ async function vpaProspectCancel(request, env, json) {
     postedForm = form;
   }
   const want = await vpaProspectCancelToken(env, f);
-  if (!f || !want || !vpaSameSecret(t, want)) return page('That link has not worked', 'Call us and we will sort it out for you.');
+  if (!f || !want || !vpaSameSecret(t, want)) return page('That link has not worked', 'Email support@venueplay.com.au and we will sort it out for you.');
   const prow = await vpaProspectRowFor(env, 'founding_id', f);
   const vr = prow ? await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(prow.venue_id) + '&select=id,name,status,suspended_reason,group_id,founding_id&limit=1') : [];
   const v = vr && vr[0];
-  if (!prow || !v) return page('That link has not worked', 'Call us and we will sort it out for you.');
+  if (!prow || !v) return page('That link has not worked', 'Email support@venueplay.com.au and we will sort it out for you.');
   const name = vpaEsc(v.name || 'your venue');
   /* THE CARD CHECK (INBOX 843, 26 Nov 2026). This link is in every prospect email and never expires, so it can be
      opened long after the venue added a card. A venue with a card, comp, invoice or group is not a prospect any more:
@@ -11226,7 +11250,7 @@ async function vpaProspectCancel(request, env, json) {
     }
     return cs.known
       ? page('This link cannot cancel this venue', 'There is a card or a plan on this account, so nothing has been cancelled. To cancel or change it, sign in and open Your account, then Billing, at ' + billingWords + '.')
-      : page('We could not check just now', 'Nothing has been cancelled. Please try this link again in a few minutes, or call us and we will sort it out for you.');
+      : page('We could not check just now', 'Nothing has been cancelled. Please try this link again in a few minutes, or email support@venueplay.com.au and we will sort it out for you.');
   }
   /* THE TRIAL CANCEL RULES (INBOX 191): the moment, read once, so the words and the write agree. */
   const nowMs = Date.now();
@@ -11261,7 +11285,7 @@ async function vpaProspectCancel(request, env, json) {
   /* "Keep the basics" while its plan switch is off (Dean, 10 Nov 2026, INBOX 149): a help request to HQ, nothing cancelled. */
   if (postedForm.action === 'keep') {
     try { await vpaKeepTicket(env, v, { name: prow.contact_name || '', email: prow.email || '', phone: prow.phone || '' }, postedWhy); }
-    catch (e) { return page('That has not gone through', 'Call us and we will sort it out for you.'); }
+    catch (e) { return page('That has not gone through', 'Email support@venueplay.com.au and we will sort it out for you.'); }
     await vpaAudit(env, { actorId: null, label: 'the venue (cancel link)' }, 'keep_plan_requested', 'venue:' + v.id, { name: v.name });
     return asJson && json ? json({ ok: true, state: 'keep_sent', title: 'Thanks, we\u2019ll be in touch',
       text: 'We have your request to move ' + (v.name || 'your venue') + ' to Keep the basics. We will contact you to set it up. Nothing has been cancelled.', foot: FOOT })
@@ -11272,7 +11296,7 @@ async function vpaProspectCancel(request, env, json) {
     const nw = vpaTransferFields(postedForm);
     if (nw.error) return (asJson && json) ? json({ ok: false, state: 'transfer_bad', error: nw.error }, 400) : page('One more thing', vpaEsc(nw.error));
     try { await vpaTransferTicket(env, v, { name: prow.contact_name || '', email: prow.email || '', phone: prow.phone || '' }, nw); }
-    catch (e) { return page('That has not gone through', 'Call us and we will sort it out for you.'); }
+    catch (e) { return page('That has not gone through', 'Email support@venueplay.com.au and we will sort it out for you.'); }
     await vpaAudit(env, { actorId: null, label: 'the venue (cancel link)' }, 'transfer_requested', 'venue:' + v.id, { name: v.name });
     return asJson && json ? json({ ok: true, state: 'transfer_sent', title: 'Thanks, we\u2019ll be in touch',
       text: 'We have your request to hand ' + (v.name || 'your venue') + ' to its new owner. We will contact you and them to move it across. Nothing has been cancelled.', foot: FOOT })
@@ -11298,7 +11322,7 @@ async function vpaProspectCancel(request, env, json) {
   if (typeof vpaFireTrialCancelConfirm === 'function') await vpaFireTrialCancelConfirm(env, { venue: v, prow: prow, keepMs: tc.keepMs, fresh: true, startMs: startMs450 }).catch(() => {});
   if (asJson && json) return json({ ok: true, state: 'done', title: 'All done', text: plain(vpaTrialCancelledText(v.name || 'your venue', tc.keepMs)), foot: FOOT,
     resume: isFinite(tc.keepMs) ? { label: 'Keep my free month going' } : null });
-  return page('All done', vpaTrialCancelledText(name, tc.keepMs) + (isFinite(tc.keepMs) ? '' : ' If you change your mind, just call us.'));
+  return page('All done', vpaTrialCancelledText(name, tc.keepMs) + (isFinite(tc.keepMs) ? '' : ' If you change your mind, email support@venueplay.com.au.'));
 }
 /* A card has come in (the Checkout webhook, or the sweep noticing): reminders stop by themselves (the
    sweep reads the card), and a venue the free month had paused comes straight back on. */
@@ -12442,6 +12466,9 @@ function vpaOneClickUrl(site, token, email) {
 }
 async function vpaHandleOneClick(request, env, json) {
   const GONE = { ok: false };
+  /* A BLIP IS NOT A SPENT LINK (A9 S3, 28 Dec 2026): a read or Auth that will not answer is 503, so /app/go says
+     "tap again"; 410 is only for a link that really will not open. */
+  const BLIP = { ok: false, retry: true };
   const ip = request.headers.get('cf-connecting-ip') || '';
   if (ip && !(await helpIpLimit(env, 'oneclick', ip, VPA_ONECLICK_PER_IP, 600))) return json({ ok: false, busy: true }, 429);
   const _b = await vpaBody(request, json);
@@ -12464,8 +12491,10 @@ async function vpaHandleOneClick(request, env, json) {
     const res = await fetch(env.SUPABASE_URL + '/rest/v1/vp_signin_links?' + live + '&select=auth_user_id,venue_id&limit=2', { headers: vpaHeaders(env) });
     if (res.ok) rows = await res.json().catch(() => null);
   } catch (_) { rows = null; }
-  if (!Array.isArray(rows) || rows.length !== 1) return json(GONE, 410);
+  if (!Array.isArray(rows)) return json(BLIP, 503);
+  if (rows.length !== 1) return json(GONE, 410);
   const owner = await vpaAuthGetUser(env, rows[0].auth_user_id);
+  let spent = false;
   if (!owner || !vpaDetailsPending(owner)) {
     rows = null;
     try {
@@ -12476,28 +12505,43 @@ async function vpaHandleOneClick(request, env, json) {
       });
       if (res.ok) rows = await res.json().catch(() => null);
     } catch (_) { rows = null; }
-    if (!Array.isArray(rows) || rows.length !== 1) return json(GONE, 410);
+    if (!Array.isArray(rows)) return json(BLIP, 503);
+    if (rows.length !== 1) return json(GONE, 410);
+    spent = true;
   }
   const link = rows[0];
+  /* Nothing was handed out: the use this request just made is put back, so the next tap still works. */
+  const tryAgain = async () => {
+    if (spent) {
+      try { await fetch(env.SUPABASE_URL + '/rest/v1/vp_signin_links?token_hash=eq.' + hash + '&used_at=eq.' + encodeURIComponent(nowIso),
+        { method: 'PATCH', headers: vpaHeaders(env), body: JSON.stringify({ used_at: null }) }); } catch (_) { /* stays used: the page offers a new link */ }
+    }
+    return json(BLIP, 503);
+  };
   /* THEY ACTED ON THE EMAIL (Dean, 4 Nov 2026): a tap on the link is recorded against the venue, no token in
      it, so the follow-ups stop at send time even if the sign-in that follows the tap never completes. */
   await vpaAudit(env, { actorId: null, label: 'self (sign-in link)', role: null }, 'signin_link_used', 'venue:' + link.venue_id, {}).catch(() => null);
   // Still on that venue's staff: HQ removing them since the email went out ends the link too.
-  const staff = await vpaSelect(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(link.auth_user_id) +
-    '&venue_id=eq.' + encodeURIComponent(link.venue_id) + '&select=role&limit=1');
+  let staff = null;
+  try {
+    staff = await vpaSelect(env, 'vp_venue_staff', 'auth_user_id=eq.' + encodeURIComponent(link.auth_user_id) +
+      '&venue_id=eq.' + encodeURIComponent(link.venue_id) + '&select=role&limit=1', true);
+  } catch (_) { return await tryAgain(); }
   if (!staff || staff.length !== 1) return json(GONE, 410);
   const user = (owner && owner.id === link.auth_user_id) ? owner : await vpaAuthGetUser(env, link.auth_user_id);
+  if (!user) return await tryAgain();
   const email = user && user.email ? String(user.email).trim().toLowerCase() : '';
   if (!email || (user.banned_until && Date.parse(user.banned_until) > Date.now())) return json(GONE, 410);
-  let d = null;
+  let d = null, refused = false;
   try {
     const gl = await fetch(env.SUPABASE_URL + '/auth/v1/admin/generate_link', {
       method: 'POST', headers: vpaHeaders(env), body: JSON.stringify({ type: 'magiclink', email: email }),
     });
     if (gl.ok) d = await gl.json().catch(() => null);
+    else refused = gl.status >= 400 && gl.status < 500 && gl.status !== 429;
   } catch (_) { d = null; }
   const p = (d && (d.properties || d)) || {};
-  if (!p.hashed_token || typeof p.hashed_token !== 'string') return json(GONE, 410);
+  if (!p.hashed_token || typeof p.hashed_token !== 'string') return refused ? json(GONE, 410) : await tryAgain();
   return json({ ok: true, token_hash: p.hashed_token, type: p.verification_type === 'email' ? 'email' : 'magiclink', venue_id: link.venue_id });
 }
 
