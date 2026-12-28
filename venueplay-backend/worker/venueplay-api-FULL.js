@@ -28800,6 +28800,8 @@ async function vpbInForce(env, v, bill, billedNow) {
   if (rows[0] && rows[0].action === set && (cancel || to(rows[0]) === pending)) {
     const then = rows.filter((r) => Date.parse(r.created_at) <= bill.start)[0];
     if (!then || then.action !== set) return false;
+    // Came back after this period began (restarted or added again): the older cancel or cut ended then, and those days were billed (review R2-S1).
+    if (rows.some((r) => Date.parse(r.created_at) > bill.start && /^venue_re(started|added)/.test(r.action))) return false;
     if (cancel) return true;
     if (to(then) === pending) return pending;
     // Changed since the bill was made: the bill's own number must prove it was made on the earlier cut.

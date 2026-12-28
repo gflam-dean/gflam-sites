@@ -182,8 +182,8 @@ check('...and a renewal with two plan lines is still a renewal: the cancelled pu
 
 section('M1. LEFT, CAME BACK, THEN CANCELLED OR CUT AGAIN (review R-M1)');
 function row(action, id, s, detail) { DB.vp_admin_audit.push({ id: 'zz' + (++S.n), action: action, target: 'venue:' + id, created_at: iso(s), detail: detail || {} }); }
-function leftAndBack(name, id, how) { var v = venueNamed(name); v.status = 'suspended'; v.suspended_reason = 'cancelled'; v.closed_at = iso(START - 40 * DAY); S.sub.ends = false;
-  settle(vpbRestartSwitchOn(ENV, 'f1', id, how, how === 'joined' ? null : 'sub_1', how === 'joined' ? null : 'cus_1')); row('venue_restarted', id, START - 10 * DAY); }
+function leftAndBack(name, id, how, at) { var v = venueNamed(name); v.status = 'suspended'; v.suspended_reason = 'cancelled'; v.closed_at = iso(START - 40 * DAY); S.sub.ends = false;
+  settle(vpbRestartSwitchOn(ENV, 'f1', id, how, how === 'joined' ? null : 'sub_1', how === 'joined' ? null : 'cus_1')); row('venue_restarted', id, at || START - 10 * DAY); }
 two(); cancel(V2); backdate('venue_cancel_scheduled', START - 60 * DAY); leftAndBack('Second Pub', V2, 'joined');
 check('(setup) the pub is back on, not cancelling', on(venueNamed('Second Pub')) && !venueNamed('Second Pub').cancel_at_period_end, venueNamed('Second Pub'));
 cancel(V2); hook('invoice.paid', bill(START, 150));
@@ -200,6 +200,22 @@ check('added again from the Add a venue form: the old cancel is over too, stays 
 one(100); row('players_reduction_scheduled', V1, START - 60 * DAY, { from: 80, to: 40 }); row('plan_uplift_after_three_big_nights', V1, START - 20 * DAY, { from: 40, to: 100 });
 players(40); hook('invoice.paid', bill(START, 100));
 check('an old cut long since applied, the plan moved up, then cut to the same number: the room stays for the month paid', H().max_players === 100 && H().pending_players === 40, H());
+
+section('M1. CAME BACK JUST AFTER THE PERIOD BEGAN, THEN CANCELLED OR CUT AGAIN (review R2-S1)');
+two(); cancel(V2); backdate('venue_cancel_scheduled', START - 60 * DAY); leftAndBack('Second Pub', V2, 'joined', START + DAY);
+cancel(V2); hook('invoice.paid', bill(START, 100));
+check('one pub of a group restarted on day 1, cancelled again, the period\'s bill paid: stays on', on(venueNamed('Second Pub')), venueNamed('Second Pub'));
+two(); cancel(V2); backdate('venue_cancel_scheduled', START - 60 * DAY); venueNamed('Second Pub').cancel_at_period_end = false; row('venue_readded', V2, START + DAY);
+cancel(V2); hook('invoice.paid', bill(START, 100));
+check('the same for a pub added again on day 1: stays on', on(venueNamed('Second Pub')), venueNamed('Second Pub'));
+one(100); cancel(V1); backdate('venue_cancel_scheduled', START - 60 * DAY); leftAndBack('Home Pub', V1, 'new_sub', START + 5);
+cancel(V1); hook('invoice.paid', bill(START, 100));
+check('a single venue on a new plan, its first bill handled after a new cancel: stays on', on(H()), H());
+one(100); players(40); backdate('players_reduction_scheduled', START - 60 * DAY); leftAndBack('Home Pub', V1, 'new_sub', START + 5); S.sub.quantity = 100;
+players(40); hook('invoice.paid', bill(START, 100));
+check('the same with a cut: the 100-player room it paid for stays, 40 waits', H().max_players === 100 && H().pending_players === 40, H());
+hook('invoice.paid', bill(END, 40));
+check('...and the next bill brings it to 40', H().max_players === 40 && H().pending_players === null, H());
 
 section('M1. CHANGED AGAIN AFTER THE RENEWAL BILL WAS MADE (review R-S1)');
 one(100); players(40); backdate('players_reduction_scheduled', START - DAY); players(39);

@@ -10229,6 +10229,10 @@ MUTATIONS = [
      '    if (l.parent && l.parent.subscription_item_details && l.parent.subscription_item_details.proration === true) continue;',
      '',
      "a proration in Stripe's newer shape hides the plan line"),
+    ('test-billing-musts-28dec.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '    if (rows.some((r) => Date.parse(r.created_at) > bill.start && /^venue_re(started|added)/.test(r.action))) return false;\n',
+     '',
+     'a venue that came back just after the period began, then cancelled, is switched off by the bill for the days it paid for'),
     # 13 Nov 2026, security review part B, B1: /account/add-venue switches a venue on only with a live subscription
     # behind it. tools/test-billing-abuse-13nov.js RUNS the route through the real router on the rig, with a fake Stripe.
     ('test-billing-abuse-13nov.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
