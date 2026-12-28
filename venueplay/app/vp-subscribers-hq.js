@@ -135,14 +135,17 @@
       + (dr.saved_at ? " Saved by " + esc(dr.saved_by || "") + " " + esc(when(dr.saved_at, true)) + "." : "")
       + (dr.approved_at ? " Approved and sent by " + esc(dr.approved_by || "") + " " + esc(when(dr.approved_at, true)) + ", " + (d.sent != null ? d.sent : (dr.sent_count || 0)) + " sent." : "")
       + (d.failed ? ' <b id="vpmeFailed">' + d.failed + " did not go</b> (the email service refused them" + (st === "sent" ? "; this month's email is finished" : "") + ")." : "")
+      + (d.failed && d.refused && d.refused.length ? ' <span id="vpmeRefused" style="overflow-wrap:anywhere">' + d.refused.length + " refused: " + d.refused.map(esc).join(", ")
+        + ": they were not sent it. Retry sends them again after 10 minutes. If the email service refuses one again, send it to them by hand: it may give back its first answer for up to 24 hours.</span>" : "")
       + (d.unknown ? ' <b id="vpmeUnknown">' + d.unknown + " maybe sent</b>: check Resend's log for these before the month ends (the email service did not answer, so they are never sent it again on their own)." : "") + "</div>";
     var canSend = d.on && d.can_send && d.draft && st !== "sent" && d.recipients != null && (d.left || 0) > 0;
     var btns = '<div class="rowbetween" style="gap:8px;flex-wrap:wrap">'
       + (locked ? "" : '<button class="btn ghost" id="vpmeSave">Save draft</button>')
       + '<button class="btn ghost" id="vpmePreview">Preview</button>'
       + (d.on && d.can_send && d.draft && st !== "sent" ? '<button class="btn ghost" id="vpmeTest">Send a test to me</button>' : "")
-      + (d.on && d.can_send && d.failed && st !== "sent" && d.recipients != null ? '<button class="btn ghost" id="vpmeRetry">Retry the ' + d.failed + " that did not go</button>" : "")
+      + (d.on && d.can_send && d.failed && d.recipients != null ? '<button class="btn ghost" id="vpmeRetry">Retry the ' + d.failed + " that did not go</button>" : "")
       + (canSend ? '<button class="btn" id="vpmeSend">' + (st === "sending" ? "Carry on sending (" + d.left + " left)" : "Send to " + d.left + " " + (d.left === 1 ? "person" : "people")) + "</button>" : "")
+      + (meCanFinish(d) ? '<button class="btn" id="vpmeFinish" style="min-height:44px">Finish this month (nobody left to send)</button>' : "")
       + (d.can_send && d.unknown && d.recipients != null && !S.meMaybe ? '<button class="btn ghost" id="vpmeMaybe">Show the ' + d.unknown + " maybe sent</button>" : "")
       + (d.draft && d.on && !d.can_send && st !== "sent" ? '<span class="note" style="margin:0">Only an owner login can send the test or press Send.</span>' : "")
       + "</div>" + meMaybeHtml(d);
@@ -150,6 +153,12 @@
       + '<div class="note" id="vpmeMsg" role="status" style="margin:8px 0 0">' + esc(S.meMsg || "") + "</div>"
       + (S.mePreview ? '<iframe id="vpmeFrame" title="Preview of the monthly email" sandbox="" style="width:100%;height:520px;border:1px solid rgba(255,255,255,.18);border-radius:10px;margin-top:10px;background:#fff"></iframe>' : "")
       + "</div>";
+  }
+  /* FINISH THIS MONTH (review 28 Dec round 5, SHOULD R5-2): shown exactly when the month is still sending, nobody is left
+     to send, nobody is maybe sent and the count could be read. Then nothing else on the card can close the month, and on
+     the 1st HQ would stay on it. The press sends nothing. */
+  function meCanFinish(d) {
+    return !!(d && d.can_send && d.draft && d.draft.status === "sending" && d.recipients != null && d.left === 0 && !d.unknown);
   }
   /* THE MAYBE SENT LIST (review 28 Dec, SHOULD 1): owner only, shown on a tap, never sent again on its own. After checking
      Resend's log, one asked tap settles the TICKED ones (review 28 Dec delta, SHOULD B: a mixed list, so the ones Resend
@@ -191,10 +200,11 @@
   function meResult(r) {
     if (r.cancelled) return "Not sent.";
     if (r.error) return r.error + " (" + r.sent + " sent before it stopped.)";
-    if (r.failed) return r.sent + " sent, then it stopped. " + (r.note || "Try again in a few minutes.");
+    if (r.failed) return r.sent + (r.done ? " sent. " : " sent, then it stopped. ") + (r.note || "Try again in a few minutes.");
     if (r.again) return (r.note ? r.note + " " : "") + "Sent again to " + r.sent + "."
       + (r.left > 0 ? " " + r.left + " still to go: tap Carry on sending when you are ready." : "");
-    if (r.done && !(r.left > 0)) return "All sent: " + r.sent + " this time." + (r.note ? " " + r.note : "");
+    if (r.done && !(r.left > 0)) return r.sent ? "All sent: " + r.sent + " this time." + (r.note ? " " + r.note : "")
+      : (r.note || "Nothing was sent this time: this month's email is finished.");   // never "All sent: 0" (round 5, NIT R5-2)
     return (r.note ? r.note + " " : "") + r.sent + " sent this time. "
       + (r.left > 0 ? r.left + " still to go: press Carry on sending." : r.note ? "" : "Some could not go just now: press Carry on sending.");
   }
@@ -220,7 +230,7 @@
         if (!r || r.error) return { error: (r && r.error) || "That did not go through.", sent: total };
         total += r.sent || 0;
         if (onStep) onStep(total, r.left);
-        if (r.failed || r.unknown) return { stopped: true, failed: true, sent: total, left: r.left, note: r.error_note || "" };
+        if (r.failed || r.unknown) return { stopped: true, failed: true, done: !!r.done && !r.unknown, sent: total, left: r.left, note: r.error_note || "" };
         if (r.done) return { done: true, sent: total, left: r.left, note: r.note || "" };
         /* "send these N again" is one round: only those N, then it stops (review 28 Dec delta, SHOULD A). */
         if (again) return { again: true, stopped: true, sent: total, left: r.left, note: r.note || "" };
@@ -229,6 +239,13 @@
       });
     }
     return step();
+  }
+  /* The Finish confirm: honest about what it does (sends nothing) and what it leaves (refused ones stay refused). */
+  function meFinishAsk(d) {
+    var f = (d && d.failed) || 0;
+    return "Mark " + (d.month_name || "this month") + "'s email as finished?\n\nThis sends nothing. Nobody on the list is still to go and nobody is maybe sent."
+      + (f ? " The " + f + " refused stay refused: Retry can still send " + (f === 1 ? "it" : "them") + " again." : "")
+      + " On the 1st, HQ then moves on to the new month.";
   }
   /* What the line says after "mark these as sent": the number the Worker really changed (review 28 Dec delta, NIT 1). */
   function meMarkedText(r) {
@@ -292,6 +309,15 @@
       S.meBusy = true; meSay("Marking them as sent...");
       return post("/admin/monthly-email", { action: "maybe_sent", month: dk.month, confirm: true, emails: tk }).then(function (r) {
         S.meBusy = false; S.meMaybe = null; S.meMsg = meMarkedText(r); return meLoad();
+      });
+    }
+    if (t.id === "vpmeFinish") {
+      var dz = S.me;
+      if (!dz || !meCanFinish(dz)) return;
+      if (!root.confirm(meFinishAsk(dz))) { meSay("Nothing changed."); return; }
+      S.meBusy = true; meSay("Finishing this month...");
+      return post("/admin/monthly-email", { action: "finish", month: dz.month, confirm: true }).then(function (r) {
+        S.meBusy = false; S.meMsg = r.error ? r.error : (r.note || "This month's email is marked finished."); return meLoad();
       });
     }
     if (t.id === "vpmeSend" || t.id === "vpmeRetry" || t.id === "vpmeMaybeAgain") {
@@ -413,6 +439,6 @@
     })();
   }
 
-  root.VPSubscribers = { load: load, _t: { S: S, listHtml: listHtml, matchHtml: matchHtml, meHtml: meHtml, sendAll: sendAll, meResult: meResult, meTicked: meTicked, meTick: meTick, meMarkedText: meMarkedText } };
+  root.VPSubscribers = { load: load, _t: { S: S, listHtml: listHtml, matchHtml: matchHtml, meHtml: meHtml, sendAll: sendAll, meResult: meResult, meTicked: meTicked, meTick: meTick, meMarkedText: meMarkedText, meCanFinish: meCanFinish, meFinishAsk: meFinishAsk, meClick: meClick } };
   if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
 })(typeof window !== "undefined" ? window : this);

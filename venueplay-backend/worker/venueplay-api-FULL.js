@@ -37476,7 +37476,7 @@ async function vpsBackOn(env) {
    write, save, preview and count. BEFORE MIGRATION 276 every action answers "run migration 276 first" and nothing is
    kept or sent.
 
-   ROUTE  POST /admin/monthly-email { action: 'get' | 'save' | 'preview' | 'test' | 'send' | 'retry', subject, body, confirm, month }
+   ROUTE  POST /admin/monthly-email { action: 'get' | 'save' | 'preview' | 'test' | 'send' | 'retry' | 'finish', subject, body, confirm, month }
           get, save, preview, test: HQ owner or accounts. send, retry: owner only, with the month of the email shown.
    ======================================================================================= */
 const VPME_SWITCH = '1';                 // env.MONTHLY_EMAIL must be exactly this before anything is sent
@@ -37637,12 +37637,12 @@ async function vpmeHandle(request, env, json) {
   if (!_b.ok) return _b.res;
   const b = _b.body || {};
   const action = String(b.action || 'get');
-  if (['get', 'save', 'preview', 'test', 'send', 'retry', 'maybe', 'maybe_sent', 'maybe_again'].indexOf(action) === -1) return json({ error: 'Unknown action.' }, 400);
+  if (['get', 'save', 'preview', 'test', 'send', 'retry', 'maybe', 'maybe_sent', 'maybe_again', 'finish'].indexOf(action) === -1) return json({ error: 'Unknown action.' }, 400);
   const thisMonth = vpmeMonth(Date.now());
   /* A PRESS CARRIES THE MONTH OF THE EMAIL IT WAS SHOWN (review SHOULD 3): a send that runs past midnight on the last day
      of a month carries on with that month's email and that month's claims; a month already over can only carry on a send
      that had started. Everything else works on this month. */
-  const pressing = action === 'send' || action === 'retry' || action === 'maybe' || action === 'maybe_sent' || action === 'maybe_again';
+  const pressing = action === 'send' || action === 'retry' || action === 'maybe' || action === 'maybe_sent' || action === 'maybe_again' || action === 'finish';
   let month = thisMonth;
   if (pressing) {
     month = String(b.month || '');
@@ -37680,6 +37680,10 @@ async function vpmeHandle(request, env, json) {
       out.left = r.list.filter(function (s) { return !done[s.email]; }).length;
       out.held = r.held;
       out.sent = n.sent; out.failed = n.failed; out.unknown = n.unknown;
+      /* WHO WAS REFUSED, BY ADDRESS, FOR AN OWNER ONLY (review 28 Dec round 5, SHOULD R5-1): a finished month can hold people
+         the email service refused, and the owner must be able to see who did not get it (to Retry, or send it by hand). An
+         accounts login gets the count only, as with the maybe sent list. */
+      if (actor.role === 'owner') out.refused = Object.keys(done).filter(function (e) { return done[e].accepted === false; }).sort();
       if (out.draft) out.draft.sent_count = n.sent;
     } catch (e) {
       if (e && e.status === 404) return json({ error: VPME_NEED_MIGRATION, need_migration: 276, on: vpmeOn(env), month: month }, 503);
@@ -37763,6 +37767,31 @@ async function vpmeHandle(request, env, json) {
     return json({ ok: true, marked: marked, left: leftNow });
   }
 
+  /* FINISH THIS MONTH (review 28 Dec round 5, SHOULD R5-2): a month can be left sending with nobody left to send, nobody
+     maybe sent and so no button: the last ones still to go came off the list between presses, or the final write of
+     'sent' met a database blip. Then on the 1st HQ stays on last month and the new email cannot be written. An OWNER can
+     close it with one asked press, which sends nothing and is allowed ONLY while the month is sending, nobody on the list
+     is still to go (nothing unclaimed) and nobody is maybe sent (a claim with no answer, young or old). Refused ones do not
+     hold it (they never hold a month: NIT 3, R4-1); Retry still works on them after. Sends nothing, so the switch is not
+     needed, like marking maybe sent ones as sent. */
+  if (action === 'finish') {
+    if (actor.role !== 'owner') return json({ error: 'Only an owner login can finish the monthly email.' }, 403);
+    if (b.confirm !== true) return json({ error: 'Not confirmed. Nothing was changed.' }, 400);
+    if (!draft || draft.status !== 'sending') return json({ error: draft && draft.status === 'sent' ? 'This month\'s email is already finished. Nothing was changed.' : 'This month\'s email has not been sent yet, so there is nothing to finish. Nothing was changed.' }, 409);
+    let rF, cF;
+    try { rF = await vpmeRecipients(env); cF = await vpmeClaimed(env, month); }
+    catch (e) { return json({ error: 'Could not check who is still to go just now. Nothing was changed.' }, 503); }
+    const nF = vpmeCounts(cF), leftF = rF.list.filter(function (s) { return !cF[s.email]; }).length;
+    if (leftF > 0) return json({ error: leftF + ' still to go: press Carry on sending. Nothing was changed.', left: leftF }, 409);
+    if (nF.unknown > 0) return json({ error: nF.unknown + ' maybe sent: settle ' + (nF.unknown === 1 ? 'that one' : 'them') + ' first (check Resend\'s log, then mark as sent or send again). Nothing was changed.', unknown: nF.unknown }, 409);
+    const nowE = new Date().toISOString();
+    try { await vpaPatch(env, 'vp_monthly_emails', 'id=eq.' + encodeURIComponent(draft.id) + '&status=eq.sending', { sent_count: nF.sent, status: 'sent', finished_at: nowE, updated_at: nowE }); }
+    catch (e) { return json({ error: 'Not finished: the database did not answer. Press Finish this month again.' }, 503); }
+    const audF = await vpaAudit(env, actor, 'monthly_email_finished', target, { month: month, sent: nF.sent, failed: nF.failed, left: 0, unknown: 0 });
+    return json({ ok: true, done: true, finished: true, sent: 0, left: 0, sent_count: nF.sent, failed_count: nF.failed, month: month,
+      note: 'This month\'s email is marked finished: nobody was sent anything.' + (audF ? '' : ' It could not be written to the audit.') });
+  }
+
   if (!vpmeOn(env)) return json({ error: 'The monthly email is switched off (MONTHLY_EMAIL), so nothing can be sent, not even a test.', off: true }, 409);
   if (!env.VP_UNSUB_SECRET) return json({ error: 'Nothing was sent: the unsubscribe link cannot be made (VP_UNSUB_SECRET is not set).' }, 503);
   if (!env.RESEND_API_KEY) return json({ error: 'Nothing was sent: the email service is not set up (RESEND_API_KEY).' }, 503);   // else every claim would be used up on an email that never goes
@@ -37794,7 +37823,7 @@ async function vpmeHandle(request, env, json) {
      unsubscribed, bounced or been blocked since its claim keeps its maybe sent claim (it is never taken off, so it is never
      sent again, this month or after a re-subscribe) and is reported as kept off. The list is read again after the claims
      come off and the send list is filtered from THAT read, so one who unsubscribes during the press is not sent either. */
-  let sendAgain = null, keptOff = 0;
+  let sendAgain = null, keptOff = 0, retriedOnly = null;
   if (action === 'maybe_again') {
     if (draft.status !== 'sending' && draft.status !== 'sent') return json({ error: 'This month\'s email has not been sent yet. Press Send.' }, 409);
     let r0;
@@ -37817,18 +37846,6 @@ async function vpmeHandle(request, env, json) {
        have gone), is never taken off by Retry: nobody who got it gets it twice. 'maybe_again' takes off ONLY the maybe sent
        list the owner was shown and checked in Resend's log (above), never on its own. */
     if (draft.status !== 'sending' && draft.status !== 'sent') return json({ error: 'This month\'s email has not been sent yet. Press Send.' }, 409);
-    /* RETRY NEVER OPENS A FINISHED MONTH AGAIN (review 28 Dec round 4, SHOULD R4-1): a sent month has nobody left and nobody
-       maybe sent, so all it can hold is refused ones (a 4xx: Resend never took them). Taking them off and flipping the month
-       back to sending would, for an address Resend refuses every time, leave it sending for good and pin HQ on last month
-       on the 1st. So Retry on it sends nothing, takes nothing off, leaves it sent, and says who was refused. */
-    if (action === 'retry' && draft.status === 'sent') {
-      let refused = null;
-      try { const c0 = await vpmeClaimed(env, month); refused = Object.keys(c0).filter(function (e) { return c0[e].accepted === false; }).sort(); }
-      catch (e) { refused = null; }
-      return json({ ok: true, done: true, sent: 0, failed: 0, unknown: 0, left: 0, retried: 0, refused: refused || [], month: month,
-        note: 'Nothing left to send again; ' + (refused ? refused.length + ' refused' + (refused.length ? ': ' + refused.join(', ') : '') : 'the refused ones could not be listed just now')
-          + '. The email service would not take ' + (refused && refused.length === 1 ? 'that address' : 'those addresses') + ', and this month\'s email is finished.' });
-    }
     let gone;
     const cutoff = encodeURIComponent(new Date(Date.now() - VPME_RETRY_AFTER_MS).toISOString());
     try {
@@ -37839,6 +37856,15 @@ async function vpmeHandle(request, env, json) {
           + '&email=in.(' + sendAgain.map(function (e) { return '"' + encodeURIComponent(e) + '"'; }).join(',') + ')');
       }
     } catch (e) { return json({ error: 'Nothing was sent: the database did not answer. Please try again.' }, 503); }
+    if (!gone.length && draft.status === 'sent') {
+      /* A FINISHED MONTH WITH NOTHING OLD ENOUGH TO SEND AGAIN (review 28 Dec round 5, NIT R5-2): a stale tab's Retry, or one
+         pressed inside the 10 minutes. It says the true state: finished, and who is still refused, never "All sent". */
+      let young = null;
+      try { const cY = await vpmeClaimed(env, month); young = Object.keys(cY).filter(function (e) { return cY[e].accepted === false; }).length; }
+      catch (e) { young = null; }
+      return json({ ok: true, done: true, sent: 0, failed: 0, unknown: 0, left: 0, retried: 0, month: month,
+        note: 'Nothing to send again, and this month\'s email is finished.' + (young ? ' ' + young + ' refused ' + (young === 1 ? 'was' : 'were') + ' tried in the last 10 minutes: Retry ' + (young === 1 ? 'sends it' : 'sends them') + ' again after that.' : '') });
+    }
     if (!gone.length) {
       /* NOTHING TAKEN OFF IS NOT "ALL SENT" (review 28 Dec, SHOULD 3): done stays false and left is the real number still to go. */
       let leftNow = null;
@@ -37847,15 +37873,20 @@ async function vpmeHandle(request, env, json) {
       return json({ ok: true, done: false, sent: 0, failed: 0, unknown: 0, left: leftNow, retried: 0,
         note: action === 'retry' ? 'Nothing to send again: no email failed more than 10 minutes ago.' : 'Nothing to send again: none of those is still maybe sent.' });
     }
+    /* RETRY ON A FINISHED MONTH (review 28 Dec round 5, SHOULD R5-1): a refusal can be "try later" (a 429: a burst on the key,
+       or the day's quota), so Retry must send those people even after Carry on has finished the month. The month is NOT
+       opened again for it: Retry sends ONLY the ones it took off (never a person who signed up since), goes on past a
+       refusal (they were refused before, so it costs nothing new), and the month stays sent unless one is now maybe sent
+       or still to go (see the end). So an address refused every time leaves the month sent, press after press. */
     if (draft.status === 'sent') {
-      await vpaPatch(env, 'vp_monthly_emails', 'id=eq.' + encodeURIComponent(draft.id) + '&status=eq.sent', { status: 'sending', finished_at: null, updated_at: new Date().toISOString() }).catch(function () {});
-      draft = Object.assign({}, draft, { status: 'sending' });
+      retriedOnly = Object.create(null);
+      gone.forEach(function (g) { const e = String((g && g.email) || '').trim().toLowerCase(); if (e) retriedOnly[e] = true; });
     }
     if (!(await vpaAudit(env, actor, action === 'retry' ? 'monthly_email_retry' : 'monthly_email_maybe_sent_again', target,
       action === 'retry' ? { month: month, retried: gone.length } : { month: month, retried: gone.length, emails: maybeAsked, held_off: keptOff }))) notes.push('The retry could not be written to the audit.');
   }
-  if (draft.status === 'sent') return json({ ok: true, done: true, sent: 0, failed: 0, left: 0, sent_count: draft.sent_count || 0 });
-  if (draft.status !== 'sending') {
+  if (draft.status === 'sent' && !retriedOnly) return json({ ok: true, done: true, sent: 0, failed: 0, left: 0, sent_count: draft.sent_count || 0 });
+  if (draft.status !== 'sending' && !retriedOnly) {
     const now = new Date().toISOString();
     try { await vpaPatch(env, 'vp_monthly_emails', 'id=eq.' + encodeURIComponent(draft.id) + '&status=eq.draft', { status: 'sending', approved_by: actor.label, approved_at: now, updated_at: now }); }
     catch (e) { return json({ error: 'Nothing was sent: the database did not answer. Please try again.' }, 503); }
@@ -37877,14 +37908,21 @@ async function vpmeHandle(request, env, json) {
   }
   let r, done;
   try { r = await vpmeRecipients(env); done = await vpmeClaimed(env, month); }
-  catch (e) { return json({ error: 'Nothing was sent: an unsubscribe or do-not-contact list could not be read just now. Press Send again in a minute.' }, 503); }
+  catch (e) {
+    /* A Retry on a finished month has taken its refused claims off by now: hold the month open as sending, so those people
+       are still to go (Carry on sending) and never drop out of HQ unsent (round 5, SHOULD R5-1). */
+    if (retriedOnly) await vpaPatch(env, 'vp_monthly_emails', 'id=eq.' + encodeURIComponent(draft.id) + '&status=eq.sent', { status: 'sending', finished_at: null, updated_at: new Date().toISOString() }).catch(function () {});
+    return json({ error: 'Nothing was sent: an unsubscribe or do-not-contact list could not be read just now. Press Send again in a minute.' }, 503);
+  }
   const todoAll = r.list.filter(function (s) { return !done[s.email]; });
   /* 'maybe_again' SENDS ONLY THE ONES ASKED (review 28 Dec delta, SHOULD A): its confirm names N, so it sends those N and
      nobody else still to go; the rest wait for Carry on sending. One asked and since unsubscribed is not on r.list: held. */
-  const todo = action === 'maybe_again' ? todoAll.filter(function (s) { return sendAgain.indexOf(s.email) >= 0; }) : todoAll;
+  const todo = action === 'maybe_again' ? todoAll.filter(function (s) { return sendAgain.indexOf(s.email) >= 0; })
+    : retriedOnly ? todoAll.filter(function (s) { return retriedOnly[s.email]; }) : todoAll;
   if (action === 'maybe_again') keptOff += sendAgain.length - todo.length;   // came off the list during this press: not sent
   const batch = todo.slice(0, vpmeBatch(env));
   let sent = 0, failed = 0, unknown = 0, held = keptOff, tried = 0;
+  const refusedNow = [];
   for (const s of batch) {
     /* PACED (review MUST): Resend limits how many a second it takes, so one email at a time with a gap between. The gap is
        BEFORE the claim (review 28 Dec, SHOULD 1): between a claim and its send there is nothing but the send itself, so a
@@ -37911,10 +37949,12 @@ async function vpmeHandle(request, env, json) {
     if (ok === true) sent++;
     else if (ok === null) { unknown++; break; }
     /* THE FIRST REFUSAL STOPS THE BATCH (review MUST): a Resend outage, a bad key or its rate limit must not claim the whole
-       list as failed. The rest stay unclaimed for a later press; this one can be sent again with Retry after 10 minutes. */
-    else { failed++; break; }
+       list as failed. The rest stay unclaimed for a later press; this one can be sent again with Retry after 10 minutes.
+       A Retry on a finished month goes on: every one in it was refused already (round 5, SHOULD R5-1). */
+    else { failed++; refusedNow.push(s.email); if (!retriedOnly) break; }
   }
   const left = Math.max(0, todoAll.length - sent - failed - unknown);   // everyone still to go, asked or not
+  const leftRetried = retriedOnly ? Math.max(0, todo.length - sent - failed - unknown) : 0;   // a Retry on a finished month: its own still to go
   /* The count is the claims Resend ACCEPTED (review SHOULD 1), read back, so two presses at once cannot overwrite each other. */
   let counts = { sent: (draft.sent_count || 0) + sent, failed: failed };
   let countsRead = false;
@@ -37925,20 +37965,41 @@ async function vpmeHandle(request, env, json) {
      with none unknown, for every action. A refused one (Resend never took it, a 4xx) does not hold the month open (NIT 3),
      in this batch either (round 4, SHOULD R4-1): left 0 means everyone was tried, so a refusal on the last person, or on a
      Retry, finishes the month. An unknown one (maybe sent) still holds it open, in this batch and in the counts. */
-  const fin = left === 0 && unknown === 0 && countsRead && counts.unknown === 0;
+  /* A RETRY ON A FINISHED MONTH (round 5, SHOULD R5-1) keeps it sent on the same rule, over its own list: nobody it took off
+     still to go and nobody maybe sent. Else (a 5xx, a throw, a claim not written, a counts read that failed) the month is
+     held open as sending, so nobody maybe sent drops out of HQ on the 1st. A refusal never opens it. */
+  const fin = retriedOnly
+    ? leftRetried === 0 && unknown === 0 && countsRead && counts.unknown === 0
+    : left === 0 && unknown === 0 && countsRead && counts.unknown === 0;
   const now2 = new Date().toISOString();
+  /* THE FINAL WRITE IS CHECKED (round 5, SHOULD R5-2): a database blip on it must not answer done while the month is still
+     sending. Then the press says so, and HQ offers Finish this month (nobody is left and nobody is maybe sent). */
+  let wrote = true;
   await vpaPatch(env, 'vp_monthly_emails', 'id=eq.' + encodeURIComponent(draft.id),
-    fin ? { sent_count: counts.sent, status: 'sent', finished_at: now2, updated_at: now2 } : { sent_count: counts.sent, updated_at: now2 }).catch(function () {});
-  if (!(await vpaAudit(env, actor, fin ? 'monthly_email_sent' : 'monthly_email_batch_sent', target,
-    { month: month, sent: sent, failed: failed, unknown: unknown, held: held, left: left, total: counts.sent, failed_total: counts.failed, unknown_total: counts.unknown || 0, recipients: r.list.length, kept_off: r.held }))) {
+    retriedOnly ? (fin ? { sent_count: counts.sent, updated_at: now2 } : { sent_count: counts.sent, status: 'sending', finished_at: null, updated_at: now2 })
+      : fin ? { sent_count: counts.sent, status: 'sent', finished_at: now2, updated_at: now2 } : { sent_count: counts.sent, updated_at: now2 }).catch(function () { wrote = false; });
+  const done2 = fin && (wrote || !!retriedOnly);   // a finished month that is retried was sent already: a failed count write leaves it sent
+  if (!(await vpaAudit(env, actor, done2 ? 'monthly_email_sent' : 'monthly_email_batch_sent', target,
+    { month: month, sent: sent, failed: failed, unknown: unknown, held: held, left: retriedOnly ? leftRetried : left, total: counts.sent, failed_total: counts.failed, unknown_total: counts.unknown || 0, recipients: r.list.length, kept_off: r.held,
+      ...(retriedOnly ? { retry_on_finished: true, reopened: !fin } : {}) }))) {
     notes.push('This batch could not be written to the audit.');
   }
-  const out = { ok: true, done: fin, sent: sent, failed: failed, unknown: unknown, held: held, left: left, sent_count: counts.sent, failed_count: counts.failed, unknown_count: counts.unknown || 0, month: month };
-  if (failed) out.error_note = fin
-    ? 'The email service refused the last one, so it did not go. Everyone else has been tried, and this month\'s email is finished.'
+  const out = { ok: true, done: done2, sent: sent, failed: failed, unknown: unknown, held: held, left: retriedOnly && fin ? 0 : left, sent_count: counts.sent, failed_count: counts.failed, unknown_count: counts.unknown || 0, month: month };
+  if (failed) out.error_note = retriedOnly && fin
+    ? 'The email service refused ' + failed + ' again, so ' + (failed === 1 ? 'it' : 'they') + ' did not go: ' + refusedNow.join(', ') + '. Everyone else has been sent it, and this month\'s email is finished.'
+      + ' If it refuses ' + (failed === 1 ? 'that one' : 'them') + ' again after 10 minutes, send it by hand: the email service may be giving back its first answer for up to 24 hours.'
+    : fin
+    ? 'The email service refused the last one, so it did not go. Everyone else has been tried, and this month\'s email is finished; Retry after 10 minutes sends that one again.'
     : 'The email service refused one, so this press stopped. Try again in a few minutes; the ones that did not go can be sent again with Retry after 10 minutes.';
   if (unknown) out.error_note = 'The email service did not answer for one, so this press stopped. That person is counted as maybe sent and is never sent it again on its own: check Resend\'s log for them before the month ends. Try again in a few minutes.';
   if (notes.length) { out.audit_failed = true; out.note = notes.join(' '); }
+  if (fin && !wrote && !retriedOnly) {
+    out.not_finished = true;
+    out.note = (out.note ? out.note + ' ' : '') + 'Everyone has been tried, but the month could not be marked finished just now: press Finish this month.';
+  }
+  if (!fin && !wrote && retriedOnly) {
+    out.note = (out.note ? out.note + ' ' : '') + 'This month\'s email could not be held open just now, so it shows as finished with someone still to settle: reload, and settle them before the month ends.';
+  }
   if (!fin && left === 0 && !failed && !unknown && countsRead && counts.unknown > 0) {
     out.note = (out.note ? out.note + ' ' : '') + 'Everyone else has been sent it. ' + counts.unknown + ' maybe sent: check Resend\'s log for '
       + (counts.unknown === 1 ? 'that one' : 'them') + ', then mark as sent or send again. The month stays open until then.';
