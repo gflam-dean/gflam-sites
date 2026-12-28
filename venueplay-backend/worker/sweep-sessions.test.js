@@ -40,6 +40,9 @@ function lift(src, name) {
 }
 var GAME = find("venueplay-backend/worker/venueplay-game.js");
 var sweepSrc = lift(GAME, "sweepStaleSessions");
+var allSrc = lift(GAME, "sbGetAll");
+var stateSrc = lift(GAME, "sweepStateFromPostcode");
+var tzSrc = lift(GAME, "sweepVenueTz");
 var hourSrc = lift(GAME, "venueLocalHour");
 var finishSrc = lift(GAME, "bingoFinishDraws");   // the real one: the sweep finishes the night's bingo draws (VP-DRAW-1.1)
 pass("bingoFinishDraws came out of the shipped Worker", !!finishSrc, finishSrc ? "" : "renamed or deleted, so the sweep cannot finish a draw");
@@ -62,11 +65,15 @@ var asked, patched, billed, events;
 var TABLE = [];
 function enc(x){ return encodeURIComponent(x); }
 var VENUE_TZ = {};                      // venue_id -> timezone, for the 3am rule
+var VENUE_ROWS = {};                    // venue_id -> whole venue row, for the postcode/state rule
+var venueReadFails = null;              // venue_id whose read errors
 function sbGet(env, table, query) {
   asked.push(table + "?" + query);
   if (table === "vp_venues" && /id=in\./.test(query)) {
-    return Promise.resolve(Object.keys(VENUE_TZ).map(function (id) {
-      return { id: id, timezone: VENUE_TZ[id] };
+    var list = decodeURIComponent(/id=in\.\(([^)]*)\)/.exec(query)[1]).split(",");
+    if (venueReadFails && list.indexOf(venueReadFails) !== -1) return Promise.reject(new Error("venue read down"));
+    return Promise.resolve(list.filter(function (id) { return id in VENUE_TZ || id in VENUE_ROWS; }).map(function (id) {
+      return VENUE_ROWS[id] ? Object.assign({ id: id }, VENUE_ROWS[id]) : { id: id, timezone: VENUE_TZ[id] };
     }));
   }
   // Honour the two filters the sweep actually sends, so the QUERY is under test too.
@@ -87,7 +94,11 @@ function sbGet(env, table, query) {
     for (var k = 0; k < TABLE.length; k++) if (TABLE[k].id === want) return Promise.resolve([TABLE[k]]);
     return Promise.resolve([]);
   }
-  return Promise.resolve(out);
+  // The database's own ordering and paging: oldest first, never more than 1000 rows in one answer.
+  out.sort(function (a, b) { return a.opened_at < b.opened_at ? -1 : a.opened_at > b.opened_at ? 1 : 0; });
+  var lim = /(?:^|&)limit=(\d+)/.exec(query), off = /(?:^|&)offset=(\d+)/.exec(query);
+  var from = off ? Number(off[1]) : 0;
+  return Promise.resolve(out.slice(from, from + Math.min(lim ? Number(lim[1]) : 1000, 1000)));
 }
 function sbPatch(env, table, filter, body) { patched.push(table + " " + filter); return Promise.resolve(); }
 function getSession(env, id) {
@@ -99,6 +110,9 @@ function chargeNightOverage(env, session) { billed.push(session.id); return Prom
 eval(hourSrc);
 eval(finishSrc);
 eval(sweepSrc);
+if (allSrc) eval(allSrc);
+if (stateSrc) eval(stateSrc);
+if (tzSrc) eval(tzSrc);
 
 function run(rows) {
   TABLE = rows; asked = []; patched = []; billed = []; events = 0; logged = [];
@@ -262,6 +276,67 @@ if (!atThree) {
   pass("a session opened an hour ago is still closed at 3am", young && young.closed === 1,
        "the twelve hour rule used to let it live another full day");
 }
+
+print("\nEVERY VENUE AT 3AM IS CLOSED, NOT JUST THOSE AMONG THE 200 OLDEST OPEN ROWS");
+var many = [], tzs = { "v-three": atThree, "v-other": notThree };
+for (var i = 0; i < 1200; i++) many.push({ id: "s-old" + i, venue_id: "v-other", status: "running",
+  opened_at: hoursAgo(5000 - i), ended_at: null });
+many.push({ id: "s-behind", venue_id: "v-three", status: "running", opened_at: hoursAgo(4), ended_at: null });
+var rm = runAt3(many, tzs);
+pass("a 3am venue behind 1200 older open rows is still closed", rm && rm.closed === 1 && billed.join() === "s-behind",
+     "closed " + (rm && rm.closed) + " billed " + billed.join());
+pass("and none of the 1200 rows at another hour is touched",
+     patched.join(" ").indexOf("s-old") === -1);
+
+print("\nNO TIMEZONE: THE POSTCODE, THEN THE STATE, THEN BRISBANE");
+pass("the venue clock rule is in the shipped Worker", !!tzSrc && !!stateSrc);
+function tz(v) { return typeof sweepVenueTz === "function" ? sweepVenueTz(v) : "missing"; }
+[[{ timezone: "Australia/Perth", postcode: "4000" }, "Australia/Perth"],
+ [{ timezone: null, postcode: "6000", au_state: "WA" }, "Australia/Perth"],
+ [{ postcode: "2000" }, "Australia/Sydney"],
+ [{ postcode: "2880", au_state: "NSW" }, "Australia/Broken_Hill"],
+ [{ postcode: "2898" }, "Australia/Lord_Howe"],
+ [{ postcode: "2600" }, "Australia/Sydney"],
+ [{ postcode: "3000" }, "Australia/Melbourne"],
+ [{ postcode: "5000" }, "Australia/Adelaide"],
+ [{ postcode: "7000" }, "Australia/Hobart"],
+ [{ postcode: "0800" }, "Australia/Darwin"],
+ [{ postcode: "4000" }, "Australia/Brisbane"],
+ [{ postcode: "6900", au_state: "WA" }, "Australia/Perth"],
+ [{ au_state: " wa " }, "Australia/Perth"],
+ [{}, "Australia/Brisbane"],
+ [undefined, "Australia/Brisbane"]].forEach(function (c) {
+  pass("clock for " + JSON.stringify(c[0] || null), tz(c[0]) === c[1], "got " + tz(c[0]));
+});
+
+/* The whole sweep, at a fixed instant: 3:30am in Sydney on 15 Jan 2026 is half past midnight in Perth. */
+var RealDTF = Intl.DateTimeFormat;
+function at(iso, fn) {
+  Intl.DateTimeFormat = function (loc, o) { var f = new RealDTF(loc, o); return {
+    format: function () { return f.format(new Date(iso)); },
+    formatToParts: function () { return f.formatToParts(new Date(iso)); } }; };
+  try { return fn(); } finally { Intl.DateTimeFormat = RealDTF; }
+}
+function open1(v) { return { id: "s-" + v, venue_id: v, status: "running", opened_at: hoursAgo(3), ended_at: null }; }
+VENUE_ROWS = { "v-perth": { timezone: null, postcode: "6000", au_state: "WA" },
+               "v-syd": { timezone: null, postcode: "2000", au_state: "NSW" } };
+var rs = at("2026-01-14T16:30:00Z", function () { return runAt3([open1("v-perth"), open1("v-syd")], {}); });
+pass("at 3:30am Sydney a no-timezone Sydney venue closes and the Perth one is left alone",
+     rs && rs.closed === 1 && billed.join() === "s-v-syd", "billed " + billed.join());
+var rb = at("2026-01-14T17:30:00Z", function () { return runAt3([open1("v-perth")], {}); });
+pass("at 3am Brisbane a no-timezone Perth game (1:30am there) is NOT closed", rb && rb.closed === 0 && billed.length === 0);
+var rw = at("2026-01-14T19:30:00Z", function () { return runAt3([open1("v-perth")], {}); });
+pass("and it is closed at 3am Perth", rw && rw.closed === 1);
+
+print("\nA VENUE WHOSE CLOCK CANNOT BE READ IS NOT GUESSED AT");
+VENUE_ROWS = {};
+venueReadFails = "v-three";
+var rf = runAt3([open1("v-three")], { "v-three": atThree });
+pass("nothing is closed or billed when the venue read fails", rf && rf.closed === 0 && billed.length === 0 && patched.length === 0);
+pass("and the sweep says the venue read failed", logged.join(" ").indexOf("venue read down") !== -1);
+var bneNow; at("2026-01-14T17:30:00Z", function () { bneNow = runAt3([open1("v-three")], { "v-three": "Australia/Perth" }); });
+pass("so a failed read at 3am Brisbane cannot cut a Perth game", bneNow && bneNow.closed === 0 && patched.length === 0);
+venueReadFails = null;
 
 print("\nTHE HQ BUTTON IS UNCHANGED");
 var manual = run([{ id: "s-old", venue_id: "v1", status: "running", opened_at: hoursAgo(20), ended_at: null }]);
