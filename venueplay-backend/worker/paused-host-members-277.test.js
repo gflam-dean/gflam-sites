@@ -314,7 +314,7 @@ var chain = (async function () {
     do { if (src[k] === '{') dd++; else if (src[k] === '}') dd--; k++; } while (dd > 0 && k < src.length);
     return src.slice(i, k);
   }
-  var SD = liftFn(HOSTPAGE, 'startDraw');
+  var SD = ['startDraw', 'saveDrawing', 'roundOf', 'mdKey', 'clearRound'].map(function (n) { return liftFn(HOSTPAGE, n); }).join('\n');   // the winner is saved on the device as the answer lands (29 Dec 2026); no localStorage here, which both allow for
   var PAGE_EMPTY = 'No active members to draw from. Enable at least one member.';
   var GAMESRC = readFile('venueplay-backend/worker/venueplay-game.js');
   var pm = /\nconst HOST_PUB_PAUSED_MSG = '((?:[^'\\]|\\.)*)';/.exec(GAMESRC);

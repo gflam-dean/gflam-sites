@@ -1452,6 +1452,7 @@ var _backToAdsT=null, _adsKeep={ idle:1, tv_here:1, host_here:1, session:1, play
       try{ if(clipAudio.src && clipAudio.paused && !clipAudio.ended){ var rp=clipAudio.play(); if(rp&&rp.catch) rp.catch(function(){}); } }catch(e){}
     }
     else if(m.t==="winner"){
+      if(m.replay && state.phase==="win") return;   // the console saying it again after a reload: this wall never lost it
       stopClip();
       state.winner=m; state.phase="win"; show("tvWin");
       _endWins.push({ who:m.name||"Player", prize:shownPrize(state.prize) });   // for the end-of-game show

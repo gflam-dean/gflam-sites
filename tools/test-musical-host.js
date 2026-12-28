@@ -351,7 +351,7 @@ print("8. ONE PHONE IS ONE PLAYER, WHICHEVER PAGE IT IS ON (live play test, 24 O
    under them. The real endGameNow, endGameAsked, endBtnHold and afterWin run here, with timers the test
    fires and an apiPost that records every End. */
 (function(){
-  var names9 = ["endGameNow", "endGameAsked", "afterWin"], src = "";
+  var names9 = ["endGameNow", "endGameAsked", "afterWin", "winnerMsg", "notePaid"], src = "";
   for (var i = 0; i < names9.length; i++) { var f = grab(names9[i], host); pass(names9[i] + " is where this test lifts it from", !!f); if (!f) return; src += f + "\n"; }
   // the button hold is checked by what it does (c, d), so a console without one fails there, not here
   src += (grab("endBtnHold", host) || "function endBtnHold(){}") + "\n";
@@ -410,7 +410,7 @@ print("8. ONE PHONE IS ONE PLAYER, WHICHEVER PAGE IT IS ON (live play test, 24 O
    (Test Charlie, "Audit Two won!" left over the setup page after End game). The real afterWin, carryOn,
    endGameAsked, endGameNow, syncCarry, nextPat and nextPatOptions run here. */
 (function(){
-  var need = ["nextPat", "nextPatOptions", "syncCarry", "afterWin", "carryOn", "endGameAsked", "endGameNow", "endBtnHold", "musicalPrizeCap"], src = "var MUSICAL_PRIZE_MAX = 48;\n";
+  var need = ["nextPat", "nextPatOptions", "syncCarry", "afterWin", "winnerMsg", "showWonBox", "holdWin", "notePaid", "sayCarryOn", "carryOn", "endGameAsked", "endGameNow", "endBtnHold", "musicalPrizeCap"], src = "var MUSICAL_PRIZE_MAX = 48;\n";
   for (var i = 0; i < need.length; i++) { var f = grab(need[i], host); pass(need[i] + " is where the carry-on test lifts it from", !!f); if (!f) return; src += f + "\n"; }
   src += grab("wallPrize", host) + "\n";   // the prize the screens are told (row 1141)
   src += 'var CARRY_LABELS={two:"Two lines",full:"Full house"};\n';
@@ -638,7 +638,7 @@ print("11. THE PRIZE CAP: 48 characters, cut back to the last whole word");
   var G2 = { _nextPat: "full", _nextPats: ["full"], busy: false, status: "running", gameId: "g1", prize: "Meat tray" };
   var cels = {}; function cel(id){ return cels[id] || (cels[id] = { value: "", classList: { add: function(){} } }); }
   var carry = new Function("$", "G", "clearErrForAction", "apiPost", "bcast", "clearClaims", "playedArray", "saveMusic", "renderConsole", "hostError", "musicalPrizeCap",
-    (grab("wallPrize", host) || "") + "\n" + co + "\nreturn carryOn;")(cel, G2, function(){}, function(pth, b){ posts.push(b); return syncP; }, function(m){ said.push(m); }, function(){}, function(){ return []; }, function(){}, function(){}, function(){}, capC);
+    (grab("wallPrize", host) || "") + "\n" + (grab("sayCarryOn", host) || "") + "\n" + co + "\nreturn carryOn;")(cel, G2, function(){}, function(pth, b){ posts.push(b); return syncP; }, function(m){ said.push(m); }, function(){}, function(){ return []; }, function(){}, function(){}, function(){}, capC);
   cel("carryPrize").value = P200; carry("full");
   pass("o. carry on with a 200-character next prize posts, keeps and sends its words that fit in 48", posts.length === 1 && posts[0].prize === "Meat tray, a $50 bar tab and a slab" && G2.prize === posts[0].prize && said.length === 1 && said[0].prize === posts[0].prize, JSON.stringify(posts));
   G2._nextPat = "full"; G2._nextPats = ["full"]; G2.prize = "Meat tray"; cel("carryPrize").value = "";

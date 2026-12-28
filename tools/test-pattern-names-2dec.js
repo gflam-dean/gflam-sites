@@ -108,13 +108,13 @@ print('\n== 3. musical: the console\'s dropdown and the words painted before the
 
 print('\n== 4. musical: the carry-on buttons after a win ==');
 (function () {
-  var src = lift(HOST, 'nextPat', 'console') + lift(HOST, 'nextPatOptions', 'console') + lift(HOST, 'afterWin', 'console');
+  var src = lift(HOST, 'nextPat', 'console') + lift(HOST, 'nextPatOptions', 'console') + ['afterWin', 'winnerMsg', 'showWonBox', 'holdWin', 'notePaid'].map(function (n) { return lift(HOST, n, 'console'); }).join('');
   function el() { return { hidden: true, value: '', textContent: '', innerHTML: '', disabled: false, focus: function () {}, classList: { add: function () {}, remove: function () {} } }; }
   var els = {};
   var env = { G: { pattern: 'one', prize: 'Meat tray', prizesWon: [], playedOrder: [], claims: [], status: 'running' }, PATTERN_NAMES: lit('PATTERN_NAMES', HOST, 'console'),
     $: function (id) { return els[id] || (els[id] = el()); }, esc: function (s) { return String(s); }, joinNames: function (n) { return n.join(' & '); },
     bcast: function () {}, fillRoundPrize: function () {}, syncCarry: function () {}, apiPost: function () { return { then: function () { return this; }, catch: function () { return this; } }; },
-    saveLobby: function () {}, renderConsole: function () {}, toast: function () {}, setTimeout: function () {}, window: {}, localStorage: {} };
+    saveLobby: function () {}, saveMusic: function () {}, renderConsole: function () {}, toast: function () {}, setTimeout: function () {}, window: {}, localStorage: {} };
   var names = Object.keys(env);
   var run;
   try { run = new Function(names.join(','), src + '\nreturn afterWin;').apply(null, names.map(function (k) { return env[k]; })); }

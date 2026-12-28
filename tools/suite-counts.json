@@ -1496,7 +1496,7 @@
   "counted_by": "lines"
  },
  "tools/test-musical-host.js": {
-  "checks": 158,
+  "checks": 165,
   "counted_by": "lines"
  },
  "tools/test-musical-live-11nov.js": {
@@ -3749,6 +3749,10 @@
  },
  "tools/test-card-from-date-24dec.js": {
   "checks": 44,
+  "counted_by": "lines"
+ },
+ "tools/test-reload-winner-29dec.js": {
+  "checks": 97,
   "counted_by": "lines"
  },
  "tools/test-raffle-keeps-game-20dec.js": {

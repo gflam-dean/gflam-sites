@@ -1531,8 +1531,13 @@ var PATTERN_NAMES={any:"Any line",one:"One line across",two:"Two lines across",c
     if(window.VPSting && VPSting.on && P.joined){ try{ VPSting.forGame(m, VPSting.phoneWords("MUSICAL BINGO", P.name), { played:1 }, "phone"); }catch(e){} }
     if(m.t==="rollcall" || m.t==="host_here"){
       if(P.joined){ send({ t:"join", pid:P.pid, name:P.name, did:vpPublicId() }); if(!P.cells) fetchCard(); }
+      /* THE CONSOLE CAME BACK (rig audit M1, 29 Dec 2026): a claim is said once, and a console that reloaded never heard it, so
+         "Claim sent" stood here with nobody checking it. Only on rollcall (a console joining), not the 30 second host_here. The
+         console ignores a claim it already has. */
+      if(m.t==="rollcall" && P.claimPending && P.claimMsg && P.claimMsg.claim_id===P.claimId && !P.won && !P.ended) send(P.claimMsg);
       return;
     }
+    if(m.only && m.only!==P.pid) return;   // a winner or carry on said again for one phone that missed it (console tellWhere)
     if(m.t==="session"){ return; }   // host<->TV handoff; players ignore it
     if(m.t==="mode"){ return; }
     if(m.t==="state"){
