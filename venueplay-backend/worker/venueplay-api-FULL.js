@@ -28619,18 +28619,23 @@ async function vpHandleUnsubscribe(request, env, url) {
     return ok ? plain('unsubscribed', 200) : plain('could not save, try again', 502);
   }
 
-  // GET: the page. Nothing is written until it posts back.
+  /* GET: the page, and it WRITES NOTHING (A12-4, 28 Dec 2026 audit). It used to post the unsubscribe from its own script as
+     soon as it loaded, with the button only in <noscript>, so the mail scanners that open and run every link in an email
+     (Microsoft Safe Links, Mimecast) unsubscribed people who never asked: the fault the Pages page fixed on 14 Oct. Opening
+     a link is not consent; pressing the button is. Same as /stop: the only POST is the button's submit handler, and a
+     mail app's one-click button (RFC 8058, List-Unsubscribe=One-Click) still posts straight to the branch above. */
   const action = '/unsubscribe?e=' + encodeURIComponent(email) + '&t=' + tok + (camp ? '&c=' + camp : '');
   const DONE_H = "You're off the list";
   const DONE_P = 'We will not send ' + vpaEsc(email) + ' any more marketing email from venueplay. '
     + 'If you have a venueplay account, its invoices and account notices still come.';
-  const form = '<form id="f" method="POST" action="' + vpaEsc(action) + '">'
-    + '<input type="hidden" name="via" value="page"><noscript><button type="submit">Yes, take me off the list</button></noscript></form>'
-    + '<script>(function(){var m=document.getElementById("msg");'
+  const form = '<form id="f" method="POST" action="' + vpaEsc(action) + '"><input type="hidden" name="via" value="page">'
+    + '<button type="submit">Yes, take me off the list</button></form>'
+    + '<script>(function(){var f=document.getElementById("f");f.addEventListener("submit",function(ev){ev.preventDefault();var m=document.getElementById("msg");'
     + 'fetch(' + JSON.stringify(action) + ',{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:"via=page"})'
-    + '.then(function(r){if(!r.ok)throw 0;m.innerHTML=' + JSON.stringify('<h1>' + DONE_H.replace(/'/g, '&#39;') + '</h1><p>' + DONE_P + '</p>') + ';})'
-    + '.catch(function(){m.innerHTML=' + JSON.stringify('<h1>That did not go through</h1><p>Please try the link again in a minute. ' + BY_HAND + '</p>') + ';});})();</script>';
-  return vpUnsubPage('Taking you off the list', '<p>One moment&hellip;</p>', 200, form);
+    + '.then(function(r){if(!r.ok)throw 0;m.innerHTML=' + JSON.stringify('<h1>' + DONE_H.replace(/'/g, '&#39;') + '</h1><p>' + DONE_P + '</p>') + ';f.style.display="none";})'
+    + '.catch(function(){m.innerHTML=' + JSON.stringify('<h1>That did not go through</h1><p>Please try again in a minute. ' + BY_HAND + '</p>') + ';});});})();</script>';
+  return vpUnsubPage('Take me off the list?', '<p>Press the button and we will not send ' + vpaEsc(email)
+    + ' any more marketing email from venueplay. No reason needed.</p>', 200, form);
 }
 
 /* ---------------------------------------------------------------------------------------
