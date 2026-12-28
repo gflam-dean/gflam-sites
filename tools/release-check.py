@@ -5145,6 +5145,22 @@ def local_checks(which):
                why='run jsc tools/test-welcome-email-renders.js. This is the first thing a '
                    'paying venue reads, and the TV link in it is how their screen finds them')
 
+        head('D11b. No template note reaches a customer')
+        t = os.path.join(ROOT, 'tools', 'test-email-template-notes.js')
+        if not os.path.isfile(t):
+            ok('the template-note test exists', False,
+               why='tools/test-email-template-notes.js is missing')
+        else:
+            r = subprocess.run([JSC, t], capture_output=True, text=True, timeout=120)
+            out = ((r.stdout or '') + (r.stderr or '')).strip()
+            bad = [l.strip() for l in out.splitlines() if l.strip().startswith('FAIL')]
+            n = len([l for l in out.splitlines() if l.strip().startswith('ok ')])
+            ok('no template note reaches a customer: every email sender is run, html and plain text, and every one has a text part',
+               passwording.judged_pass(r.returncode, out) and n >= 87 and not bad,
+               detail=('; '.join(bad[:3]) if bad else '%d checks' % n),
+               why='run jsc tools/test-email-template-notes.js. The notes in venueplay/emails/ carry '
+                   'staff names and HQ detail, and they showed as words in the plain-text part')
+
         head('D10. The retention clock follows the venue status')
         t = os.path.join(ROOT, 'tools', 'test-status-moves-the-clock.js')
         if not os.path.isfile(t):
