@@ -40315,23 +40315,28 @@ function vphCarryOnGames(games) {
   if (t && m) return 'trivia and musical bingo';
   return t ? 'trivia' : m ? 'musical bingo' : 'games';
 }
-/* -> { email, name, phone, source: 'venue_login' | 'prospect' | null }. A read that fails throws (the caller says failed). */
+/* -> { email, name, phone, source: 'venue_login' | 'prospect' | null }. A read that fails throws (the caller says failed).
+   THE MOBILE IS KEPT EVEN WITH NO EMAIL (A10 S1, 28 Dec 2026): a login a host made for its pub is a mobile only, so it was dropped
+   and HQ's ticket said "(no phone)". It goes on the ticket so HQ can ring; nothing here texts it. */
 async function vphCarryOnWho(env, venueId, skipUids) {
   const skip = (skipUids || []).filter(Boolean).map(String);
   const rows = await vphRead(env, 'vp_venue_staff', 'venue_id=eq.' + encodeURIComponent(venueId) + '&role=in.(owner,manager)&order=is_account_owner.desc,id.asc&select=auth_user_id,display_name&limit=10');
+  let loginPhone = '';
   for (const r of rows) {
     const uid = String((r && r.auth_user_id) || '');
     if (!VPH_UUID.test(uid) || skip.indexOf(uid) >= 0) continue;
     const u = await vpaAuthGetUser(env, uid);
     const email = u && u.email && VPH_EMAIL_OK.test(String(u.email).trim()) ? String(u.email).trim() : '';
-    if (email) return { email: email, name: '', phone: u.phone ? vpaShowMobile(u.phone) : '', source: 'venue_login' };
+    const phone = u && u.phone ? vpaShowMobile(u.phone) || '' : '';
+    if (email) return { email: email, name: '', phone: phone || loginPhone, source: 'venue_login' };
+    loginPhone = loginPhone || phone;
   }
   const p = (await vphRead(env, 'vp_prospects', 'venue_id=eq.' + encodeURIComponent(venueId) + '&select=contact_name,email,phone&limit=1'))[0];
   if (p && (p.email || p.phone)) {
     const email = p.email && VPH_EMAIL_OK.test(String(p.email).trim()) ? String(p.email).trim() : '';
-    return { email: email, name: vphText(p.contact_name, 80) || '', phone: vphText(p.phone, 30) || '', source: 'prospect' };
+    return { email: email, name: vphText(p.contact_name, 80) || '', phone: loginPhone || vphText(p.phone, 30) || '', source: 'prospect' };
   }
-  return { email: '', name: '', phone: '', source: null };
+  return { email: '', name: '', phone: loginPhone, source: loginPhone ? 'venue_login' : null };
 }
 /* A HOST'S BUSINESS NAME IN AN EMAIL (Dean, 21 Dec 2026, d28 YES). The name is free text a host typed, so it never goes in a SUBJECT (the
    subjects of the emails that mention a host are fixed words, see vphCarryOnEmail, vphSelfTellPub, vphSelfAskOwner). In a BODY it is

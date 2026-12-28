@@ -60213,6 +60213,15 @@ MUTATIONS = [
     ('test-analytics-ignores-robots.js', 'venueplay/live-here-now.html',
      '<script src="/app/vp-consent.js"></script>', '<script src="/app/vp-analytics.js" defer></script>\n<script src="/app/vp-consent.js"></script>',
      'A19 S5: the Coaster Trivia player page loads Google Analytics again'),
+    # ---- 28 Dec 2026, A10 S1 (INBOX 1452): a pub a host made signs in by mobile only, and HQ's ticket said "(no phone)".
+    ('host-carryon-11dec.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '    loginPhone = loginPhone || phone;\n',
+     '',
+     'A10 S1: the mobile of a pub login with no email is thrown away, so HQ has no number to ring'),
+    ('host-carryon-11dec.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "phone: loginPhone || vphText(p.phone, 30) || '', source: 'prospect'",
+     "phone: vphText(p.phone, 30) || '', source: 'prospect'",
+     "A10 S1: a prospect row hides the mobile on the pub's own login"),
 ]
 
 
