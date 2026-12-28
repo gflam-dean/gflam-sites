@@ -13,6 +13,8 @@
      - an INTERNAL note never clears it, staff or machine (review 29 Dec: that was the 1062 miss again), and never counts
        as a customer reply; setting the ticket to Waiting or Closed takes it off the badge;
      - a reply on a Log a call (phone channel) ticket or a still-new ticket is named by the peek and its banner stays up;
+     - five emails in a row buzz once, but a new question after OUR reply buzzes again;
+     - a tagged reply is the customer whatever its headers (spam flag, SES, HubSpot, a typed "OOO:"): it always counts;
      - a junk ticket's reply does not push and does not count;
      - the badge keeps its role checks (no login 401, a venue login 403).
 
@@ -193,7 +195,7 @@ function needs(rows) { return rows.filter(function (t) { return inView(t, 'needs
   check('a reply on a ticket still NEW pushes and the peek names it', pushes.length === 1 && pn.count === 1 && pn.ticket_no === 1062, [pushes.length, pn]);
   check('and it is counted once (as new), never twice', (await count()).new === 1 && (await count()).replied === 0);
 
-  print('4c. FIVE EMAILS IN A ROW BUZZ ONCE; AN OUT-OF-OFFICE IS NOT THE CUSTOMER');
+  print('4c. FIVE EMAILS IN A ROW BUZZ ONCE; A NEW QUESTION AFTER OUR REPLY BUZZES');
   await world();
   sent.length = 0; pushes.length = 0;
   for (var k = 0; k < 5; k++) await micksReply('msg ' + k);
@@ -202,14 +204,33 @@ function needs(rows) { return rows.filter(function (t) { return inView(t, 'needs
   clock += 10 * 60000; pushes.length = 0;
   await micksReply('later');
   check('a reply 10 minutes later buzzes again', pushes.length === 1, pushes.length);
+  /* X1 (round 2): Mick writes, HQ answers a minute later, Mick asks something new inside 5 minutes: that buzzes. */
   await world();
   sent.length = 0; pushes.length = 0;
-  var oo = await inbound({ from: 'Mick <mick@thecornerpub.com.au>', subject: 'Automatic reply: Re: Trivia demo ' + helpReplyTag(T(1062)), body: 'I am out of the office until 5 Jan.' });
-  check('an out-of-office quoting our tag (no Auto-Submitted) is kept as a machine note: no push, no alert, not counted, not reopened',
-    oo.action === 'note' && oo.machine === 'auto_reply' && pushes.length === 0 && alerts().length === 0 && !(await count()).replied && T(1062).status === 'waiting', [oo, pushes.length, alerts().length, T(1062).status]);
-  check('and it is on the ticket as a note, not as the customer writing', DB.vp_help_ticket_notes.some(function (n) { return n.ticket_id === U(1062) && n.kind === 'note' && /^Automatic mail \(auto reply\)/.test(n.author) && !n.author_id; }));
-  var oo2 = await micksReply('Back now: Thursday?');
-  check('the real reply after it still counts and pushes', oo2.action === 'note' && pushes.length === 1 && (await count()).replied === 1, [oo2, pushes.length]);
+  await micksReply('Demo Thursday?');
+  var xr = await call(helpAdminReply, ADMIN, { id: U(1062), body: 'Thursday 2pm works.' });
+  pushes.length = 0;
+  await micksReply('Actually can we make it 3pm?');
+  check('a new question 1 minute after OUR reply still buzzes (the burst rule restarts at our reply) and counts', xr.status === 200 && pushes.length === 1 && (await count()).replied === 1, [xr.status, pushes.length]);
+
+  print('4d. A TAGGED REPLY IS THE CUSTOMER, WHATEVER ITS HEADERS (round 2 MUST: no junk sorting on a reply)');
+  var H = [
+    ['a typed "OOO:" subject from a person', 'OOO: back Monday, Tuesday works TAG', []],
+    ['a server spam flag (X-Spam: Yes) on a real reply', 'Re: Trivia demo TAG', ['X-Spam: Yes']],
+    ['X-Spam-Status: Yes, score=5.2', 'Re: Trivia demo TAG', ['X-Spam-Status: Yes, score=5.2']],
+    ['a reply relayed via Amazon SES (Feedback-ID)', 'Re: Trivia demo TAG', ['Feedback-ID: 1.us-east-1.abc:AmazonSES']],
+    ['a reply sent from HubSpot (X-Mailer: HubSpot)', 'Re: Trivia demo TAG', ['X-Mailer: HubSpot']],
+  ];
+  for (var h = 0; h < H.length; h++) {
+    await world();
+    sent.length = 0; pushes.length = 0;
+    var hr = await helpInboundEmail({ to: 'support@help.venueplay.com.au', from: 'bounce@srs.migadu.com', raw: ['From: Mick <mick@thecornerpub.com.au>', 'To: support@venueplay.com.au',
+      'Subject: ' + H[h][1].replace('TAG', helpReplyTag(T(1062))), 'Message-ID: <h' + h + '@example.com>'].concat(H[h][2]).concat(['Content-Type: text/plain; charset=utf-8', '', 'Yes Thursday 2pm please.']).join('\r\n') }, PENV);
+    var hc = await count();
+    check('MUST COUNT: ' + H[h][0] + ': threads as the customer, reopens, alerts, pushes, counts',
+      hr.action === 'note' && !hr.machine && T(1062).status === 'open' && pushes.length === 1 && alerts().length === 1 && hc.replied === 1 &&
+      DB.vp_help_ticket_notes.some(function (n) { return n.ticket_id === U(1062) && n.kind === 'email_in'; }), [hr, T(1062).status, pushes.length, alerts().length, hc]);
+  }
 
   print('5. JUNK TICKETS DO NOT PUSH OR COUNT');
   await world();

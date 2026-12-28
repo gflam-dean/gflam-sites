@@ -36337,22 +36337,6 @@ async function helpTicketFromEmail(env, to, mail) {
     if (t && tagOk(t) && t.brand === brand) {
       const body = helpStripQuoted(mail.text).slice(0, 20000);
       const known = String(t.contact_email || '').toLowerCase() === contact.email;
-      /* AN AUTOMATIC REPLY ON A TICKET (review 29 Dec 2026 of F1): an out-of-office that quotes our tag but has no Auto-Submitted
-         header (helpIgnoreEmail drops those that do) is kept on the ticket as a machine note, the same rule as Junk sorting
-         (helpJunkReason: auto reply, bounce, report, bulk, server-flagged spam). It is not the customer writing: no reopen, no
-         alert, no push, never "waiting on us". A duplicate is refused by the same unique email_message_id. */
-      const machine = helpJunkReason(mail);
-      if (machine) {
-        try {
-          await vpaInsert(env, 'vp_help_ticket_notes', { ticket_id: t.id, kind: 'note', body: body,
-            author: helpLine('Automatic mail (' + machine.replace('_', ' ') + ') from <' + contact.email + '>', 200), email_message_id: mid }, false);
-        } catch (e) {
-          if (mid && vpaIsUniqueViolation(e)) return { action: 'duplicate' };
-          throw e;
-        }
-        await vpaPatch(env, 'vp_help_tickets', 'id=eq.' + encodeURIComponent(t.id), { updated_at: helpNow() });
-        return { action: 'note', ticket_no: t.ticket_no, machine: machine };
-      }
       /* NOTE DUPLICATE (1 Dec 2026, review of row 658): a reply already stored as a note, redelivered while the notes duplicate
          check above is down, is refused here by the unique email_message_id on vp_help_ticket_notes: that is a duplicate, the same
          answer the ticket insert gives below (no second note, no alert, no new ticket). Any OTHER insert error still throws.
@@ -36377,13 +36361,16 @@ async function helpTicketFromEmail(env, to, mail) {
       /* A REPLY BUZZES THE PHONE (audit 28 Dec 2026 F1): the same push a new ticket sends (helpPushNew: each device's own
          ticks, the same push hosts), never for a junk ticket (helpAnnounce's rule). The peek names it "Customer replied". */
       /* ONE BUZZ PER BURST (review 29 Dec 2026 NIT): five emails in a row from the customer buzz once. Another customer
-         note on this ticket in the last HELP_REPLY_PUSH_GAP_MIN minutes means the phone was already told (the banner stays up
-         until HQ answers). A failed read answers [] and the push goes: never a lost buzz. */
+         note on this ticket in the last HELP_REPLY_PUSH_GAP_MIN minutes AFTER our last sent reply means the phone was already
+         told about this question (the banner stays up until HQ answers). A reply from us in between starts a new question,
+         which buzzes (round 2 X1). A failed read answers [] and the push goes: never a lost buzz. */
       if (!helpJunkIsSilent(tk)) {
         const since = new Date(Date.parse(helpNow()) - HELP_REPLY_PUSH_GAP_MIN * 60000).toISOString();
-        const recent = await vpaSelect(env, 'vp_help_ticket_notes', 'ticket_id=eq.' + encodeURIComponent(t.id) + '&kind=eq.email_in&created_at=gte.'
-          + encodeURIComponent(since) + '&select=id&limit=2').catch(() => []);
-        if (!(recent && recent.length > 1)) { try { await helpPushNew(env, tk); } catch (e) {} }
+        const recent = await vpaSelect(env, 'vp_help_ticket_notes', 'ticket_id=eq.' + encodeURIComponent(t.id) + '&kind=in.(email_in,reply)&created_at=gte.'
+          + encodeURIComponent(since) + '&select=kind,created_at&order=created_at.asc,id.asc&limit=200').catch(() => []);
+        let theirs = 0;
+        (recent || []).forEach((n) => { if (n.kind === 'reply') theirs = 0; else if (n.kind === 'email_in') theirs++; });
+        if (!(theirs > 1)) { try { await helpPushNew(env, tk); } catch (e) {} }
       }
       return { action: 'note', ticket_no: t.ticket_no };
     }
