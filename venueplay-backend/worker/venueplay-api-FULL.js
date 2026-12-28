@@ -16972,8 +16972,13 @@ async function vpaHandleLoginRemove(request, env, json) {
     await vpaAudit(env, actor, 'login_remove_failed', 'login:' + id, { email: name || null, venue_id: venueId, status: res.status });
     return json({ error: 'Supabase did not remove the login (' + res.status + '). Nothing was changed; its venue still has it.' }, 502);
   }
+  /* THE KEY GOES WITH THE LOGIN (audit A21-S1, 28 Dec 2026). Every staff console is handed the venue's PRIVATE screen key
+     (/host/signing/private), so a removed login may have kept a copy; every other removal path rotates it (vpbRemoveHost,
+     vpbSetStaffVenues, team host removal, host plan release, co-owner finish). Only after Supabase has removed the login:
+     a refused delete puts the row back above and changes no key. An extra rotation is harmless (the next console mints). */
+  const resecured = venueId ? await vpbRotateScreenKeys(env, [venueId]) : 0;
   const venueName = venueId ? ((f.venues.filter(function (v) { return v.id === venueId; })[0] || {}).name || null) : null;
-  await vpaAudit(env, actor, 'login_removed', 'login:' + id, { email: name || null, phone_end: f.phone_end, venue_id: venueId, venue_name: venueName, staff_rows: removed.length });
+  await vpaAudit(env, actor, 'login_removed', 'login:' + id, { email: name || null, phone_end: f.phone_end, venue_id: venueId, venue_name: venueName, staff_rows: removed.length, screens_resecured: resecured });
   return json({ ok: true, removed: name || ('the mobile ending ' + (f.phone_end || '?')), venue_id: venueId });
 }
 
