@@ -96,6 +96,7 @@ eval(lift(BILL,"vpaLastDaySweep"));
 eval(lift(BILL,"vpaAddDays"));
 eval(lift(BILL,"vpaWeekday"));
 eval(lift(BILL,"vpaLastDayDue"));
+eval(lift(BILL,"vpaLastDayToldFor")||"");
 eval(lift(BILL,"vpaLastDayClaim"));
 eval(lift(BILL,"vpaLastDayRecord"));
 eval(lift(BILL,"vpaNoWindowBeforeLastDay"));
@@ -548,6 +549,21 @@ pass("waiting for the send window says so",
      JSON.stringify(early.why));
 var told = await sweepWith("2026-09-18",10,true);
 pass("already told says so too", (told.why||[]).join().indexOf("already told")!==-1, JSON.stringify(told.why));
+/* A12-2 (audit 28 Dec 2026): the "already told" lock is per CANCELLATION (the subscription's end date), not once per venue for ever. */
+async function sweepOld(row){ await sweepWith("2026-09-18",6,false); TABLES.vp_admin_audit=[row]; SENT=[]; AUDIT=[]; FAKE_HOUR=10; return vpaLastDaySweep(env); }
+function oldRow(detail, at, action){ return {action:action||"venue_last_day_emailed",target:"venue:v1",detail:detail,created_at:at}; }
+var march=END_TS-180*86400;
+pass("told on a March cancellation, cancels again for September: told again",
+     (await sweepOld(oldRow({end_ts:march}, new Date((march-2*86400)*1000).toISOString()))).sent===1 && SENT.length===2, "sent "+SENT.length);
+pass("and a March refusal does not hold the September one either",
+     (await sweepOld(oldRow({end_ts:march}, new Date((march-2*86400)*1000).toISOString(), "venue_last_day_NOT_emailed"))).sent===1);
+pass("the new claim carries the end date it was for", AUDIT.length===1 && AUDIT[0].detail.end_ts===END_TS, JSON.stringify(AUDIT[0]&&AUDIT[0].detail));
+pass("the same end date is still told only once",
+     (await sweepOld(oldRow({end_ts:END_TS}, new Date((END_TS-2*86400)*1000).toISOString()))).sent===0);
+pass("an old row with no end date, written days before THIS end, still counts as told",
+     (await sweepOld(oldRow({}, new Date((END_TS-3*86400)*1000).toISOString()))).sent===0);
+pass("an old row with no end date from March does not",
+     (await sweepOld(oldRow({}, new Date((march-86400)*1000).toISOString()))).sent===1);
 pass("the scheduled handler records EVERY run, not only the ones that send",
      /await vpaAudit\(env, actor, 'last_day_sweep_ran'/.test(BILL));
 /* INSIDE THE WINDOW, LATE BEATS NEVER (19 Nov 2026). The window shuts at 5pm, so a venue whose due day closed
@@ -724,6 +740,8 @@ pass("the cancel's goodbye: its lock is claimed before it goes, and updated afte
      lockFirst2 && SENT.length===2 && SENT.every(function(m){ return /last day on venueplay/.test(m.subject); })
      && AUDIT.filter(function(a){ return a.action==="venue_last_day_emailed"; }).length===1 && (AUDIT.filter(function(a){ return a.action==="venue_last_day_emailed"; })[0].detail.accepted||[]).length===2,
      JSON.stringify(AUDIT.map(function(a){ return [a.action,a.detail&&a.detail.accepted]; })));
+pass("the cancel's claim carries the end date too, so the sweep reads it as told for THIS cancellation only",
+     AUDIT.length===1 && AUDIT[0].detail.end_ts===END_TS, JSON.stringify(AUDIT[0]&&AUDIT[0].detail));
 INSERT_FAILS=1;
 await cancelNear();
 INSERT_FAILS=0;

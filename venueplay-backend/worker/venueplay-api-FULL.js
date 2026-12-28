@@ -24403,7 +24403,7 @@ async function vpaFireCancelConfirm(env, opts) {
     const lead = typeof vpaLastDayLead === 'function' ? vpaLastDayLead(env) : 2;   // a test that lifts this function alone: as before
     const noWindow = away !== null && away > lead && opts.endTs
       && vpaNoWindowBeforeLastDay(opts.sendState || null, opts.timezone, nightTs, Date.now());
-    const lockDetail = (away !== null && (away <= lead || noWindow)) ? { ends: ends, day: day, name: opts.name || null,
+    const lockDetail = (away !== null && (away <= lead || noWindow)) ? { ends: ends, day: day, name: opts.name || null, end_ts: opts.endTs,
       why: noWindow ? 'cancelled with no send window left before the last day, so the goodbye went instead of the confirmation'
                     : 'cancelled with ' + away + ' day(s) left, so the goodbye went instead of the confirmation' } : null;
     const claim = lockDetail ? await vpaLastDayClaim(env, opts.venueId, 'system', lockDetail) : null;
@@ -24592,6 +24592,16 @@ async function vpaLastDayRecord(env, claim, delivered, refused, detail) {
     action: (refused.length && !delivered.length) ? 'venue_last_day_NOT_emailed' : 'venue_last_day_emailed',
     detail: Object.assign({}, detail, { accepted: delivered, refused: refused }) }).catch(() => {});
 }
+/* ONE WARNING PER CANCELLATION, NOT PER VENUE FOR EVER (audit 28 Dec 2026, A12-2): a venue told in March, that kept on and
+   cancelled again in September, was "already told" and went dark unwarned. A row counts only for the end date it was written
+   for (detail.end_ts, within a day). A row from before this has none when the cancel wrote it: it counts when written in the
+   two weeks before this end (or has no time at all), so nobody already told is told twice. */
+function vpaLastDayToldFor(row, endTs) {
+  const told = parseInt(row && row.detail && row.detail.end_ts, 10);
+  if (told > 0) return Math.abs(told - endTs) < 86400;
+  const at = Date.parse((row && row.created_at) || '');
+  return !isFinite(at) || endTs * 1000 - at < 14 * 86400000;
+}
 /* NO WINDOW LEFT BEFORE THE LAST DAY (review 1 SHOULD 6). True when the next moment Dean's send window opens at this
    venue (vpaSendAllowedAt, its state's clock) is already on its last day or after: a Monday last day cancelled after
    5pm on the Friday. The cancel then sends the goodbye at once instead of the plain confirmation, because the sweep
@@ -24641,8 +24651,8 @@ function vpaDaysBetween(aYmd, bYmd) {    // whole days from a to b, both YYYY-MM
    cancel_at_period_end as a flag and the date lives only on the subscription. Asking the
    source is also the only way to notice a date changed by hand in the Stripe dashboard.
 
-   Sends once. An audit row per venue is the lock, so an hourly trigger cannot send the
-   same venue the same warning twice. */
+   Sends once per cancellation. An audit row per venue and end date is the lock (vpaLastDayToldFor), so an hourly trigger
+   cannot send the same venue the same warning twice, and a venue that kept on and cancelled again is told again. */
 async function vpaLastDaySweep(env) {
   /* A SWEEP THAT RUNS AND SENDS NOTHING MUST NOT LOOK LIKE A CRON THAT NEVER FIRED.
      On 16 Sep the first hour of this was spent unable to tell those two apart, which is
@@ -24725,9 +24735,9 @@ async function vpaLastDaySweep(env) {
          hour's job now. */
       const already = await vpaMrGet(env, 'vp_admin_audit',
         'action=in.(venue_last_day_emailed,venue_last_day_NOT_emailed)&target=eq.'
-        + encodeURIComponent('venue:' + v.id) + '&select=id&limit=1').catch(() => null);
+        + encodeURIComponent('venue:' + v.id) + '&select=id,detail,created_at&order=created_at.desc&limit=20').catch(() => null);
       if (!already || !already.ok) { why.push(v.name + ': could not read whether already told, held'); continue; }
-      if (already.rows.length) { why.push(v.name + ': already told'); continue; }
+      if (already.rows.some((r) => vpaLastDayToldFor(r, endTs))) { why.push(v.name + ': already told'); continue; }
       /* DON'T CONTACT (Jobs row 248): no last-day email. Nothing is claimed, so it goes if the switch is turned off in time. */
       if (await vpaNcHolds(env, v.id)) { why.push(v.name + ": Don't contact is on (or could not be read), not emailed"); continue; }
       const to = await vpaAccountContacts(env, acct, v.id);
