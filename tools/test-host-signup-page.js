@@ -290,9 +290,9 @@ async function main() {
   fill(GOOD); await W.VPHostSignup.begin();
   check('the Worker refusing for the tick (field terms): its words shown, the box focused, still on the form', EL.hErr.textContent === 'Tick the box to agree to the Terms.' && EL.hTerms.focused && JSON.stringify(visible()) === '["hForm"]', [EL.hErr.textContent, visible()]);
   W = boot(); ANSWER = function (p, b) { if (p === '/host-signup/begin') return { status: 200, body: { ok: true, start_id: 'old-start' } };
-    if (p === '/host-signup/verify') return { status: 400, body: { error: 'Tick the box to agree to the Terms, then press Text me my code again.', terms: true, field: 'terms' } }; return { status: 200, body: {} }; };
+    if (p === '/host-signup/verify') return { status: 400, body: { error: 'Reload this page, then tick the box to agree to the Terms.', terms: true, field: 'terms' } }; return { status: 200, body: {} }; };
   fill(GOOD); await W.VPHostSignup.begin(); await typeCode('123456');
-  check('verify refusing a start with no tick in it (terms: true): back to the form with the Worker\'s words, the box focused, the start dropped', JSON.stringify(visible()) === '["hForm"]' && EL.hErr.textContent === 'Tick the box to agree to the Terms, then press Text me my code again.' && EL.hTerms.focused && W.VPHostSignup._state.id === null, [visible(), EL.hErr.textContent, W.VPHostSignup._state.id]);
+  check('verify refusing a start with no tick in it (terms: true): back to the form with the Worker\'s words, the box focused, the start dropped', JSON.stringify(visible()) === '["hForm"]' && EL.hErr.textContent === 'Reload this page, then tick the box to agree to the Terms.' && EL.hTerms.focused && W.VPHostSignup._state.id === null, [visible(), EL.hErr.textContent, W.VPHostSignup._state.id]);
   check('the page\'s tick words are the Worker\'s own (one answer in one place: VHS_WORDS.terms)', /\n  terms: 'Tick the box to agree to the Terms\.',/.test(rd('venueplay-backend/worker/venueplay-api-FULL.js')) && W.VPHostSignup.WORDS.terms === 'Tick the box to agree to the Terms.');
 
   section('4. House rules and switched off for everyone else');

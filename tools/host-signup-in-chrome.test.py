@@ -236,12 +236,13 @@ try:
     ok('ON: the page asked /help/config and drew the bot-check widget with the Worker\'s site key, action host_signup',
        n_calls('/help/config?brand=venueplay') == 1 and (st.get('ts') or {}).get('renders') == [{'sitekey': 'rig-site-key', 'action': 'host_signup'}], [S.W.calls, st.get('ts')])
     ok('ON: the four boxes on one phone screen, no sideways scroll, no script error', st.get('step') == 'hForm' and st.get('wide', 9) <= 1 and st.get('errs') == 0, st)
-    # ROW 719 ON THE REAL WORKER: a begin with NO tick (sent straight from this page, as a script or an old page would) is
-    # refused 400 with the Worker's words; nothing is texted, Cloudflare is not asked, nothing is made.
+    # ROW 719 ON THE REAL WORKER: a begin with the box NOT ticked (terms: false, sent straight from this page, as a script
+    # would) is refused 400 with the Worker's words; nothing is texted, Cloudflare is not asked, nothing is made. (A begin
+    # with NO terms key, an old tab, is let through until VHS_TICK_GRACE_UNTIL: test-host-signup-worker.js section 10b.)
     nt = S.json(sid, '(function(){ var x=new XMLHttpRequest(); x.open("POST","/__api/host-signup/begin",false); x.setRequestHeader("Content-Type","application/json");'
-                     ' x.send(JSON.stringify({ name:"Sam Host", mobile:"0412 345 678", business:"Rock Trivia", email:"Sam@RockTrivia.example", src:"hosts", website:"", turnstile:"rig-human" }));'
+                     ' x.send(JSON.stringify({ name:"Sam Host", mobile:"0412 345 678", business:"Rock Trivia", email:"Sam@RockTrivia.example", src:"hosts", website:"", turnstile:"rig-human", terms:false }));'
                      ' var b={}; try { b=JSON.parse(x.responseText); } catch(e) {} return JSON.stringify({ s:x.status, b:b }); })()', {})
-    ok('NO TICK, the REAL Worker: a begin without terms: true is refused 400 (field terms, "Tick the box to agree to the Terms."), nothing texted, no Cloudflare check, no host account',
+    ok('NO TICK, the REAL Worker: a begin with terms: false is refused 400 (field terms, "Tick the box to agree to the Terms."), nothing texted, no Cloudflare check, no host account',
        nt.get('s') == 400 and (nt.get('b') or {}).get('field') == 'terms' and (nt.get('b') or {}).get('error') == 'Tick the box to agree to the Terms.'
        and not hook() and not prov() and not ts_calls() and not S.W.table('vp_host_accounts'), [nt, hook(), ts_calls()])
     ok('NO TICK on the page: "Text me my code" is disabled until the box is ticked', S.js(sid, 'document.getElementById("hGo").disabled && !document.getElementById("hTerms").checked') is True,

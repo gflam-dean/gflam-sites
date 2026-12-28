@@ -3468,7 +3468,7 @@
   "counted_by": "lines"
  },
  "tools/test-host-signup-worker.js": {
-  "checks": 178,
+  "checks": 189,
   "counted_by": "lines"
  },
  "tools/test-hq-host-first-signin.js": {
