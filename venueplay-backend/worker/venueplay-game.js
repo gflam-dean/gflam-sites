@@ -1312,13 +1312,13 @@ async function sweepEndingVenues(env) {
   let rows;
   try {
     rows = await sbGet(env, 'vp_venues',
-      'status=eq.active&suspended_reason=eq.ending&select=id,name,timezone') || [];
+      'status=eq.active&suspended_reason=eq.ending&select=id,name,timezone,postcode,au_state') || [];
   } catch (e) {
     return { found: 0, ended: 0, error: String((e && e.message) || e) };
   }
   if (!rows.length) return { found: 0, ended: 0 };
   const due = rows.filter(function (v) {
-    const h = venueLocalHour(v.timezone);
+    const h = venueLocalHour(sweepEndingTz(v));
     return h >= 3 && h <= 5;
   });
   let ended = 0;
@@ -1376,6 +1376,46 @@ function venueLocalYmd(ms, tz) {
   return new Date(ms + 10 * 3600 * 1000).toISOString().slice(0, 10);
 }
 
+/* THE CLOCK THE 3AM SWEEP USES (A11-M2 review S3, 29 Dec 2026). The venue's timezone; with none, its postcode's;
+   with no postcode to go on, or one that says Brisbane while a state is stored, its state's; only then Brisbane's. A blank timezone used to mean Brisbane, which is
+   1am in Perth: a live game closed. Same order as vpaProspectPauseTz in venueplay-api-FULL.js, and the same
+   postcode ranges as vpaStateFromPostcode there (Broken Hill and Lord Howe keep their own clocks). */
+function sweepStateFromPostcode(pc) {
+  const n = parseInt(String(pc || '').replace(/\D/g, ''), 10);
+  if (!(n >= 0)) return null;
+  if ((n >= 200 && n <= 299) || (n >= 2600 && n <= 2618) || (n >= 2900 && n <= 2920)) return 'ACT';
+  if ((n >= 1000 && n <= 2599) || (n >= 2619 && n <= 2899) || (n >= 2921 && n <= 2999)) return 'NSW';
+  if ((n >= 3000 && n <= 3999) || (n >= 8000 && n <= 8999)) return 'VIC';
+  if ((n >= 4000 && n <= 4999) || (n >= 9000 && n <= 9999)) return 'QLD';
+  if (n >= 5000 && n <= 5999) return 'SA';
+  if (n >= 6000 && n <= 6797) return 'WA';
+  if (n >= 7000 && n <= 7799) return 'TAS';
+  if (n >= 800 && n <= 999) return 'NT';
+  return null;
+}
+function sweepVenueTz(v) {
+  if (v && v.timezone) return v.timezone;
+  const pc = parseInt(String((v && v.postcode) || '').replace(/\D/g, ''), 10);
+  if (pc === 2880) return 'Australia/Broken_Hill';
+  if (pc === 2898) return 'Australia/Lord_Howe';
+  const byState = { NSW: 'Australia/Sydney', ACT: 'Australia/Sydney', VIC: 'Australia/Melbourne', TAS: 'Australia/Hobart',
+    QLD: 'Australia/Brisbane', SA: 'Australia/Adelaide', NT: 'Australia/Darwin', WA: 'Australia/Perth' };
+  const fromPc = byState[sweepStateFromPostcode(v && v.postcode)];
+  if (fromPc && (fromPc !== 'Australia/Brisbane' || !v.au_state)) return fromPc;   // a stored state beats a Brisbane postcode
+  return byState[String((v && v.au_state) || '').trim().toUpperCase()] || 'Australia/Brisbane';
+}
+
+/* THE CLOCK A CANCELLED VENUE IS SWITCHED OFF ON (29 Dec 2026). The session sweep's (sweepVenueTz), and never early:
+   a stored timezone that cannot be read is passed over for the postcode and state, and a venue with nothing at all to
+   go on waits for Perth's morning (every Australian clock is past 3am by then), not Brisbane's (1am in Perth). */
+function sweepEndingTz(v) {
+  let tz = v.timezone || null;
+  if (tz) { try { new Intl.DateTimeFormat('en-AU', { timeZone: tz }); } catch (e) { tz = null; } }
+  const known = tz || sweepStateFromPostcode(v.postcode)
+    || /^(NSW|ACT|VIC|TAS|QLD|SA|NT|WA)$/.test(String(v.au_state || '').trim().toUpperCase());
+  return known ? sweepVenueTz({ timezone: tz, postcode: v.postcode, au_state: v.au_state }) : 'Australia/Perth';
+}
+
 /* atLocal3am: the nightly run. It closes EVERY unended session at a venue whose own
    clock has just passed 3am, however young that session is, because Dean asked for
    exactly that: "just close everything at 3am". The old twelve hour rule meant a lobby
@@ -1402,25 +1442,36 @@ async function sweepStaleSessions(env, staleHours, atLocal3am) {
        left out of a whitelist, and any status added later would inherit the same fault
        silently. ended_at is what "closed" means everywhere else that counts: the
        metering view, HQ, and check-stale-sessions.py. So ask for that. */
-    rows = await sbGet(env, 'vp_sessions',
-      'ended_at=is.null' + (cutoff ? ('&opened_at=lt.' + enc(cutoff)) : '') +
-      '&select=id,venue_id,opened_at,status&order=opened_at.asc&limit=200');
+    const q = 'ended_at=is.null' + (cutoff ? ('&opened_at=lt.' + enc(cutoff)) : '') + '&select=id,venue_id,opened_at,status';
+    /* The nightly run reads EVERY open row, in pages, and only then picks the venues at 3am. It used to take the
+       200 oldest nationwide first, so a venue behind them was never closed (A11-M2 review S3). The HQ button
+       keeps its 200 a press. */
+    rows = atLocal3am ? await sbGetAll(env, 'vp_sessions', q + '&order=opened_at.asc,id.asc')
+                      : await sbGet(env, 'vp_sessions', q + '&order=opened_at.asc&limit=200');
   } catch (e) {
     return { found: 0, closed: 0, failed: 0, error: String((e && e.message) || e) };
   }
   if (!rows.length) return { found: 0, closed: 0, failed: 0 };
 
-  /* Only the venues whose own clock says 3am. One read for the whole batch rather than
-     one per session, because this runs every hour now. */
+  /* Only the venues whose own clock says 3am. Venues are read 100 at a time (the ids go in the address).
+     A venue whose row could not be READ is left open, never guessed at: guessing Brisbane closes a Perth game at
+     1am. A session with no venue row at all still falls to Brisbane, so it cannot sit open for ever. */
   if (atLocal3am) {
     const ids = Array.from(new Set(rows.map(function (r) { return r.venue_id; }).filter(Boolean)));
-    let tzById = {};
-    try {
-      const vs = await sbGet(env, 'vp_venues',
-        'id=in.(' + ids.map(enc).join(',') + ')&select=id,timezone');
-      (vs || []).forEach(function (v) { tzById[v.id] = v.timezone; });
-    } catch (e) { /* no timezones read: everything falls back to Brisbane below */ }
-    rows = rows.filter(function (r) { return venueLocalHour(tzById[r.venue_id]) === 3; });
+    const venueById = {}, unread = {};
+    for (let i = 0; i < ids.length; i += 100) {
+      const chunk = ids.slice(i, i + 100);
+      try {
+        const vs = await sbGet(env, 'vp_venues',
+          'id=in.(' + chunk.map(enc).join(',') + ')&select=id,timezone,postcode,au_state');
+        if (!Array.isArray(vs)) throw new Error('the database answered with something that is not a list');
+        vs.forEach(function (v) { venueById[v.id] = v; });
+      } catch (e) {
+        chunk.forEach(function (id) { unread[id] = true; });
+        console.log('[sweep] could not read ' + chunk.length + ' venue(s), left open: ' + String((e && e.message) || e));
+      }
+    }
+    rows = rows.filter(function (r) { return !unread[r.venue_id] && venueLocalHour(sweepVenueTz(venueById[r.venue_id])) === 3; });
     if (!rows.length) return { found: 0, closed: 0, failed: 0 };
   }
 

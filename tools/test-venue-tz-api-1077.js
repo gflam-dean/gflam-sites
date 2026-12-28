@@ -249,12 +249,12 @@ check('...and an end at 4:59am Sydney (03:59 Brisbane) is Wednesday 23 too, an e
 
 print('\n5. The helper against the REAL switch-off: the game Worker\'s own clock and window, 10 zones x 18 ends');
 /* The game Worker's sweepEndingVenues switches a marked venue off at the first hourly cron run (crons "0 * * * *",
-   about 42 seconds past the hour) where venueLocalHour(v.timezone) is in its window. Both are LIFTED from the shipped
+   about 42 seconds past the hour) where venueLocalHour(sweepEndingTz(v)) is in its window (a readable v.timezone is used as it is). Both are LIFTED from the shipped
    game Worker (venueLocalHour run on a pinned clock, the window bounds read from the filter), so a change to either
    turns these red. The venue's true last night = the calendar day before the morning it is switched off, on its clock. */
 var GSRC = readFile('venueplay-backend/worker/venueplay-game.js');
 var vlhSrc = (/\nfunction venueLocalHour\(tz\) \{[\s\S]*?\n\}\n/.exec(GSRC) || [''])[0];
-var win = /const h = venueLocalHour\(v\.timezone\);\s*return h >= (\d+) && h <= (\d+);/.exec(GSRC);
+var win = /const h = venueLocalHour\(sweepEndingTz\(v\)\);\s*return h >= (\d+) && h <= (\d+);/.exec(GSRC);
 check('the game Worker\'s venueLocalHour and its 3-5 window are found', !!vlhSrc && !!win && win[1] === '3' && win[2] === '5', win && [win[1], win[2]]);
 var PIN = 0;
 function PinnedDate(a) { return arguments.length ? new Date(a) : new Date(PIN * 1000); }

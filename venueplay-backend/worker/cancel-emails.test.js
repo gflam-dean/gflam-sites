@@ -881,7 +881,7 @@ pass("the game Worker has the sweep that ends the last night",
 pass("it only looks at venues marked 'ending' that are still active",
      /status=eq\.active&suspended_reason=eq\.ending/.test(GAME));
 pass("it uses the venue's OWN clock, the same helper the session sweep uses",
-     /venueLocalHour\(v\.timezone\)/.test(GAME));
+     /venueLocalHour\(sweepEndingTz\(v\)\)/.test(GAME));
 pass("the window is 3 to 5am, so one missed cron cannot buy a free extra night",
      /h >= 3 && h <= 5/.test(GAME));
 pass("it runs from the trigger that actually exists, in its own waitUntil",
