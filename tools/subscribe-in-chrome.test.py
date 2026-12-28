@@ -563,7 +563,7 @@ finally:
 
 total = PASS[0] + FAIL[0]
 print('')
-EXPECTED = 122 + 55
+EXPECTED = 122 + 59   # round 3: +4 (the maybe box look and the send again post, at 2 widths each); the ledger says 181
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)

@@ -744,6 +744,7 @@ var VPS_CONSENT_TEXT = K('VPS_CONSENT_TEXT'), VPS_CONSENT_VERSION = K('VPS_CONSE
   DB.vp_monthly_email_sends.forEach(function (x) { if (x.email === failedTo[0]) x.created_at = new Date(Date.now() - 11 * 60000).toISOString(); });
   DB.vp_monthly_email_sends.forEach(function (x) { if (x.email === failedTo[1]) x.created_at = new Date(Date.now() - 60000).toISOString(); });   // refused a minute ago
   DB.vp_monthly_email_sends.push({ id: 'unanswered', month: MON, email: 'five@pub.com.au', accepted: null, created_at: new Date(Date.now() - 3600000).toISOString() });
+  DB.vp_monthly_emails[0].status = 'sending';   // the unanswered one (maybe sent) holds the month open, so Retry works on it (a finished month: round 4 R4-1)
   DB.vp_monthly_email_sends.forEach(function (x) { if (x.accepted === true) x.created_at = new Date(Date.now() - 3600000).toISOString(); });
   var before = toList().length;
   var ry0 = await me(SEND({ action: 'retry' }), ACCTS);
@@ -827,8 +828,9 @@ var VPS_CONSENT_TEXT = K('VPS_CONSENT_TEXT'), VPS_CONSENT_VERSION = K('VPS_CONSE
   var oG = await me({ action: 'get' });
   check('HQ counts the two as maybe sent, apart from sent and refused', oG.body.sent === WANT.length - 2 && oG.body.failed === 0 && oG.body.unknown === 2, oG.body);
 
-  // THE LAST PERSON IN THE LIST (review 28 Dec, NIT 2): refused or a 503 on the very last one, so nobody is left; the month
-  // must NOT become sent (the press never drops a refused or maybe sent person to finish the month).
+  // THE LAST PERSON IN THE LIST (review 28 Dec, NIT 2; re-pinned round 4, SHOULD R4-1): a 503 on the very last one leaves
+  // that person maybe sent, so the month must NOT become sent. A refusal (a 4xx: Resend never took it) on the very last one
+  // DOES finish the month: everyone was tried, and a refused one must never pin the month (and so HQ) on sending.
   var lf = globalThis.fetch, lastRes = [], lastTo = '', OLD = new Date(Date.now() - 3600000).toISOString();
   for (var lastCode of [429, 503]) {
     meWorld(); await me(GOOD); ENV.MONTHLY_EMAIL_BATCH = '50';
@@ -838,10 +840,13 @@ var VPS_CONSENT_TEXT = K('VPS_CONSENT_TEXT'), VPS_CONSENT_VERSION = K('VPS_CONSE
     globalThis.fetch = function (url, opts) { if (/api\.resend\.com/.test(String(url))) return RS(lastCode, { message: 'no' }); return lf(url, opts); };
     var lp = await me(SEND());
     globalThis.fetch = lf;
-    lastRes.push(lp.status === 200 && lp.body.left === 0 && lp.body.done === false && (lastCode === 503 ? lp.body.unknown === 1 : lp.body.failed === 1)
-      && DB.vp_monthly_emails[0].status === 'sending' && !DB.vp_monthly_emails[0].finished_at && !DB.vp_admin_audit.some(function (a) { return a.action === 'monthly_email_sent'; }));
+    lastRes.push(lastCode === 503
+      ? lp.status === 200 && lp.body.left === 0 && lp.body.done === false && lp.body.unknown === 1
+        && DB.vp_monthly_emails[0].status === 'sending' && !DB.vp_monthly_emails[0].finished_at && !DB.vp_admin_audit.some(function (a) { return a.action === 'monthly_email_sent'; })
+      : lp.status === 200 && lp.body.left === 0 && lp.body.done === true && lp.body.failed === 1
+        && DB.vp_monthly_emails[0].status === 'sent' && !!DB.vp_monthly_emails[0].finished_at && /email is finished/.test(lp.body.error_note || ''));
   }
-  check('the LAST person in the list is refused, or gets a 503: nobody is left, and still the month is NOT marked sent', lastRes.length === 2 && lastRes.every(Boolean), lastRes);
+  check('the LAST person in the list gets a 503: nobody is left, and still the month is NOT marked sent; refused (429) instead: the month IS finished and the note says so', lastRes.length === 2 && lastRes.every(Boolean), lastRes);
   // ...and the owner, having checked Resend's log, marks that one as sent: then the month is finished, nothing sent.
   DB.vp_monthly_email_sends.forEach(function (x) { x.created_at = OLD; });
   var lastN = sent.length;
@@ -850,6 +855,77 @@ var VPS_CONSENT_TEXT = K('VPS_CONSENT_TEXT'), VPS_CONSENT_VERSION = K('VPS_CONSE
     lastM.status === 200 && lastM.body.marked === 1 && sent.length === lastN && DB.vp_monthly_emails[0].status === 'sent' && !!DB.vp_monthly_emails[0].finished_at
     && DB.vp_monthly_emails[0].sent_count === WANT.length && DB.vp_monthly_email_sends.every(function (x) { return x.accepted === true; })
     && DB.vp_admin_audit.some(function (a) { return a.action === 'monthly_email_maybe_marked_sent' && a.detail.emails[0] === lastTo; }), [lastM.body, DB.vp_monthly_emails[0]]);
+
+  // ROUND 4 SHOULD R4-1: A PERMANENTLY REFUSED ADDRESS NEVER PINS THE MONTH. Resend answers 422 for one address EVERY time.
+  // In the middle (Send, Carry on), last of the last batch (batch of 3: Send, Carry on) or already wedged (a month left
+  // sending with nobody to go but one refused): then Retry again and again. The month ends sent and stays sent, a Retry on
+  // it makes no Resend call, takes no claim off and says who was refused; HQ offers no Retry on it; and on the 1st HQ is
+  // shown the NEW month, whose email can be written.
+  var r4f = globalThis.fetch, r4Res = {}, r4Bad = '', r4Calls = 0, hqR4 = hqS3;
+  globalThis.fetch = function (url, opts) {
+    if (/api\.resend\.com/.test(String(url))) {
+      r4Calls++;
+      var to = ''; try { to = String((JSON.parse(opts.body).to || [])[0] || '').toLowerCase(); } catch (e) { to = ''; }
+      if (to && to === r4Bad) return RS(422, { message: 'Invalid `to` field.' });
+    }
+    return r4f(url, opts);
+  };
+  for (var r4Pos of ['middle', 'last', 'wedged']) {
+    meWorld(); await me(GOOD); ENV.MONTHLY_EMAIL_BATCH = r4Pos === 'last' ? '3' : '50';
+    var r4L = (await vpmeRecipients(ENV)).list.map(function (x) { return x.email; });
+    r4Bad = r4Pos === 'middle' ? r4L[2] : r4L[r4L.length - 1];
+    var r4a, r4b;
+    if (r4Pos === 'wedged') {
+      r4L.forEach(function (e, i) { DB.vp_monthly_email_sends.push({ id: 'W' + i, month: MON, email: e, accepted: e !== r4Bad, created_at: OLD, sent_at: OLD }); });
+      DB.vp_monthly_emails[0].status = 'sending'; DB.vp_monthly_emails[0].sent_count = r4L.length - 1;
+      r4a = { body: { done: false } }; r4b = { body: { done: false } };
+    } else {
+      r4a = await me(SEND()); r4b = await me(SEND());
+    }
+    DB.vp_monthly_email_sends.forEach(function (x) { x.created_at = OLD; });
+    var r4Loop = [];
+    for (var ri = 0; ri < 3; ri++) {
+      var c0 = r4Calls, rr = await me(SEND({ action: 'retry' }));
+      DB.vp_monthly_email_sends.forEach(function (x) { x.created_at = OLD; });
+      r4Loop.push({ status: rr.status, done: rr.body.done, note: rr.body.note || rr.body.error_note || '', calls: r4Calls - c0, month: DB.vp_monthly_emails[0].status });
+    }
+    var r4G = await me({ action: 'get' });
+    var r4Html = hqR4.meHtml(r4G.body);
+    var r4Got = toList();
+    VP_FIXED_NOW = Date.UTC(2026, 11, 1, 2, 0, 0);   // Tue 1 Dec 2026, noon in Brisbane
+    var r4Next = await me({ action: 'get' });
+    var r4Save = await me({ action: 'save', subject: 'December news', body: 'Words for December' });
+    VP_FIXED_NOW = Date.UTC(2026, 10, 25, 2, 0, 0);
+    r4Res[r4Pos] = {
+      first: r4Pos === 'wedged' ? true : (r4Pos === 'middle' ? r4a.body.failed === 1 && r4b.body.done === true : r4a.body.done === false && r4b.body.failed === 1 && r4b.body.done === true),
+      // the wedged month is finished by its first Retry (one Resend call, refused again); after that no Retry calls Resend
+      loop: r4Loop.every(function (x, i) { return x.status === 200 && x.done === true && x.month === 'sent' && x.calls === (r4Pos === 'wedged' && i === 0 ? 1 : 0); })
+        && r4Loop.slice(r4Pos === 'wedged' ? 1 : 0).every(function (x) { return x.note.indexOf('Nothing left to send again; 1 refused: ' + r4Bad + '.') === 0; }),
+      claim: DB.vp_monthly_email_sends.filter(function (x) { return x.month === MON && x.email === r4Bad && x.accepted === false; }).length === 1,
+      once: WANT.every(function (e) { return e === r4Bad || r4Got.filter(function (x) { return x === e; }).length === (r4Pos === 'wedged' ? 0 : 1); }) && r4Got.indexOf(r4Bad) < 0,
+      hq: r4G.body.draft.status === 'sent' && r4G.body.failed === 1 && r4Html.indexOf('id="vpmeRetry"') < 0 && r4Html.indexOf('id="vpmeFailed"') >= 0,
+      next: r4Next.body.month === '2026-12' && !r4Next.body.draft && r4Save.status === 200 && DB.vp_monthly_emails.some(function (x) { return x.month === '2026-12' && x.status === 'draft'; }),
+      loopSaw: r4Loop };
+  }
+  globalThis.fetch = r4f;
+  ['middle', 'last', 'wedged'].forEach(function (pos) {
+    var x = r4Res[pos] || {};
+    check('round 4 SHOULD R4-1 (' + pos + '): one address Resend refuses every time (422): the month ends sent, a Retry loop keeps it sent with no Resend call and says "Nothing left to send again; 1 refused: <address>", HQ offers no Retry, and on the 1st HQ shows and saves the NEW month',
+      x.first && x.loop && x.claim && x.once && x.hq && x.next, x);
+  });
+  // CONTROL: an UNKNOWN claim (a 503: maybe sent) still holds the month sending: Retry never touches it, Carry on cannot
+  // finish it, and on the 1st HQ is still shown last month (with the maybe sent to settle).
+  meWorld(); await me(GOOD); ENV.MONTHLY_EMAIL_BATCH = '50';
+  var r4uL = (await vpmeRecipients(ENV)).list.map(function (x) { return x.email; });
+  r4uL.forEach(function (e, i) { DB.vp_monthly_email_sends.push({ id: 'U' + i, month: MON, email: e, accepted: i === 1 ? null : true, created_at: OLD, sent_at: OLD }); });
+  DB.vp_monthly_emails[0].status = 'sending';
+  var r4uN = sent.length, r4uR = await me(SEND({ action: 'retry' })), r4uS = await me(SEND());
+  VP_FIXED_NOW = Date.UTC(2026, 11, 1, 2, 0, 0);
+  var r4uNext = await me({ action: 'get' });
+  VP_FIXED_NOW = Date.UTC(2026, 10, 25, 2, 0, 0);
+  check('round 4 control: an unknown (maybe sent) claim still holds the month sending through Retry and Carry on, sends nobody anything, and on the 1st HQ is still shown last month with it',
+    r4uR.body.retried === 0 && r4uS.body.done === false && DB.vp_monthly_emails[0].status === 'sending' && sent.length === r4uN
+    && r4uNext.body.month === MON && r4uNext.body.unknown === 1, [r4uR.body, r4uS.body, r4uNext.body.month, r4uNext.body.unknown]);
 
   // MAYBE SENT IS SETTLED BY HAND ONLY (review 28 Dec, SHOULD 1): two presses meet a network error, so two are maybe sent.
   // Nothing re-sends them on its own; the owner lists them, checks Resend's log, and settles that exact list with one asked press.
@@ -1020,6 +1096,10 @@ var VPS_CONSENT_TEXT = K('VPS_CONSENT_TEXT'), VPS_CONSENT_VERSION = K('VPS_CONSE
   check('round 3 SHOULD 2: send again with ONLY those two ticked: nobody is sent anything, nothing is taken off, and the note says why',
     csB.status === 200 && csB.body.sent === 0 && csB.body.held === 2 && toList().length === csN + 1 && /^Not sent: those 2 have unsubscribed, bounced or been blocked since/.test(csB.body.note || '')
     && csClaim(cs[0]).length === 1 && csClaim(cs[1]).length === 1, [csB.body, toList().slice(csN)]);
+  var csAud = DB.vp_admin_audit.filter(function (a) { return a.action === 'monthly_email_maybe_sent_again'; });
+  check('round 4 NITs R4-1 and R4-2: that note says how to close the month (mark them as sent), and both send again audits record the kept off ones as held_off (2), never under the batch audit\'s kept_off',
+    /To close the month, mark them as sent: they are not sent it either way\.$/.test(csB.body.note || '') && csAud.length === 2
+    && csAud.every(function (a) { return a.detail.held_off === 2 && !('kept_off' in a.detail); }), [csB.body.note, csAud.map(function (a) { return a.detail; })]);
   // ...and one who unsubscribes DURING the press (after their claim is taken off) is not sent either: the send list is the
   // fresh read of the list, never the addresses the page sent.
   var cl = await mbWorld(1);
@@ -1073,7 +1153,7 @@ var VPS_CONSENT_TEXT = K('VPS_CONSENT_TEXT'), VPS_CONSENT_VERSION = K('VPS_CONSE
   check('a month that is over and never started, or a month still to come, sends nothing', oldD.status === 409 && futD.status === 400 && sent.length === sent0, [oldD.status, futD.status]);
   // Retry only this month or the one before (review round 2, NIT R2-1).
   DB.vp_monthly_emails = [{ id: 'sep', month: '2026-09', subject: 'Old', body: 'Words', status: 'sent', approved_at: '2026-09-02T00:00:00Z', sent_count: 1 },
-                          { id: 'oct', month: '2026-10', subject: 'October news', body: 'Words', status: 'sent', approved_at: '2026-10-02T00:00:00Z', sent_count: 1 }];
+                          { id: 'oct', month: '2026-10', subject: 'October news', body: 'Words', status: 'sending', approved_at: '2026-10-02T00:00:00Z', sent_count: 1 }];   // still sending: Retry on a finished month opens nothing (round 4 R4-1)
   DB.vp_monthly_email_sends = [{ id: 'f9', month: '2026-09', email: 'one@pub.com.au', accepted: false, created_at: '2026-09-02T00:00:00Z' },
                                { id: 'f10', month: '2026-10', email: 'one@pub.com.au', accepted: false, created_at: '2026-10-02T00:00:00Z' }];
   var sent1 = sent.length;
@@ -1153,9 +1233,11 @@ var VPS_CONSENT_TEXT = K('VPS_CONSENT_TEXT'), VPS_CONSENT_VERSION = K('VPS_CONSE
   posts = [];
   var stop4 = await hqT.sendAll(base, function () { return true; }, function (p, b) { posts.push(b); return Promise.resolve({ ok: true, sent: 2, failed: 0, unknown: 1, left: 3, error_note: 'did not answer' }); });
   check('and when the email service did not answer for one (review round 2)', stop4.stopped === true && posts.length === 1 && stop4.note === 'did not answer', [stop4, posts.length]);
-  var withFail = Object.assign({}, base, { sent: 4, failed: 2, left: 0, draft: { subject: 'S', body: 'B', status: 'sent', approved_at: '2026-11-25T02:00:00Z', approved_by: 'Dean', sent_count: 4 } });
-  check('the card says how many went and how many did not, and offers an owner Retry for those', /4 sent/.test(card(withFail)) && /2 did not go/.test(card(withFail)) && /id="vpmeRetry"/.test(card(withFail))
-    && !/id="vpmeRetry"/.test(card(Object.assign({}, withFail, { can_send: false }))) && !/id="vpmeRetry"/.test(card(Object.assign({}, withFail, { failed: 0 }))), card(withFail));
+  var withFail = Object.assign({}, base, { sent: 4, failed: 2, left: 0, draft: { subject: 'S', body: 'B', status: 'sending', approved_at: '2026-11-25T02:00:00Z', approved_by: 'Dean', sent_count: 4 } });
+  var sentFail = Object.assign({}, withFail, { draft: Object.assign({}, withFail.draft, { status: 'sent' }) });
+  check('the card says how many went and how many did not, and offers an owner Retry for those while the month is sending; a finished month offers none (round 4 R4-1) and says it is finished', /4 sent/.test(card(withFail)) && /2 did not go/.test(card(withFail)) && /id="vpmeRetry"/.test(card(withFail))
+    && !/id="vpmeRetry"/.test(card(Object.assign({}, withFail, { can_send: false }))) && !/id="vpmeRetry"/.test(card(Object.assign({}, withFail, { failed: 0 })))
+    && !/id="vpmeRetry"/.test(card(sentFail)) && /2 did not go<\/b> \(the email service refused them; this month's email is finished\)/.test(card(sentFail)), [card(withFail), card(sentFail)]);
   posts = [];
   var rtry = await hqT.sendAll(withFail, function () { return true; }, function (p, b) { posts.push(b); return Promise.resolve({ ok: true, sent: 2, left: 0, done: true }); }, null, 'retry');
   check('Retry asks first and presses retry with the words and the month', rtry.done === true && posts.length === 1 && posts[0].action === 'retry' && posts[0].month === MON && posts[0].confirm === true, posts);

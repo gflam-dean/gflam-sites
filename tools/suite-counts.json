@@ -2352,7 +2352,7 @@
   "counted_by": "lines"
  },
  "tools/test-vp-subscribers.js": {
-  "checks": 220,
+  "checks": 225,
   "counted_by": "lines"
  },
  "tools/test-vp-tonight.js": {

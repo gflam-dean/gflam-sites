@@ -134,14 +134,14 @@
     var info = '<div class="note" style="margin:6px 0 10px">' + meCountText(d)
       + (dr.saved_at ? " Saved by " + esc(dr.saved_by || "") + " " + esc(when(dr.saved_at, true)) + "." : "")
       + (dr.approved_at ? " Approved and sent by " + esc(dr.approved_by || "") + " " + esc(when(dr.approved_at, true)) + ", " + (d.sent != null ? d.sent : (dr.sent_count || 0)) + " sent." : "")
-      + (d.failed ? ' <b id="vpmeFailed">' + d.failed + " did not go</b> (the email service refused them)." : "")
+      + (d.failed ? ' <b id="vpmeFailed">' + d.failed + " did not go</b> (the email service refused them" + (st === "sent" ? "; this month's email is finished" : "") + ")." : "")
       + (d.unknown ? ' <b id="vpmeUnknown">' + d.unknown + " maybe sent</b>: check Resend's log for these before the month ends (the email service did not answer, so they are never sent it again on their own)." : "") + "</div>";
     var canSend = d.on && d.can_send && d.draft && st !== "sent" && d.recipients != null && (d.left || 0) > 0;
     var btns = '<div class="rowbetween" style="gap:8px;flex-wrap:wrap">'
       + (locked ? "" : '<button class="btn ghost" id="vpmeSave">Save draft</button>')
       + '<button class="btn ghost" id="vpmePreview">Preview</button>'
       + (d.on && d.can_send && d.draft && st !== "sent" ? '<button class="btn ghost" id="vpmeTest">Send a test to me</button>' : "")
-      + (d.on && d.can_send && d.failed && d.recipients != null ? '<button class="btn ghost" id="vpmeRetry">Retry the ' + d.failed + " that did not go</button>" : "")
+      + (d.on && d.can_send && d.failed && st !== "sent" && d.recipients != null ? '<button class="btn ghost" id="vpmeRetry">Retry the ' + d.failed + " that did not go</button>" : "")
       + (canSend ? '<button class="btn" id="vpmeSend">' + (st === "sending" ? "Carry on sending (" + d.left + " left)" : "Send to " + d.left + " " + (d.left === 1 ? "person" : "people")) + "</button>" : "")
       + (d.can_send && d.unknown && d.recipients != null && !S.meMaybe ? '<button class="btn ghost" id="vpmeMaybe">Show the ' + d.unknown + " maybe sent</button>" : "")
       + (d.draft && d.on && !d.can_send && st !== "sent" ? '<span class="note" style="margin:0">Only an owner login can send the test or press Send.</span>' : "")
