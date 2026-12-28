@@ -13,8 +13,8 @@ A venue signs in on a phone, tablet or laptop, opens a game, and the venue's TV
 shows the board. Punters scan the QR on the screen and play on their own phones.
 The host runs the night from their device. Nothing needs installing: the TV can use its web browser, or the venueplay TV app on a Google Play TV.
 
-Formats available: 90-ball bingo, musical bingo (song-based bingo), trivia,
-raffles and members draws.
+Formats available: trivia, musical bingo (a music game on a grid, songs instead
+of numbers), 90-ball bingo, raffles and members draws.
 
 ## Who it is for
 
@@ -24,10 +24,17 @@ reason for people to come in on a quiet weeknight.
 
 ## Pricing
 
-$3 per player per month, based on the largest number of players the venue has in
-one night. A venue that goes over its plan pays $2 per extra head; a venue that
-runs three big nights in a row has its plan adjusted to fit, at the normal rate. No lock-in
-contract and no setup fee.
+$3 per player a month, based on the venue's max players per session, or $2.85 a
+player paid annually. All prices are GST inclusive. New venues get a free first
+month, then billing recurs at their rate; cancel any time before the first payment
+and nothing is charged. On a big night extra players are $2 each for that night,
+and the host OKs it on screen first. A venue that runs three big nights in a row
+has its plan adjusted to fit, at the normal rate. No lock-in contract and no setup fee.
+
+Trivia hosts can run their nights on the host plan, billed a month ahead, with
+trivia and musical bingo both included. The venue pays nothing for the host's
+nights, and the host's first month is free, the same as a venue's. The host plan
+price and details: https://venueplay.com.au/hosts
 
 ## What makes it different
 
@@ -45,6 +52,7 @@ contract and no setup fee.
 - Play a quick game: https://venueplay.com.au/quick
 - 60-second trivia (the drink-coaster QR, five questions, no sign-up; venueplay.com.au/here is the short address): https://venueplay.com.au/live-here-now
 - Pricing: https://venueplay.com.au/#offer
+- Host plan (for trivia hosts): https://venueplay.com.au/hosts
 - Contact: https://venueplay.com.au/#contact
 - Support (venues): support@venueplay.com.au; billing: accounts@venueplay.com.au; sales: sales@venueplay.com.au. The support phone is in the Help panel of the venue console, once signed in.
 - Help for venues and players: https://venueplay.com.au/help
