@@ -32531,7 +32531,7 @@ async function vpaSendStaffWelcomeSms(env, mobile, opts) {   // opts.isManager i
         headers: { 'Content-Type': 'application/json', Authorization: basicAuth },
         body: JSON.stringify({
           messages: [{
-            to: mobile,
+            to: toE164,   // the number the opt-out list and the once-a-day claim were asked about, never the raw typing (A12-7)
             message: message,
             sender: env.SMS_SENDER || 'venueplay',
             custom_ref: 'staff-welcome',
@@ -32541,7 +32541,15 @@ async function vpaSendStaffWelcomeSms(env, mobile, opts) {   // opts.isManager i
       });
       const j = res && res.json ? await res.json().catch(() => null) : null;
       const m = j && Array.isArray(j.results) && j.results[0];
+      const st = String((m && m.status) || '').toLowerCase();
       if (m && String(m.status || '').toLowerCase() === 'blocked') await vpaSmsRecordOptOut(env, toE164, null);   // they opted out: never again
+      /* A REFUSED TEXT IS SAID AND FREES THE DAY (audit 28 Dec 2026, A12-7): the result was only read for "blocked", so a refusal
+         went unrecorded and the claim stopped the owner's next press for 24 hours. No answer at all (the catch below) keeps the
+         claim: it may have gone. */
+      else if (res && (!res.ok || (st && st !== 'success'))) {
+        await vpaAudit(env, { actorId: null, label: 'automatic (staff welcome text)' }, 'staff_welcome_sms_failed', 'sms:' + toE164, { to_last3: toE164.slice(-3), status: String(res.status || '') + (st ? ' ' + st : '') });
+        if (mine.id != null) await vpaDelete(env, 'vp_admin_audit', 'id=eq.' + encodeURIComponent(mine.id)).catch(() => null);
+      }
     } finally { clearTimeout(timer); }
   } catch (_) { /* never fail adding someone because a text did not go out */ }
 }

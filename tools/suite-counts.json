@@ -880,7 +880,7 @@
   "counted_by": "lines"
  },
  "tools/test-a12-texts-28dec.js": {
-  "checks": 22,
+  "checks": 26,
   "counted_by": "lines"
  },
  "tools/test-abandoned-lobby.js": {

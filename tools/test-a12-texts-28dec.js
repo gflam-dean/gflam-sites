@@ -2,6 +2,7 @@
    through its REAL router, with a pinned clock.
      A12-5  HQ's sign-in text (now, queued, placeholder) goes 9am to 8pm on the VENUE'S clock, not Brisbane's
      A12-6  a prospect's text goes once per step: a repeat post never texts twice
+     A12-7  the staff welcome text goes to the normalised number; a refused one is recorded and frees the day's claim
    Run from the repo root:  python3 tools/jsc_sandbox.py tools/test-a12-texts-28dec.js */
 var ran = 0, bad = 0; function badCount() { return bad; }
 function check(n, c, saw) { ran++; if (c) print('  ok   ' + n); else { bad++; print('  FAIL ' + n + (saw !== undefined ? '   saw: ' + String(typeof saw === 'string' ? saw : JSON.stringify(saw)).slice(0, 400) : '')); } }
@@ -231,6 +232,23 @@ function queued(o) { return (DB.vp_signin_texts || []).filter(function (x) { ret
   check('the claim cannot be written: held, no text', r.status === 503 && r.body.held === true && TEXTS.length === t0, r);
   r = await NS(U3, { step: 'day3' });
   check('...and it goes on the next try', r.status === 200 && TEXTS.length === t0 + 1, r);
+  section('A12-7. The staff welcome text goes to the normalised number, and a failure is not silent');
+  fresh();
+  at(bne(2026, 12, 22, 10, 0));
+  var SE = ENV; t0 = TEXTS.length;
+  await vpaSendStaffWelcomeSms(SE, '(04) 1234 5678', { venueName: 'The Royal Hotel', slug: 'x' });
+  check('typed "(04) 1234 5678": the provider is given +61412345678', TEXTS.length === t0 + 1 && TEXTS[t0].to === '+61412345678', TEXTS[t0] && TEXTS[t0].to);
+  MM_ANSWER = 'refuse'; t0 = TEXTS.length;
+  await vpaSendStaffWelcomeSms(SE, '0423 456 789', { venueName: 'The Royal Hotel' });
+  MM_ANSWER = 'ok';
+  check('refused by the provider: recorded as failed, the day\'s claim freed', DB.vp_admin_audit.some(function (a) { return a.action === 'staff_welcome_sms_failed' && a.target === 'sms:+61423456789'; }) && !DB.vp_admin_audit.some(function (a) { return a.action === 'staff_welcome_sms' && a.target === 'sms:+61423456789'; }), DB.vp_admin_audit);
+  await vpaSendStaffWelcomeSms(SE, '0423 456 789', { venueName: 'The Royal Hotel' });
+  check('...so the owner\'s next press texts them', TEXTS.length === t0 + 2, TEXTS.length - t0);
+  MM_ANSWER = 'lost'; t0 = TEXTS.length;
+  await vpaSendStaffWelcomeSms(SE, '0434 567 890', { venueName: 'The Royal Hotel' });
+  MM_ANSWER = 'ok';
+  await vpaSendStaffWelcomeSms(SE, '0434 567 890', { venueName: 'The Royal Hotel' });
+  check('no answer from the provider (it may have gone): the claim stays, no second text that day', TEXTS.length === t0 + 1, TEXTS.length - t0);
   unpin();
 
   if (badCount()) throw new Error('A12 texts: ' + badCount() + ' of ' + ran + ' failed');
