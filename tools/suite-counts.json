@@ -3830,5 +3830,9 @@
  "tools/test-checkout-neutral-28dec.js": {
   "checks": 45,
   "counted_by": "lines"
+ },
+ "tools/test-receipt-once-a12.js": {
+  "checks": 21,
+  "counted_by": "lines"
  }
 }
