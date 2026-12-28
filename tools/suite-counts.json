@@ -1804,7 +1804,7 @@
   "counted_by": "lines"
  },
  "tools/test-quick-start.js": {
-  "checks": 63,
+  "checks": 68,
   "counted_by": "lines"
  },
  "tools/test-quick-signup-warnings.js": {

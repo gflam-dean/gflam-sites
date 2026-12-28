@@ -60244,6 +60244,18 @@ MUTATIONS = [
      '#st-held-signin[hidden]{display:none}',
      '',
      'A9 S4: the Sign in button shows on every held sign-up'),
+    ('test-quick-start.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '  } catch (e) { return false; }   // A9 S6',
+     '  } catch (e) { return true; }   // A9 S6',
+     'A9 S6: a dropped "asked before?" read says thanks and files no ticket'),
+    ('test-quick-start.js', 'venueplay/app/play-quick.html',
+     'if(infoBusy) return; infoBusy=true;',
+     'infoBusy=true;',
+     'A9 S6: two quick taps on More info send two requests'),
+    ('test-quick-start.js', 'venueplay/app/play-quick.html',
+     '      done(); $("qpErr").textContent="We could not pass that on just then. Please try again."; $("qpErr").classList.add("show");',
+     '      done();',
+     'A9 S6: offline, a tap on More info shows nothing'),
 ]
 
 

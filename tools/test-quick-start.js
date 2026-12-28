@@ -247,6 +247,33 @@ async function main() {
   var steal = await call('/quick/more-info', { venue_id: vid }, AS(other.owner));
   check('another venue\'s owner cannot raise it', steal.status === 400 || steal.status === 403, steal);
 
+  /* A9 S6 (desk breaker 28 Dec 2026): a read of "asked before?" that drops must not answer "thanks" with no ticket. */
+  DB.vp_admin_audit = DB.vp_admin_audit.filter(function (r) { return r.action !== 'quick_more_info'; });
+  var f6 = globalThis.fetch, t6 = tickets().length;
+  globalThis.fetch = function (url, o) { if (/vp_admin_audit\?.*quick_more_info/.test(String(url)) && (!o || !o.method || o.method === 'GET')) return Promise.reject(new TypeError('network')); return f6(url, o); };
+  var mi6 = await call('/quick/more-info', { venue_id: vid, game: 'trivia' }, AS(owner));
+  globalThis.fetch = f6;
+  check('the "asked before?" read drops: the ticket is still filed, never a thank you for nothing', mi6.status === 200 && tickets().length === t6 + 1, [mi6, tickets().length, t6]);
+
+  /* The page: the real click handler, lifted from play-quick.html. */
+  var QP = readFile('venueplay/app/play-quick.html');
+  var h6 = /  (var infoBusy[^\n]*\n  )?\$\("qpInfo"\)\.addEventListener\("click", [\s\S]*?\n  \}\);\n/.exec(QP);
+  function moreInfoPage(answers) {
+    var els = {}, posts = [], click = null, shown = [];
+    function $(id) { if (!els[id]) els[id] = { id: id, hidden: false, disabled: false, textContent: '', classList: { add: function () { shown.push(id); }, remove: function () {} }, addEventListener: function (n, fn) { click = fn; } }; return els[id]; }
+    var bill = function (p) { posts.push(p); var a = answers.shift(); return a === 'offline' ? Promise.reject(new TypeError('offline')) : a === 'slow' ? new Promise(function () {}) : Promise.resolve(a); };
+    new Function('$', 'bill', 'qtrack', 'S', h6[0])($, bill, function () {}, { venueId: 'v1' });
+    return { els: els, posts: posts, tap: function () { click(); }, shown: shown };
+  }
+  var P1 = moreInfoPage(['slow', 'slow']); P1.tap(); P1.tap();
+  check('two quick taps on More info send ONE request, and the button is off while it is out', P1.posts.length === 1 && P1.els.qpInfo.disabled === true, [P1.posts.length, P1.els.qpInfo.disabled]);
+  var P2 = moreInfoPage(['offline', { ok: true, words: 'Thanks.' }]); P2.tap(); await null; await null; await null;
+  check('no connection: the try-again words show and the button comes back', P2.els.qpErr && /Please try again/.test(P2.els.qpErr.textContent) && P2.shown.indexOf('qpErr') >= 0 && P2.els.qpInfo.disabled === false, P2.els.qpErr && P2.els.qpErr.textContent);
+  P2.tap(); await null; await null; await null;
+  check('and the next tap goes through', P2.posts.length === 2 && P2.els.qpThanks.hidden === false && P2.els.qpThanksWords.textContent === 'Thanks.', P2.posts.length);
+  var P3 = moreInfoPage([{ error: 'We could not pass that on just then. Please try again.' }, 'slow']); P3.tap(); await null; await null; await null; P3.tap();
+  check('a refusal from the Worker leaves the button working', P3.posts.length === 2, P3.posts.length);
+
   section('8. The card gate (one constant) and the email helpers');
   check('a placeholder is not a real email', vpqRealEmail('m412345678.ab12@phone.venueplay.com.au') === null && vpqRealEmail('') === null && vpqRealEmail('a@b.com.au') === 'a@b.com.au');
   check('with the gate off (the default) the card goes straight to Stripe', vpqCardGate('') === null);

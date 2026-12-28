@@ -7215,7 +7215,7 @@ async function vpqMoreInfoBefore(env, venueId) {
   try {
     const rows = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + venueId) + '&action=eq.quick_more_info&select=id&limit=1');
     return !!(rows && rows.length);
-  } catch (e) { return true; }
+  } catch (e) { return false; }   // A9 S6: a read that drops files the ticket (a rare second one beats a lost lead)
 }
 
 /* THE EMAIL STRIPE ASKED FOR (INBOX 412 UPDATE 7; changed after the security review of 15 Nov 2026). Nobody has proven they own
