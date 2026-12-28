@@ -1290,8 +1290,11 @@ async function handleCheckout(request, env, json) {
      whatever a stranger typed: the comp, invoice and card answers each named the venue on that login and said how it pays
      ("on us", "paid by invoice", "billing set up"), so anyone could look up a venue manager's address and learn the pub and
      its plan. Now a comp, an invoiced, a no-card, a held and a live account all get the same words, the same 409 and the
-     same two fields, and no extra lookup runs for one kind and not another. What to do next is on their Account page
-     after sign-in; hello@ is the way out for a different venue or a moved pub. Nothing is written and Stripe is never asked. */
+     same two fields; the held-prospect lookup the no-card answer used to make is gone. What to do next is on their Account
+     page after sign-in; hello@ is the way out for a different venue or a moved pub. Nothing is written and no Checkout is made.
+     NOT YET TIMING-EVEN (review 28 Dec 2026, S-1): a CANCELLED account with a Stripe customer still costs one extra database
+     read (payment_disputed) and one Stripe call (vpbOwingBills) in the loop above, so it can answer later than the others. The
+     body is the same; the time is not. Follow-up row: run those two checks only after a sign-in, or for every email alike. */
   if (noCard || live) {
     return json({ error: VPA_ACCOUNT_NEUTRAL, existing_account: true }, 409);
   }

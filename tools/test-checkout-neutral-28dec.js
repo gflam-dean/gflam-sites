@@ -5,7 +5,9 @@
    (Royal Hotel)", and a no-card prospect got its own words plus a no_card field. The email and mobile were checked only in
    the browser ("@" and "call me maybe" got a lead row and a Stripe customer).
    Now: every existing-account kind gets VPA_ACCOUNT_NEUTRAL, 409, exactly { error, existing_account: true }; no venue name;
-   no Stripe call or extra lookup for one kind and not another; a new email still gets its Checkout; a bad email or mobile is
+   no Stripe call or prospect read for the comp, invoice, no-card, held and live kinds (a CANCELLED account with a Stripe
+   customer still makes one audit read and one Stripe bill check: review S-1, follow-up row; its body is still the same);
+   a new email still gets its Checkout; a bad email or mobile is
    refused 400 before any lookup or write, by the same rules /start and the host sign-up use (vpaSignupEmailOk,
    vpaNormaliseMobileAU + vpaIsAuMobileE164). The card sign-up pages show a Sign in link under the words.
 
