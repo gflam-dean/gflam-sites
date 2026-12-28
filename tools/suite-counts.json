@@ -1015,6 +1015,10 @@
   "checks": 110,
   "counted_by": "lines"
  },
+ "tools/test-bingo-old-device-29dec.js": {
+  "checks": 67,
+  "counted_by": "lines"
+ },
  "tools/test-bingo-tab-15-oct.js": {
   "checks": 71,
   "counted_by": "lines"
@@ -1188,7 +1192,7 @@
   "counted_by": "lines"
  },
  "tools/test-tapguard-bingo-musical.js": {
-  "checks": 117,
+  "checks": 122,
   "counted_by": "lines"
  },
  "tools/test-unsub-plain-note-494.js": {
@@ -1777,6 +1781,10 @@
  },
  "tools/test-pr-tapguard.js": {
   "checks": 25,
+  "counted_by": "lines"
+ },
+ "tools/test-pr-timers-29dec.js": {
+  "checks": 13,
   "counted_by": "lines"
  },
  "tools/test-praffle-one-winner.js": {

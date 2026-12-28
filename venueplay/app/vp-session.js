@@ -867,6 +867,13 @@
       }).then(function (res) { return (res && res.status < 500) ? 1 : 0; });
     }).catch(function () { return 0; });
   }
+  /* THIS DEVICE NO LONGER RUNS THAT NIGHT (audit 28 Dec 2026, B9): another device took it over. Forgotten here, never closed, so
+     signing out on the device that was replaced does not end the live night. The device that runs it holds its own record. */
+  function forgetSession(id) {
+    if (!id) return;
+    delete _mine[id];
+    writeOpenSessions(readOpenSessions().filter(function (r) { return r.id !== id; }));
+  }
   // Drain closes that failed earlier. Only touches records already flagged `closing`, so a night
   // the host is still running is never closed out from under them.
   function retryPendingCloses() {
@@ -1972,6 +1979,7 @@
     termsForCardAnswer: termsForCardAnswer,   // a group's card waits on every venue's tick: that venue's Terms card (18 Nov 2026)
     closeOpenSessions: closeOpenSessions,
     closeSession: closeSession,
+    forgetSession: forgetSession,
     retryPendingCloses: retryPendingCloses,
     enforceShift: enforceShift,
     guardShift: guardShift,

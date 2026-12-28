@@ -1009,6 +1009,7 @@
   function oneTabOn(){ return !!(window.VP_ONETAB && VP_ONETAB.available && VP_ONETAB.available()); }
   function oneTabKey(){ var v=(__ctx&&__ctx.venue&&__ctx.venue.id)||""; return "bingo:"+(v||G.code||""); }
   function standingDown(){
+    if(G._oursAsk) return true;   // the host is being asked whether this device still runs the game (askStillOurs): the room hears nothing
     if(!window.VP_ONETAB) return false;
     return !VP_ONETAB.live() || (oneTabOn() && VP_ONETAB.state()==="asking");
   }
@@ -1819,7 +1820,7 @@
     var now = Date.now();
     if(now - _lastReassert < 1200) return;
     _lastReassert = now;
-    reassertToTv();
+    ifStillOurs(function(){ if(subscribed) reassertToTv(); });   // not connected yet (a tablet waking up): the reconnect says it, and asks first
   }
   window.addEventListener("pageshow", reassertOnReturn);
   document.addEventListener("visibilitychange", function(){
@@ -1828,10 +1829,11 @@
 
   window.addEventListener("pagehide", function(){
     if(G.idx>=0 && !G.won) return;                        // a round is being played
+    if(!gameOpenHere()) return;                           // nothing of this device is on the TV (it let go, or never opened a game)
     try{ rawSend({ t:"to_ads" }); }catch(e){}
   });
 
-  function releaseRoom(){ try{ if(subscribed && ch){ rawSend({ t:"idle" }); } }catch(e){} }
+  function releaseRoom(){ try{ if(subscribed && ch && gameOpenHere()){ rawSend({ t:"idle" }); } }catch(e){} }
   /* THE SHIFT TIMER LIVES IN vp-session.js. This console had its own copy and it
      shadowed the shared one, which is the only place three things happen:
 
@@ -2303,6 +2305,7 @@
           seenN:G.seenN||{},   // so a console reload does not reopen the door to a played-back message
           claims:G.claims, claimIdx:G.claimIdx, lastWins:G.lastWins, won:G.won,
           reportId:G.reportId,
+          oursKept:G.oursKept||null,   // "Keep playing here" was the answer for this draw (askStillOurs)
           drawId:G.drawId||null, drawMode:G.drawMode||"local",
           dealMode:G.dealMode||"server", dealWhy:G.dealWhy||"",   // a game dealt by this tablet in an outage stays that way
           claimLog:G.claimLog||[],   // decisions not yet on the server's record
@@ -2335,14 +2338,67 @@
   function resumeAfterClaim(){
     if(subscribed){
       send({ t:"host_here" });
-      reassertToTv();
-      if(gameOpenHere()) send({ t:"rollcall" });
+      ifStillOurs(function(){ reassertToTv(); if(gameOpenHere()) send({ t:"rollcall" }); });
     }
     landAfterConnect();
     renderConsole();
     syncNextBtn();
   }
   function oneTabNoticeOpts(){ return { back:"Back to the games menu", onBack:function(){ _hostPicked=false; showGameSelect(); } }; }
+  /* THE DEVICE THAT WAS REPLACED LETS GO (audit 28 Dec 2026, B8 and B9). When a second device opens the lobby and starts, the server
+     finishes the first one's draw, and the first one never asked. Reloaded, woken or reconnected, it put its dead game back on the
+     TV and dealt every phone its old ticket; End game on it sent the room away and closed the night under the live game.
+     So before this console speaks for a running game, or ends one, it asks whether that game's draw is still open:
+     /host/bingo/deal with no hands deals nobody and only answers that (409 = finished). No answer in OURS_ASK_MS is never a no:
+     everything goes on as before (a room never waits on a server). A game with no draw on the server, and one finished here
+     (G.won: its draw is finished too, so the answer says nothing), are not asked about.
+     "FINISHED" IS NOT PROOF OF ANOTHER DEVICE (review 29 Dec 2026, MUST 1): a slow draw open landing after the page opened a
+     second one, the 3 am sweep and a sign-out elsewhere all finish the draw of a game this device is still running. So nothing
+     is ever wiped on it: the host is asked (askStillOurs). */
+  var OURS_ASK_MS=3000, _oursOk={ id:"", at:0 }, _oursWait=null, _oursFor="";
+  function askDraw(id){   // resolves "open", "finished" or "" (could not tell); never rejects, never later than OURS_ASK_MS
+    return new Promise(function(done){
+      if(!id || !(window.VP && VP.gameApiCall)){ done(""); return; }
+      setTimeout(function(){ done(""); }, OURS_ASK_MS);
+      VP.gameApiCall("/host/bingo/deal", { draw_id:id, hands:[] }, OURS_ASK_MS).then(function(r){
+        done(r && r.status===200 ? "open" : (r && r.status===409 ? "finished" : ""));
+      }, function(){ done(""); });
+    }).then(function(v){ if(v!=="finished") _oursOk={ id:id, at:Date.now() }; return v; });
+  }
+  /* fn runs at once when there is nothing to ask, or the last answer is under freshMs old (2 s if not given). */
+  function ifStillOurs(fn, freshMs){
+    var id=G.drawId;
+    if(G._oursAsk) return;   // the host is being asked right now
+    if(G.status!=="running" || G.won || !id || G.oursKept===id || standingDown() || (_oursOk.id===id && Date.now()-_oursOk.at<(freshMs||2000))){ fn(); return; }
+    if(!_oursWait || _oursFor!==id){ _oursFor=id; _oursWait=askDraw(id).then(function(v){ _oursWait=null; return v; }); }
+    _oursWait.then(function(v){
+      if(G.status!=="running" || G._oursAsk) return;   // let go, ended, or already asking the host
+      if(v==="finished" && G.drawId===id && !G.won && window.vpAsk) askStillOurs(id); else fn();
+    });
+  }
+  /* Quiet until answered (standingDown), the save kept. "Keep playing here" stops the question for this game, reloads included. */
+  function askStillOurs(id){
+    var at=Date.now();
+    G._oursAsk=true; G._endWait=0; G._endAsked=0; endArmReset();
+    window.vpAsk("Is this device still running the bingo?\n\nThe game on this device may have been taken over by another device, or the night may have been closed. If another device is running the bingo now, tap Let go: nothing changes on the TV or the phones. If this is the device running it, tap Keep playing here.",
+      { yes:"Let go", no:"Keep playing here", focusNo:true, id:"vpStillOurs" }).then(function(go){
+      if(Date.now()-at<END_BOUNCE_MS){ askStillOurs(id); return; }   // it came up under a tap meant for something else
+      G._oursAsk=false;
+      if(go && G.status==="running" && G.drawId===id && !G.won){ leaveDeadGame(); return; }
+      G.oursKept=id; saveGame(); renderConsole(); syncNextBtn();
+      if(subscribed){ reassertToTv(); if(gameOpenHere()) send({ t:"rollcall" }); }   // asked and answered
+    });
+  }
+  function leaveDeadGame(){
+    clearCallGuards();
+    if(G.sessionId && window.VP && VP.forgetSession) VP.forgetSession(G.sessionId);   // or signing out here would close the live night
+    G.status="setup"; G.sessionId=null; G.joinCode=null; G.drawId=null; G.reportId=null; G.undo=null; G.halt=null;
+    G.claims=[]; G.claimIdx=-1; G.lastWins=[]; G.won=false; G.callerWin=null; G.draw=[]; G.idx=-1; G.called={};
+    endArmReset();
+    saveGame(); renderConsole(); syncNextBtn();
+    if(window.VP_ONETAB) VP_ONETAB.release(oneTabKey());
+    hostError("This device has let go of the bingo. Nothing changed on the TV or the phones. To run the bingo from here again, tap Open lobby.", "gone");
+  }
   function restoreGame(code){
     try{
       var raw=localStorage.getItem(gameKey(code));
@@ -2430,7 +2486,7 @@
       /* The server draw this game is riding. A save from before 8 Sep 2026 has none, and a game
          with no server draw is a tablet-called game: there is nothing to ask and nothing to
          record to, so it finishes the way it started. */
-      G.drawId=s.drawId||null;
+      G.drawId=s.drawId||null; G.oursKept=s.oursKept||null;
       G.drawMode=(s.drawMode==="server" && G.drawId) ? "server" : "local";
       G.dealMode=(s.dealMode==="tablet") ? "tablet" : "server"; G.dealWhy=s.dealWhy||"";
       G.claimLog=Array.isArray(s.claimLog)?s.claimLog:[];
@@ -2564,7 +2620,7 @@
     // caller:true opens the record as a physical draw (the Worker refuses to hand out a ball on it).
     G.drawOpening=VP.gameApiCall("/host/bingo/draw", G.caller ? { venue_id:v.id, session_id:G.sessionId||null, caller:true } : { venue_id:v.id, session_id:G.sessionId||null }, DRAW_CALL_MS)
       .then(function(r){
-        if(r && r.status===200 && r.json && r.json.draw_id){ G.drawId=r.json.draw_id; saveGame(); (typeof showRoundPin==="function" && showRoundPin()); }
+        if(r && r.status===200 && r.json && r.json.draw_id){ G.drawId=r.json.draw_id; _oursOk={ id:G.drawId, at:Date.now() }; saveGame(); (typeof showRoundPin==="function" && showRoundPin()); }
         else if(pubTermsAnswer(r)){ pubTermsUndo(r.json); }   // the pub's tick first: back to the setup, never a halt (S3)
         else if(isRefusal(r)){ G.drawRefused=true; serverRefused(r, "draw"); }
         else goLocalDraw("draw open answered "+(r&&r.status));
@@ -3462,6 +3518,7 @@
     G.prize=_p; notePrize(G.pattern, G.prize);
     G.defaultCards=clampCards($("cardsSel").value);
     G.caller=callerChosen();
+    clearHostErrorIf("gone");   // this device has the room again
     G.status="lobby"; G.won=false; G.claims=[]; G.claimIdx=-1; G.lastWins=[];
     nightReset();
     send({ t:"mode", mode:"bingo", caller:!!G.caller });   // TV switches from ads to the join screen (on a real-balls night, the board)
@@ -4227,16 +4284,23 @@
   /* The same for the claim-waiting arming ("Tap again to end without checking", endGame below; touch run 2, 28 Dec 2026): Play on or
      Confirm winner in between took the claim away and the label stayed, armed, for up to 15 s. */
   function endArmOther(e){
-    if(!G._endArmed && !G._endAsked) return;
+    if(!G._endArmed && !G._endAsked && !G._endWait) return;
     var t=e && e.target;
     if(t && t.closest && t.closest("#endGameBtn")) return;
-    G._endAsked=0;
+    G._endAsked=0; G._endWait=0;   // and calls off a second tap that is waiting for the server (review 29 Dec 2026, SHOULD 1)
     endArmReset();
   }
   document.addEventListener("click", endArmOther, true);
   function tapEndGame(){
-    if(G.claims && G.claims.length && !G.won){ endGame(); return; }
     var now=Date.now();
+    if(G._endWait && now-G._endWait<OURS_ASK_MS) return;   // the second tap is waiting for the server's word
+    /* THE FIRST TAP ASKS whether this is still the room's game (audit B9), so the answer is in before the second. */
+    if(!G._endArmed && !G._endAsked) ifStillOurs(function(){});
+    if(G.claims && G.claims.length && !G.won){
+      if(!G._endAsked){ endGame(); return; }
+      if(now-G._endAsked<END_BOUNCE_MS) return;   // a double tap is one tap, by when the FINGER tapped: endGame() looks after the answer (review 29 Dec 2026, MUST 2)
+      endIfOurs(); return;
+    }
     if(!G._endArmed || (now-G._endArmed)>END_ARM_MS){
       G._endArmed=now;
       var b=$("endGameBtn"); if(b) b.textContent="Tap again to end game";
@@ -4246,7 +4310,16 @@
     }
     if((now-G._endArmed)<END_BOUNCE_MS) return;
     endArmReset();
-    endGame();
+    endIfOurs();
+  }
+  function endIfOurs(){
+    var n=Date.now(), b=$("endGameBtn");
+    G._endWait=n; clearTimeout(G._endBtnT);
+    if(b) b.textContent="Ending...";
+    ifStillOurs(function(){
+      if(G._endWait!==n) return;   // another tap called it off
+      G._endWait=0; endArmReset(); endGame();
+    }, END_ARM_MS);
   }
   function endGame(){
     if(G.undo) undoNewGame(true);   // a new game with nothing called never happened: end the last real one
@@ -4577,7 +4650,7 @@
     var gen=G.gen;
     var p=VP.gameApiCall("/host/bingo/draw", { venue_id:v.id, session_id:G.sessionId||null, caller:true }, DRAW_CALL_MS).then(function(r){
       if(gen!==G.gen) return;
-      if(r && r.status===200 && r.json && r.json.draw_id){ G.drawId=r.json.draw_id; saveGame(); (typeof showRoundPin==="function" && showRoundPin()); }
+      if(r && r.status===200 && r.json && r.json.draw_id){ G.drawId=r.json.draw_id; _oursOk={ id:G.drawId, at:Date.now() }; saveGame(); (typeof showRoundPin==="function" && showRoundPin()); }
       else if(pubTermsAnswer(r)){ pubTermsUndo(r.json); }
       else if(isRefusal(r)){ G.drawRefused=true; serverRefused(r, "draw"); }
     }, function(){});
@@ -4969,6 +5042,7 @@
   function onPhoneMsg(m){
     if(!m||!m.t) return;
     if(m.t==="tv_here"){ tvHere(m); return; }
+    if(m.t==="ball"){ ifStillOurs(function(){}, 20000); return; }   // another console is calling numbers in this room: is this game still the one?
     if(m.t==="join"){
       // Shape-check the id itself. randId() mints these, so anything else is not a real phone and
       // has no business becoming a DOM attribute or a localStorage key.
@@ -5192,8 +5266,7 @@
               send({ t:"host_here" });
               flushQueue();
               connQuiet(); try{document.documentElement.setAttribute("data-vp-transport","room");console.log("[venueplay] transport: "+"room");}catch(e){};
-              reassertToTv();
-              if(gameOpenHere()) send({ t:"rollcall" });   // a console in setup has nobody to call back (14 Oct)
+              ifStillOurs(function(){ reassertToTv(); if(gameOpenHere()) send({ t:"rollcall" }); });   // a console in setup has nobody to call back (14 Oct)
               /* ONE EAR ON THE OLD ROAD. A TV or phones still on Supabase (open since before the
                  switch, or gone back on their own) cannot hear this room. Say host_here there once,
                  stamped rw so no other ear takes it for a peer; an old TV answers tv_here, old phones
@@ -5229,13 +5302,12 @@
         flushQueue();
         // the TV runs on its own screen; the host console is ready to go regardless
         connQuiet();
-        reassertToTv();
         // roll call: ask every joined phone to re-announce so we rebuild seats and
         // re-deal the current card. players answer with a join; we answer that join with
         // card/state (never another roll call), so the exchange terminates and cannot loop.
         // Only with a game open here: a second tablet merely OPENING the bingo screen called every
         // phone in another tablet's live game back to itself (break test, 14 Oct 2026).
-        if(gameOpenHere()) send({ t:"rollcall" });
+        ifStillOurs(function(){ reassertToTv(); if(gameOpenHere()) send({ t:"rollcall" }); });
       } else if(status==="CHANNEL_ERROR"||status==="TIMED_OUT"||status==="CLOSED"){
         /* subscribed WAS NEVER RESET HERE. It said "Reconnecting" on screen and then
            kept calling ch.send() into a dead socket, so every ball, every claim
@@ -5520,6 +5592,8 @@
      vp-ask prompt; and FOLLOW buttons (swallowed inside a window, never start one): the 1 to 90 grid (a caller calls fast) and Undo
      (review 28 Dec SHOULD 2: Undo then the right number straight away must count; Undo's own double tap is callerUndoTap's
      bounce). NOT here: New game / End game (their own two steps).
+     The takeover question (vpTakeover, "Open the lobby here") is QUIET and Close lobby and Download draw record FOLLOW: on an iPad
+     Close lobby is right under that button, so a double tap opened the lobby and closed it (audit 28 Dec 2026, B10).
      tapStep: the step the console is on, so a swap the words do not show (cwCheck to cwNext is a class) still counts. No ball in it:
      a caller taps a number and then Winner! straight away. The GAME in it is G.startedAt, set inside the tap that starts or makes
      a new game, never the draw id (review 28 Dec MUST 1: the id lands from the network after the start tap's repaint, so the
@@ -5530,7 +5604,7 @@
     for(var i=0;i<cl.length;i++) c.push(((cl[i]&&cl[i].pid)||"")+"/"+((cl[i]&&cl[i].seq)||0));
     return G.status+":"+(G.startedAt||"")+":"+c.join(",")+":"+((G.lastWins||[]).length)+":"+(G.callerWin ? G.callerWin.step : "")+":"+(G.won?1:0);
   }
-  if(window.VPTapGuard) G.tapGuard=VPTapGuard.install(document, ["startBar","claimQueue","callerWinBar","callerWinBtn"], { moment:tapStep, quiet:["nextBtn","vpAsk"], follow:["callerGrid","callerUndoBtn"] });
+  if(window.VPTapGuard) G.tapGuard=VPTapGuard.install(document, ["startBar","claimQueue","callerWinBar","callerWinBtn"], { moment:tapStep, quiet:["nextBtn","vpAsk","vpTakeover"], follow:["callerGrid","callerUndoBtn","cancelLobbyBtn","downloadRecordBtn"] });
 
   // ================= INIT =================
   openSignInStep();   // always the mobile and a text code first; the email code is only the "Code not arriving?" fallback
