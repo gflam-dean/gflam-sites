@@ -591,6 +591,10 @@
   "checks": 224,
   "counted_by": "lines"
  },
+ "tools/pr-tapguard-in-chrome.test.py": {
+  "checks": 46,
+  "counted_by": "lines"
+ },
  "tools/quick-demo-in-chrome.test.py": {
   "checks": 104,
   "counted_by": "lines"
@@ -1741,6 +1745,10 @@
  },
  "tools/test-pr-round.js": {
   "checks": 20,
+  "counted_by": "lines"
+ },
+ "tools/test-pr-tapguard.js": {
+  "checks": 25,
   "counted_by": "lines"
  },
  "tools/test-praffle-one-winner.js": {

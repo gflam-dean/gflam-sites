@@ -189,7 +189,7 @@ show('a tap after 4.6 s needs arming again: it arms, it does not reveal', ab.tex
 /* ---- 3. the console loads it ---- */
 print('\n3. the trivia console installs it');
 show('trivia/host.html loads /app/vp-tapguard.js', /<script src="\/app\/vp-tapguard\.js"><\/script>/.test(HOST));
-show('trivia/host.html installs the guard on #runBody and #startBar, with the step it is on (status, game, question seq) as its moment', /if\(window\.VPTapGuard\) G\.tapGuard=VPTapGuard\.install\(document, \["runBody","startBar"\], \{ moment:function\(\)\{ return G\.status\+":"\+\(G\.gameId\|\|""\)\+":"\+\(\(G\.current && G\.current\.qseq\)\|\|0\); \} \}\)/.test(HOST));
+show('trivia/host.html installs the guard on #runBody and #startBar, with the step it is on (tapMoment: status, game, question seq; Punters Reckon adds its round and board) as its moment', /if\(window\.VPTapGuard\) G\.tapGuard=VPTapGuard\.install\(document, \["runBody","startBar"\], \{ moment:tapMoment \}\)/.test(HOST) && /var k=G\.status\+":"\+\(G\.gameId\|\|""\)\+":"\+\(\(G\.current && G\.current\.qseq\)\|\|0\);/.test(HOST));
 show('vp-tapguard.js skips the press and hold (.vp-press)', /classList\.contains\("vp-press"\)\) return;/.test(GUARD));
 show('vp-tapguard.js listens in the capture phase and swallows the whole click', /doc\.addEventListener\("click", function \(e\) \{[\s\S]*?e\.preventDefault\(\); e\.stopImmediatePropagation\(\);\s*\}, true\);/.test(GUARD));
 show('the main buttons do not wait on a double-tap zoom (touch-action:manipulation), the hold keeps touch-action:none', /#runBody button:not\(\.vp-press\),#startBar button\{touch-action:manipulation\}/.test(HOST) && /\.btn\.vp-press\{[^}]*touch-action:none/.test(HOST));
