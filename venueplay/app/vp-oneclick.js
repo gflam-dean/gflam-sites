@@ -134,10 +134,9 @@
       busy = false; btn.disabled = false; btn.textContent = "Open my venueplay";
       msg.textContent = words || "We couldn't reach venueplay just then. Tap again.";
     }
-    btn.addEventListener("click", function () {
-      if (busy) return;   // one request per tap; the Worker refuses a second use anyway
-      busy = true; btn.disabled = true; btn.textContent = "Opening..."; msg.textContent = "";
-      (held ? Promise.resolve(held) : w.fetch(API + "/auth/one-click", { method: "POST", headers: { "Content-Type": "application/json" },
+    function signIn() {
+      var wasHeld = !!held;
+      return (held ? Promise.resolve(held) : w.fetch(API + "/auth/one-click", { method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ t: got.t }) })
         .then(function (res) {
           if (res.status === 429) { return { busy: true }; }
@@ -153,7 +152,13 @@
             .then(function (r) {
               var er = r && r.error;
               if (er && (er.name === "AuthRetryableFetchError" || er.status === 0 || er.status >= 500 || er.status === 429)) { tapAgain(); return; }
-              if (!r || r.error || !r.data || !r.data.session) { held = null; showGone(); return; }
+              if (!r || r.error || !r.data || !r.data.session) {
+                held = null;
+                /* A HELD HASH REFUSED (28 Dec 2026): Auth took it and the answer was lost. The emailed link is still good while
+                   their details are not in, so post it once more; the Worker says if it really is spent. */
+                if (wasHeld) return signIn();
+                showGone(); return;
+              }
               try { ls.setItem("vpShiftStart", String(Date.now())); } catch (e) {}   // a fresh 4h shift starts now
               try { if (d.venue_id) ls.setItem("vpCurrentVenue", String(d.venue_id)); ls.removeItem("vpVenuePick"); } catch (e) {}
               /* The try-it demo, if they chose it on the done screen in the last 30 minutes (/app/vp-try-slot.js);
@@ -161,7 +166,12 @@
               w.location.replace((w.VPTrySlot && w.VPTrySlot.nextAfterSignIn) ? w.VPTrySlot.nextAfterSignIn(ls) : "/app/");
             });
           });
-        })
+        });
+    }
+    btn.addEventListener("click", function () {
+      if (busy) return;   // one request per tap; the Worker refuses a second use anyway
+      busy = true; btn.disabled = true; btn.textContent = "Opening..."; msg.textContent = "";
+      signIn()
         .catch(function () { tapAgain(); });
     });
     /* NO SECOND TAP IN THE TAB THAT JUST PASSED THE TEXT CODE (taps audit cut 2; Jobs row 486, rebuilt 1 Dec 2026).

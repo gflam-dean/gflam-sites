@@ -1548,7 +1548,7 @@
   "counted_by": "lines"
  },
  "tools/test-one-click-signin.js": {
-  "checks": 155,
+  "checks": 159,
   "counted_by": "lines"
  },
  "tools/test-one-room-one-identity.js": {
@@ -2068,7 +2068,7 @@
   "counted_by": "lines"
  },
  "tools/test-support-hours-884.js": {
-  "checks": 140,
+  "checks": 145,
   "counted_by": "lines"
  },
  "tools/test-ta-match.js": {

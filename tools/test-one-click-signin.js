@@ -63,6 +63,7 @@ function goPage(hash, answer, verify) {
     location: { hash: hash, replace: function (u) { W.replaced = u; W.order.push('go ' + u); } },
     history: { replaceState: function (a, b, u) { W.history.push(u); W.window.location.hash = ''; } },
     fetch: function (url, opts) { W.calls.push({ url: url, body: JSON.parse(opts.body), method: opts.method });
+      if (W.calls.length > 6) return new Promise(function () {});   // a page that posts for ever goes red here instead of hanging the suite
       if (/\/auth\/one-click\/resend$/.test(url)) { var ra = W.resendAnswer || { status: 200, body: { ok: true } };
         if (ra === 'offline') return Promise.reject(new TypeError('offline'));
         return Promise.resolve({ status: ra.status, json: function () { return Promise.resolve(ra.body); } }); }
@@ -171,6 +172,20 @@ var B5 = goPage('#t=' + TOKEN_A, null, [{ data: { session: null }, error: { name
 check('supabase-js hands a network fault back as AuthRetryableFetchError: tap again', blip(B5), [gone(B5), B5.els.goMsg.textContent]);
 var B6 = goPage('#t=' + TOKEN_A, null, [{ data: { session: null }, error: { name: 'AuthApiError', status: 403, message: 'Token has expired or is invalid' } }]); B6.els.goBtn.click(); settle();
 check('a real refusal from Auth (403) is still the spent-link page', gone(B6) && B6.replaced === null, [gone(B6), B6.els.goMsg.textContent]);
+
+/* THE ANSWER LOST AFTER AUTH TOOK IT (desk review 28 Dec 2026, SHOULD 2-2): the held hash is spent, so the next tap gets a
+   403 although the emailed link still works while their details are not in. Post the link once more before giving up. */
+var REFUSED = { data: { session: null }, error: { name: 'AuthApiError', status: 403, message: 'Token has expired or is invalid' } };
+var HASH2 = { status: 200, body: { ok: true, token_hash: 'pkce_TWO', type: 'magiclink', venue_id: 'V9' } };
+var B7 = goPage('#t=' + TOKEN_A, [null, HASH2], ['offline', REFUSED]); B7.els.goBtn.click(); settle(); B7.els.goBtn.click(); settle();
+check('a held hash is refused: it is dropped, the link is posted once more and they are signed in', !gone(B7) && B7.replaced === '/app/' && B7.calls.length === 2 && B7.verifies.length === 3 && B7.verifies[2].token_hash === 'pkce_TWO', [gone(B7), B7.calls.length, B7.verifies]);
+var B8 = goPage('#t=' + TOKEN_A, [null, { status: 410, body: { ok: false } }], ['offline', REFUSED]); B8.els.goBtn.click(); settle(); B8.els.goBtn.click(); settle();
+check('...and when the Worker says the link is spent too, that is the used or expired page', gone(B8) && B8.replaced === null && B8.calls.length === 2, [gone(B8), B8.calls.length]);
+var B9 = goPage('#t=' + TOKEN_A, [null, HASH2], ['offline', REFUSED, REFUSED]); B9.els.goBtn.click(); settle(); B9.els.goBtn.click(); settle();
+check('...once only: a fresh hash refused as well is the used or expired page, no third post', gone(B9) && B9.calls.length === 2 && B9.verifies.length === 3, [gone(B9), B9.calls.length, B9.verifies.length]);
+var B10 = goPage('#t=' + TOKEN_A, [null, 'offline', HASH2], ['offline', REFUSED]); B10.els.goBtn.click(); settle(); B10.els.goBtn.click(); settle();
+var B10blip = blip(B10); B10.els.goBtn.click(); settle();
+check('...and if that post drops too, tap again; the next tap posts the link and signs in', B10blip && B10.replaced === '/app/' && B10.calls.length === 3, [B10blip, B10.replaced, B10.calls.length]);
 
 section('2b. The tab that just passed the text code opens the console with no second tap; an emailed link still waits for one');
 var START_JS = readFile('venueplay/app/vp-start.js');
