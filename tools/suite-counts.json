@@ -3752,7 +3752,7 @@
   "counted_by": "lines"
  },
  "tools/test-free-month-local-end-a11m2.js": {
-  "checks": 44,
+  "checks": 49,
   "counted_by": "lines"
  }
 }

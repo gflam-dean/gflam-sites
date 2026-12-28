@@ -10304,11 +10304,27 @@ async function vpaVenueSessionOpen(env, venueId) {
    whatever the session read says, and the audit row says why. 11:59:59pm Brisbane + 30h is 5:59am Brisbane, 3:59am Perth,
    6:59am Sydney in daylight saving, 6:29am Adelaide: early morning on every clock, a day after the first chance at 3am. */
 const VPA_PAUSE_BACKSTOP_MS = 30 * 3600000;
+/* THE BACKSTOP'S HOURS (review N1, Dean's yes 29 Dec 2026): it only goes ahead from 3:00 to 10:59am on the venue's own clock
+   (Brisbane's when that clock cannot be worked out), so even a game that really is running is never cut by it. A hand-set end
+   whose +30h lands at 7pm waits for 3am the next morning. The normal 3am pause is not touched by this. */
+const VPA_BACKSTOP_FROM_HOUR = 3, VPA_BACKSTOP_TO_HOUR = 10;
+function vpaLocalHourAtMs(ms, tz) {
+  try {
+    const w = vpbWallMs(ms, tz || 'Australia/Brisbane');
+    if (isFinite(w)) return new Date(w).getUTCHours();
+  } catch (e) { /* below */ }
+  return new Date(ms + VPA_BNE_MS).getUTCHours();
+}
+function vpaBackstopHourOk(ms, tz) {
+  const h = vpaLocalHourAtMs(ms, tz);
+  return h >= VPA_BACKSTOP_FROM_HOUR && h <= VPA_BACKSTOP_TO_HOUR;
+}
 /* The one gate for the no-card pause and the cancelled switch-off: { go: false, why: 'waits' | 'live' } or
    { go: true, backstop: null | 'backstop_session_open' | 'backstop_read_failed' | 'backstop_no_3am' }. */
 async function vpaPauseGate(env, v, endMs, nowMs) {
-  const from = vpaProspectPauseFromMs(endMs, vpaProspectPauseTz(v));
-  const late = isFinite(endMs) && nowMs >= endMs + VPA_PAUSE_BACKSTOP_MS;
+  const tz = vpaProspectPauseTz(v);
+  const from = vpaProspectPauseFromMs(endMs, tz);
+  const late = isFinite(endMs) && nowMs >= endMs + VPA_PAUSE_BACKSTOP_MS && vpaBackstopHourOk(nowMs, tz);
   if (!(nowMs >= from)) return late ? { go: true, backstop: 'backstop_no_3am' } : { go: false, why: 'waits' };
   const open = await vpaVenueSessionOpen(env, v.id);
   if (!open) return { go: true, backstop: null };

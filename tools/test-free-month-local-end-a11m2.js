@@ -265,6 +265,34 @@ function localWall(ms, tz) { return new Intl.DateTimeFormat('en-AU', { timeZone:
   var nxa = auditOf(NX, 'prospect_switched_off');
   check('cancelled, the read never answers: switched off at the backstop tick, audited backstop_read_failed', nxAt === utc(2027, 1, 2, 20) && !!nxa && nxa.detail.backstop === 'backstop_read_failed', [nxAt && iso(nxAt), nxa && nxa.detail]);
 
+  section('9. THE BACKSTOP\'S HOURS (review N1): it fires only 3:00 to 10:59am on the venue\'s own clock (Brisbane\'s if that cannot be read)');
+  check('the window: 3:00 and 10:59 Perth in, 2:59 and 11:00 Perth out',
+    vpaBackstopHourOk(utc(2027, 1, 5, 19), 'Australia/Perth') && vpaBackstopHourOk(utc(2027, 1, 6, 2, 59), 'Australia/Perth') &&
+    !vpaBackstopHourOk(utc(2027, 1, 5, 18, 59), 'Australia/Perth') && !vpaBackstopHourOk(utc(2027, 1, 6, 3), 'Australia/Perth'));
+  world(); var E7 = await signedIn('Seven PM Tavern', '6000');
+  var E1 = utc(2027, 1, 5, 5);   // an end set by hand at 1pm Perth Tue 5 Jan: + 30h is 7pm Perth Wed 6 Jan (11:00Z)
+  E7.row().free_month_ends_at = iso(E1);
+  DB.vp_sessions.push({ id: 'ses-7pm', venue_id: E7.v.id, status: 'running', ended_at: null, is_demo: false });
+  var e7At = await hourly(E7, E1, E1 + 60 * H, function (P) { return !!P.row().paused_at; });
+  check('a backstop due at 7pm local with a game running: NOT fired at 7pm, waits for 3am Perth the next day (2027-01-06T19:00Z)',
+    e7At === utc(2027, 1, 6, 19) && E1 + 30 * H < e7At, e7At && iso(e7At));
+  var e7a = auditOf(E7, 'prospect_paused');
+  check('and then fires, audited backstop_session_open', !!e7a && e7a.detail.backstop === 'backstop_session_open', e7a && e7a.detail);
+  world(); var IN = await signedIn('Inside Window Tavern', '4000');
+  DB.vp_sessions.push({ id: 'ses-in', venue_id: IN.v.id, status: 'running', ended_at: null, is_demo: false });
+  var inAt = await hourly(IN, utc(2027, 1, 1, 14), utc(2027, 1, 3, 2), function (P) { return !!P.row().paused_at; });
+  check('a backstop that lands inside the window (6am Brisbane) fires at that tick', inAt === utc(2027, 1, 2, 20), inAt && iso(inAt));
+  world(); var UZ = await signedIn('Unknown Clock Tavern', '4000');
+  UZ.v.timezone = 'Not/AZone';
+  var E2 = utc(2027, 1, 5, 10);   // + 30h = 2am Brisbane Thu 7 Jan (16:00Z)
+  UZ.row().free_month_ends_at = iso(E2);
+  var realFrom2 = vpaProspectPauseFromMs; vpaProspectPauseFromMs = function () { return NaN; };
+  var uzAt = await hourly(UZ, E2, E2 + 60 * H, function (P) { return !!P.row().paused_at; });
+  vpaProspectPauseFromMs = realFrom2;
+  var uza = auditOf(UZ, 'prospect_paused');
+  check('no 3am and a clock that cannot be read: Brisbane\'s window, so not at 2am Brisbane but at 3am (17:00Z), audited backstop_no_3am',
+    uzAt === utc(2027, 1, 6, 17) && !!uza && uza.detail.backstop === 'backstop_no_3am', [uzAt && iso(uzAt), uza && uza.detail]);
+
   if (bad) throw new Error('free month local end (A11-M2): ' + bad + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
 })().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });
