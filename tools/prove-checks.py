@@ -28183,8 +28183,8 @@ MUTATIONS = [
      'overflow-wrap:anywhere;touch-action:manipulation;min-width:340px;transition:opacity',
      'the answer buttons are wider than a 320 px phone and the page scrolls sideways'),
     ('live-here-now-in-chrome.test.py', 'venueplay/live-here-now.html',
-     '<script src="/app/vp-analytics.js" defer></script>',
-     '<script src="/app/vp-analytics.js" defer></script>\n<script src="/app/vp-pixel.js" defer></script>',
+     '<script src="/app/vp-consent.js"></script>',
+     '<script src="/app/vp-consent.js"></script>\n<script src="/app/vp-pixel.js" defer></script>',
      'the coaster page starts loading the Meta pixel on punters'),
     ('live-here-now-in-chrome.test.py', 'venueplay/live-here-now.html',
      "  function doneLine(secs) { return 'Done in ' + secs + ' second' + (secs === 1 ? '' : 's') + '.'; }",
@@ -62458,6 +62458,28 @@ MUTATIONS = [
      "const VPA_BACKSTOP_FROM_HOUR = 3, VPA_BACKSTOP_TO_HOUR = 10;",
      "const VPA_BACKSTOP_FROM_HOUR = 3, VPA_BACKSTOP_TO_HOUR = 23;",
      'review N1: the backstop window runs into the evening'),
+    # ---- 28 Dec 2026, A14-15 F3 (INBOX 1450): a reply from the Junk tab left the ticket in Junk.
+    ('test-help-desk.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "  if (t.junk) { patch.junk = '';",
+     "  if (false) { patch.junk = '';",
+     "A14-15 F3: a ticket HQ answered from Junk stays in Junk, so the customer's answer is never seen"),
+    ('test-help-desk.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "if (g.body.close !== true) { patch.status = 'waiting'; patch.closed_at = null; }",
+     "patch.status = 'waiting'; patch.closed_at = null;",
+     'A14-15 F3: Send and close from a Junk ticket no longer closes it'),
+    # ---- 28 Dec 2026, A19 S5 (INBOX 1451): the Coaster Trivia player page loaded Analytics against the privacy policy.
+    ('test-analytics-ignores-robots.js', 'venueplay/live-here-now.html',
+     '<script src="/app/vp-consent.js"></script>', '<script src="/app/vp-analytics.js" defer></script>\n<script src="/app/vp-consent.js"></script>',
+     'A19 S5: the Coaster Trivia player page loads Google Analytics again'),
+    # ---- 28 Dec 2026, A10 S1 (INBOX 1452): a pub a host made signs in by mobile only, and HQ's ticket said "(no phone)".
+    ('host-carryon-11dec.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '    loginPhone = loginPhone || phone;\n',
+     '',
+     'A10 S1: the mobile of a pub login with no email is thrown away, so HQ has no number to ring'),
+    ('host-carryon-11dec.test.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "phone: loginPhone || vphText(p.phone, 30) || '', source: 'prospect'",
+     "phone: vphText(p.phone, 30) || '', source: 'prospect'",
+     "A10 S1: a prospect row hides the mobile on the pub's own login"),
 ]
 
 

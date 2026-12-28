@@ -952,7 +952,7 @@
   "counted_by": "lines"
  },
  "tools/test-analytics-ignores-robots.js": {
-  "checks": 42,
+  "checks": 56,
   "counted_by": "lines"
  },
  "tools/test-answers-room-relays-nothing.js": {
@@ -1288,7 +1288,7 @@
   "counted_by": "lines"
  },
  "tools/test-help-desk.js": {
-  "checks": 601,
+  "checks": 607,
   "counted_by": "lines"
  },
  "tools/test-help-junk.js": {
@@ -3628,7 +3628,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-carryon-11dec.test.js": {
-  "checks": 44,
+  "checks": 51,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-team-11dec.test.js": {

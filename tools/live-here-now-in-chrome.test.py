@@ -623,8 +623,8 @@ def main():
           (os.path.getsize(PAGE), os.path.getsize(DATA)))
 
     print('\nTHE PAGE FILE')
-    check('analytics is the site\'s own vp-analytics.js; no Meta pixel',
-          '<script src="/app/vp-analytics.js" defer></script>' in HTML and 'vp-pixel' not in HTML and 'fbq(' not in HTML)
+    check('no analytics and no Meta pixel: privacy.html says neither is on the player pages (A19 S5)',
+          'vp-analytics' not in HTML and 'googletagmanager' not in HTML and 'vp-pixel' not in HTML and 'fbq(' not in HTML)
     check('INBOX 405.5/405.6: NO footer at all (no Help, Privacy, Terms, no (c) line) and nothing of Gflam',
           '<footer' not in HTML and '&copy;' not in HTML and 'href="/help"' not in HTML and 'href="/privacy"' not in HTML and 'href="/terms"' not in HTML and 'Gflam' not in HTML)
     check('no "60-second" and no "Coaster trivia" anywhere, and no top bar: our logo (or the venue\'s) sits at the foot (396)',

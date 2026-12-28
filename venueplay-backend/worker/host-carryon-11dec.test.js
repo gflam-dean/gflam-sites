@@ -149,6 +149,28 @@ function plain(h) { return String(h || '').replace(/<[^>]+>/g, ' ').replace(/&#3
   var ne = await call('/admin/host-plan/venue-end', { link_id: LA3, reason: 'HQ' }, ADMIN);
   check('no email anywhere (the owner login has none, no prospect): told no_email, a ticket to call them', ne.body.carry_on.told === 'no_email' && sent.length === 0 && DB.vp_help_tickets.length === 1
     && /We hold no email/.test(DB.vp_help_tickets[0].message), ne.body);
+  /* A10 S1 (28 Dec 2026): a pub a host made signs in by mobile only. The mobile was dropped and HQ's ticket said (no phone). */
+  check('A10 S1: a login with a mobile and no email: the ticket and its contact line carry the mobile, so HQ can ring',
+    DB.vp_help_tickets[0].contact_phone === '0491 570 004' && /Contact: \(no name\), \(no email\), 0491 570 004/.test(DB.vp_help_tickets[0].message),
+    [DB.vp_help_tickets[0].contact_phone, DB.vp_help_tickets[0].message]);
+  check('A10 S1: nothing is sent to the pub: no email and no text (the words are the owner\'s to approve)',
+    sent.length === 0 && !LOG.some(function (l) { return /mobilemessage|clicksend|twilio|sms/i.test(l.url); }), LOG.map(function (l) { return l.url; }));
+  check('A10 S1: the trail still holds no mobile', !/0491|61491/.test(JSON.stringify(carryEv()[0].detail)), carryEv()[0].detail);
+  world(); DB.vp_prospects.push({ venue_id: V3, contact_name: 'Lee', email: 'lee@armsthree.example', phone: '' });
+  var mx = await call('/admin/host-plan/venue-end', { link_id: LA3 }, ADMIN);
+  check('A10 S1: a phone-only login plus a prospect email: emailed at the prospect address, and the ticket keeps the login\'s mobile',
+    mx.body.carry_on.told === 'email' && sent.length === 1 && sent[0].to[0] === 'lee@armsthree.example' && DB.vp_help_tickets[0].contact_phone === '0491 570 004', [mx.body, DB.vp_help_tickets[0].contact_phone]);
+  world(); DB.vp_prospects.push({ venue_id: V3, contact_name: 'Lee', email: '', phone: '0491 570 088' });
+  await call('/admin/host-plan/venue-end', { link_id: LA3 }, ADMIN);
+  check('A10 S1: the login\'s own mobile wins over an older one HQ holds as a prospect', DB.vp_help_tickets[0].contact_phone === '0491 570 004', DB.vp_help_tickets[0].contact_phone);
+  world(); DB.auth.filter(function (u) { return u.id === OWN3; })[0].phone = '';  DB.vp_prospects.push({ venue_id: V3, contact_name: 'Lee', email: '', phone: '0491 570 088' });
+  await call('/admin/host-plan/venue-end', { link_id: LA3 }, ADMIN);
+  check('A10 S1: no mobile on the login: the prospect\'s is used as before', DB.vp_help_tickets[0].contact_phone === '0491 570 088', DB.vp_help_tickets[0].contact_phone);
+  world();
+  await call('/admin/host-plan/venue-end', { link_id: LA2 }, ADMIN);
+  check('A10 S1: the HOST\'s own mobile (its login on the pub\'s owner row) is never kept as the pub\'s', DB.vp_help_tickets[0].contact_phone === '0491 570 099', DB.vp_help_tickets[0].contact_phone);
+  world();
+  ne = await call('/admin/host-plan/venue-end', { link_id: LA3, reason: 'HQ' }, ADMIN);
   check('HQ\'s answer names the venue and the ticket number', ne.body.carry_on.venue === 'Arms Three' && ne.body.carry_on.ticket_no === DB.vp_help_tickets[0].ticket_no, ne.body);
   world(); DB.vp_admin_audit.push({ id: 'm1', action: 'venue_marked_test', target: 'venue:' + V1, created_at: '2026-11-01T00:00:00Z' });
   var tv = await call('/admin/host-plan/venue-end', { link_id: LA1 }, ADMIN);

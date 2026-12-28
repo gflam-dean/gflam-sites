@@ -1863,6 +1863,34 @@ var PATRON = { brand: 'venueplay', kind: 'patron', name: 'Jo', email: 'Jo@Exampl
     check('the hold\'s Send anyway is HQ\'s deep pink (white on it 5.67:1, AA), 48px tall, and a long address wraps in the hold and the FYI', /id="hdAgainGo" style="[^"]*background:var\(--pink-deep\)/.test(hz) && /min-height:48px/.test(hz) && /id="hdAgain"[^>]*overflow-wrap:anywhere/.test(hz) && /id="hdFyi"[^>]*overflow-wrap:anywhere/.test(fz), [hz, fz]);
   }
 
+  /* A14-15 F3 (28 Dec 2026): HQ answered from the Junk tab without pressing Not junk, and the customer's answer stayed in Junk. */
+  print('A REPLY FROM THE JUNK TAB TAKES THE TICKET OUT OF JUNK');
+  world();
+  await inbound('support@help.venueplay.com.au', mail({ mid: '<jk1@x>', headers: ['X-Spam-Flag: yes'] }));
+  var jk = DB.vp_help_tickets[0];
+  check('F3 fixture: a spam-flagged first email is a closed ticket in Junk', !!jk.junk && jk.status === 'closed', [jk.junk, jk.status]);
+  var keyF3 = ENV.RESEND_API_KEY; delete ENV.RESEND_API_KEY;
+  var jf = await call(helpAdminReply, ADMIN, { id: jk.id, body: 'Hi Jo, try the TV code again.', send_anyway: true, held_at: 'a' });
+  ENV.RESEND_API_KEY = keyF3;
+  check('F3: a reply that did not go leaves the ticket in Junk', jf.status === 502 && !!T(jk.ticket_no).junk, [jf.status, jf.body, T(jk.ticket_no).junk]);
+  var jr = await call(helpAdminReply, ADMIN, { id: jk.id, body: 'Hi Jo, try the TV code again please.', send_anyway: true, held_at: 'b' });
+  check('F3: HQ replies from a Junk ticket: we answered it, so junk is cleared ("" = a person said so) and it is waiting on them',
+    jr.status === 200 && T(jk.ticket_no).junk === '' && T(jk.ticket_no).status === 'waiting', [jr.status, T(jk.ticket_no).junk, T(jk.ticket_no).status]);
+  await call(helpAdminReply, ADMIN, { id: jk.id, body: 'Closing this one.', send_anyway: true, held_at: 'c', close: true });
+  check('F3: Send and close from a ticket already out of Junk closes it as before', T(jk.ticket_no).status === 'closed' && !T(jk.ticket_no).junk, [T(jk.ticket_no).status, T(jk.ticket_no).junk]);
+  world();
+  await inbound('support@help.venueplay.com.au', mail({ mid: '<jk1@x>', headers: ['X-Spam-Flag: yes'] }));
+  jk = DB.vp_help_tickets[0];
+  var jc = await call(helpAdminReply, ADMIN, { id: jk.id, body: 'All sorted.', send_anyway: true, held_at: 'd', close: true });
+  check('F3: Send and close FROM Junk: out of Junk and still closed', jc.status === 200 && T(jk.ticket_no).junk === '' && T(jk.ticket_no).status === 'closed', [jc.status, T(jk.ticket_no).junk, T(jk.ticket_no).status]);
+  world();
+  await inbound('support@help.venueplay.com.au', mail({ mid: '<jk1@x>', headers: ['X-Spam-Flag: yes'] }));
+  jk = DB.vp_help_tickets[0];
+  await call(helpAdminReply, ADMIN, { id: jk.id, body: 'Hi Jo, try again.', send_anyway: true, held_at: 'e' });
+  await inbound('support@help.venueplay.com.au', mail({ mid: '<jk2@x>', subject: 'Re: Help with the TV (ticket ' + jk.ticket_no + ', ref ' + helpRef(jk.reply_token) + ')', body: 'Still blank.' }));
+  check('F3: the customer\'s answer is an open ticket out of Junk, so HQ sees it in Needs reply',
+    DB.vp_help_tickets.length === 1 && T(jk.ticket_no).status === 'open' && !T(jk.ticket_no).junk, [DB.vp_help_tickets.length, T(jk.ticket_no).status, T(jk.ticket_no).junk]);
+
   print('EVERY HELP DESK EMAIL HAS A TEXT PART (28 Oct 2026: HTML-only mail scores towards junk)');
   var kinds = {};
   ALLMAIL.forEach(function (m2) { var k = (m2.headers && m2.headers['X-VP-Help']) || (/^Re: /.test(m2.subject) ? 'reply' : 'other'); kinds[k] = (kinds[k] || 0) + 1; });

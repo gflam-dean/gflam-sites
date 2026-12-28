@@ -10,6 +10,7 @@
    as a robot and once as a person, and asserts what it actually appended to the head.
 
    Run:  jsc tools/test-analytics-ignores-robots.js
+   GATELIB_NO_CHROME: it only reads files and runs a script under jsc; the tools it names above are not started.
 */
 var SRC = readFile('venueplay/app/vp-analytics.js');
 if (!SRC || SRC.length < 400) throw new Error('could not read vp-analytics.js');
@@ -206,6 +207,18 @@ check('a person on venueplay.com.au is counted', run(PERSON, { hostname: 'venuep
 check('a person on www.venueplay.com.au is counted', run(PERSON, { hostname: 'www.venueplay.com.au' }).loaded.length === 1);
 check('a look-alike domain is not counted', run(PERSON, { hostname: 'venueplay.com.au.evil.example' }).loaded.length === 0);
 check('an unknown hostname fails towards counting', run(PERSON, { hostname: '' }).loaded.length === 1);
+
+/* A19 S5 (28 Dec 2026): privacy.html says neither Google Analytics nor the Meta Pixel is on the host console, the venue screens
+   or the player pages. The Coaster Trivia player page (a first name and a mobile are typed there) loaded Analytics. */
+var NO_TRACKING = ['live-here-now', 'play', 'tv', 'app/trivia/play', 'app/trivia/screen', 'app/trivia/host', 'app/musical/play',
+  'app/musical/screen', 'app/musical/host', 'app/raffle/screen', 'app/raffle/host', 'app/members/screen', 'app/members/host'];
+check('privacy still promises it: neither is on the host console, the venue screens or the player pages',
+  /Neither is on the host console, the venue screens or the player pages/.test(readFile('venueplay/privacy.html')));
+NO_TRACKING.forEach(function (n) {
+  var h = readFile('venueplay/' + n + '.html').replace(/<!--[\s\S]*?-->/g, '');
+  var hit = h.match(/<script[^>]*src=["'][^"']*(vp-analytics|vp-pixel|googletagmanager)[^"']*["'][^>]*>|gtag\(|fbq\(/g);
+  check('no analytics or pixel on ' + n + '.html', h.length > 500 && !hit, hit);
+});
 
 print('');
 print(PASS + ' passed, ' + FAIL + ' failed');
