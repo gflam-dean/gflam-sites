@@ -1,22 +1,3 @@
-<!--
-  venueplay transactional email: WELCOME TO VENUEPLAY (a venue that set itself up with the no-card start)
-  Sent ONCE by the billing Worker (vpsAccountReady) the moment /start/verify makes the account, together with one
-  plain text from the same "venueplay" sender as their sign-in code (Dean, 6 Nov 2026: "send BOTH the text and the
-  email ... Email: Welcome to venueplay with one sign-in button"). A venue made straight away is signed in on the
-  screen, so this is the thing in their inbox that says what they signed up to and how to get back in if they close
-  the tab at the bar (customer journey, problem 3).
-  ONE button: the text-code sign-in with their mobile filled in (the login the start made is their mobile). It says
-  which address our emails come from, so they look out for the next one (Dean, 6 Nov 2026). Then what to do first,
-  in the first-run order (INBOX 87): sign in, the wizard asks which games, then put it on the TV with the screen code.
-  No price talk and no card ask here: the free-month reminders do that (INBOX 85).
-  It is transactional: they asked for it seconds ago. Who we are and how to stop product emails are in the footer.
-  The easy way back in (Dean, 6 Nov 2026): venueplay.com.au/go/{screen code}, the page that sends a sign-in link to what is on
-  the account (fix/signin-thread-10nov; the code is public, so it is never a login key itself).
-  Merge fields: {{greeting}} {{venue_name}} {{login_mobile}} {{signin_url}} {{tv_code}} {{terms_url}} {{privacy_url}}
-    {{support_phone}} {{support_tel}} {{unsubscribe_url}} {{signoff}}
-  Only this top comment is stripped before sending, so notes go here, never inside the body.
-  House rules: lowercase venueplay, no em dashes, ACT not "the ACT", never "roster", musical bingo is never "bingo".
--->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f7;margin:0;padding:0;font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
   <tr><td align="center" style="padding:24px 12px">
     <div style="display:none;max-height:0;overflow:hidden;opacity:0">Your venueplay account for {{venue_name}} is ready. Sign in any time with your mobile.</div>

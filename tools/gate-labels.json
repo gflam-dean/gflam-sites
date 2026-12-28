@@ -383,6 +383,7 @@
   "no suite in this repo is left unrun",
   "no suite left a headless Chrome behind",
   "no suite tried to push, fetch, pull or clone anywhere but a local path",
+  "no template note reaches a customer: every email sender is run, html and plain text, and every one has a text part",
   "no ternary picks between two identical strings",
   "no-dev-links.test.py",
   "no-live-in-chrome.test.py",

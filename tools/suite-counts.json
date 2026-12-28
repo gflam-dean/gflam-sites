@@ -3854,5 +3854,9 @@
  "tools/test-receipt-once-a12.js": {
   "checks": 21,
   "counted_by": "lines"
+ },
+ "tools/test-email-template-notes.js": {
+  "checks": 87,
+  "counted_by": "lines"
  }
 }

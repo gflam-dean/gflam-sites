@@ -1,22 +1,3 @@
-<!--
-  VenuePlay transactional email: WELCOME / CONFIRMATION (GROUP version)
-  Sent once, right after a GROUP (multiple venues on one account) signs up.
-  Trimmed 23 Oct 2026 (email audit): every setup step and every billing fact kept, the plan
-  stated once, below the steps; ends on "If you need any help, let us know" and the support line.
-  Simple merge fields:
-    {{total_players}}     total players across all venues, e.g. "210"
-    {{monthly_total}}     group total, e.g. "$504.00"
-    {{first_charge_date}} e.g. "24 September 2026"
-    {{support_email}}     e.g. "support@venueplay.com.au"
-    {{support_phone}}     e.g. "07 5228 3667" (filled by the Worker, VP_SUPPORT_PHONE)
-    {{support_tel}}       e.g. "+61752283667" (the tel: link)
-    {{nobingo_places}}    "South Australia" or "the Northern Territory": only inside the nobingo
-                          section, which is kept for an SA or NT pub and stripped for everyone else
-  Repeatable block:
-    VENUE_BLOCKS (written in double braces below) the Worker replaces with one block per venue,
-                          each built from this template (see the commented block below):
-      the venue's name, one per line (Dean, 5 Nov 2026 round 4: "Your venues", a list, no buttons)
--->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f7;margin:0;padding:0;font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
   <tr><td align="center" style="padding:24px 12px">
     <div style="display:none;max-height:0;overflow:hidden;opacity:0">Your venues are set up. Here is how to get each screen live.</div>
@@ -31,7 +12,6 @@
         <p style="margin:12px 0 0;font-size:15px;line-height:1.6;color:#3a3a44">Each of your venues has its own screen code, and your login works at every one of them. Here&#39;s how to get them live.</p>
       </td></tr>
 
-      <!-- login box -->
       <tr><td style="padding:24px 32px 0">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf7fb;border:1px solid #eee;border-radius:12px">
           <tr><td style="padding:20px 22px">
@@ -41,18 +21,11 @@
         </table>
       </td></tr>
 
-      <!-- per-venue blocks -->
       <tr><td style="padding:26px 32px 0">
         <p style="margin:0 0 14px;font-size:14px;font-weight:700;color:#0A0A0B">Your venues</p>
         {{VENUE_BLOCKS}}
-        <!--
-          VENUE LIST (Dean, 5 Nov 2026 round 4): the Worker writes one line per venue, its name only, in place of the
-          venue-blocks tag above, in this shape:
-          <p style="margin:0 0 6px;font-size:16px;line-height:1.5;font-weight:700;color:#0A0A0B">venue name</p>
-        -->
       </td></tr>
 
-      <!-- the pink plan box, the same in every welcome (Dean, 5 Nov 2026 round 8) -->
       <tr><td style="padding:24px 32px 0">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#fff6fb" style="border:2px solid #FF1F8E;border-radius:12px;background:#fff6fb">
           <tr><td style="padding:22px 24px">
@@ -64,7 +37,6 @@
       </td></tr>
 
 <!--IF:nobingo-->
-      <!-- SA and NT pubs: number bingo is off by law (Dean, 22 Oct 2026; migration 116) -->
       <tr><td style="padding:22px 32px 0">
         <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border:1px solid #f1d39a;border-radius:12px;background:#fff9ec">
           <tr><td style="padding:16px 18px">
@@ -76,7 +48,6 @@
         </table>
       </td></tr>
 <!--ENDIF:nobingo-->
-      <!-- 3 steps, in this order (Dean, 5 Nov 2026): sign in, add hosts, then the TV. No app detail. -->
       <tr><td style="padding:26px 32px 0">
         <p style="margin:0 0 14px;font-size:14px;font-weight:700;color:#0A0A0B">Three steps to your first night</p>
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
@@ -95,13 +66,11 @@
         </table>
       </td></tr>
 
-      <!-- CTA -->
       <tr><td align="center" style="padding:12px 32px 0">
         <table role="presentation" align="center" cellpadding="0" cellspacing="0" style="margin:20px auto 0"><tr><td align="center"><a href="https://venueplay.com.au/app/?guide=1" style="display:inline-block;background:#FF1F8E;color:#ffffff;text-decoration:none;font-size:17px;font-weight:700;line-height:1.2;padding:16px 34px;border-radius:10px">Open your setup guide</a></td></tr></table>
       </td></tr>
       <tr><td align="center" style="padding:14px 20px 4px"><p style="margin:0;font-size:14px;line-height:1.55;color:#6a6a75">When you first sign in, we'll walk you through it.</p></td></tr>
 
-      <!-- what you agreed to, in plain terms: once, after the setup -->
       <tr><td style="padding:22px 32px 0">
         <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border:1px solid #e6e6ec;border-radius:12px;background:#fbfbfd">
           <tr><td style="padding:16px 18px">
@@ -118,7 +87,6 @@
         </table>
       </td></tr>
 
-      <!-- footer: the one ask, then the support line -->
       <tr><td style="padding:28px 32px 34px">
         <p style="margin:0;font-size:15px;line-height:1.6;color:#3a3a44">If you need any help, let us know. Reply to this email or write to <a href="mailto:{{support_email}}" style="color:#C70F69;font-weight:600;text-decoration:none;font-size:14px;white-space:nowrap">{{support_email}}</a> and a person answers, usually the same day. If a game is on and you need us right now, call the number below and press 2.</p>
         <p style="margin:10px 0 0;font-size:15px;line-height:1.6;color:#3a3a44">Need a hand? Call us on <span style="white-space:nowrap"><a href="tel:{{support_tel}}" style="color:#FF1F8E;text-decoration:none;font-weight:700">{{support_phone}}</a>,</span> Monday to Friday, 9am to 5pm (Brisbane time).</p>

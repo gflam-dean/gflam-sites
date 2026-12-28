@@ -1,36 +1,3 @@
-<!--
-  VenuePlay transactional email: A PROSPECT'S CARD REMINDER (Dean, 29 Oct 2026; migration 127).
-  SCHEDULE (Dean, 5 Nov 2026 ~7pm, replacing 3/23/29): day 3 (early), one week before the free month ends (last:
-  day 23, "One week left", with their stats) and the last day itself (final: day 30, "Today is the last day", stats,
-  the pause tonight, what they keep if they come back). No day-29 email. Mon-Fri 9-12 and 2-5 venue time only; a last day on a weekend goes the
-  Friday before as a "last" one, so it never says "today" on the wrong day. Earlier notes below are history.
-  Sent by the billing Worker's hourly sweep (vpaProspectReminderSweep) while a prospect has no card: day 3 and
-  day 23 of their free month (early), then the day before it ends (last: day 29), and no more (Dean, 30 Oct 2026),
-  only in Dean's send window (7 Nov 2026): Monday to Friday, 9am to 12 noon and 2pm to 5pm, the venue's own local time (vpaSendAllowedAt). The "final" section (the last day itself) is no longer sent. Their free month started the first time they signed in.
-  WHAT HAPPENS, word for word with the code: there is no card on the account, so nothing can be charged. A card
-  added during the month is first charged when the month ends. With no card at the end the account PAUSES: the
-  games switch off, the TV keeps showing their ads, nothing is lost, and the offer price they started on goes
-  (a card added after that is at our price on that day). "Cancel, it's not for us" switches it off and stops
-  these emails; the link opens a page that asks first, so a mail scanner never cancels anybody.
-  Friendly, no pressure, never "about" on a price. Same frame as every VenuePlay email.
-  DEAL PRICES (Dean, 2 Dec 2026): the offer section is for a venue ON A DEAL only (the Worker's vpaReminderDealRate: their own
-  offer_rate, under the standard rate, month not over): its deal price, the day to add a card by to keep it ({{ends_on}}, their
-  first month's last day) and the standard price after ({{standard_rate}}). No deal, or a figure missing: nooffer, no price.
-  Sections kept or stripped by vpaTplSections: early / last / final (which reminder), offer / nooffer (did their first
-  sign-in come by their offer's date, Dean 7 Nov 2026: offer_rate is decided then). Anything a paused prospect keeps
-  after the pause is never written here (Dean: never mentioned publicly). keepdays ("We keep your paused account
-  for N days") is OFF until Dean decides N (VPA_PAUSED_KEEP_DAYS in the Worker, 0 = not decided).
-  stats / nostats (the last reminder only, Dean 5 Nov 2026 round 7): their free month in numbers ({{stats_line}}, made
-  by the Worker from vpaVenueStats), or, read and empty, "you haven't had your first night yet" and the sign-in
-  button ({{host_console_url}}). Stats that could not be read keep neither.
-  Merge fields: {{greeting}} {{venue_name}} {{ends_on}} {{ends_when}} ("on Thu 26 Nov", or "this Sunday, 13 Dec" when a
-    weekend last day is told on the Friday before: Dean, 9 Nov 2026) {{days_left}} {{offer_rate}} {{standard_rate}}
-    {{card_url}} {{cancel_url}} {{terms_url}} {{privacy_url}} {{support_email}} {{support_phone}}
-    {{support_tel}} {{unsubscribe_url}} {{signoff}} ("Cheers, <first name of whoever signed their welcome>, the venueplay team",
- Dean 9 Nov 2026; the team alone when nobody did, or when Dean did: "You can just say cheers", Dean 17 Nov 2026;
- from and replying to hello@, Dean 29 Oct 2026)
-  House rules: no em dashes, ACT not "the ACT", never "roster".
--->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f7;margin:0;padding:0;font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
   <tr><td align="center" style="padding:24px 12px">
     <div style="display:none;max-height:0;overflow:hidden;opacity:0">Your first month of venueplay at {{venue_name}} runs until {{ends_on}}.</div>

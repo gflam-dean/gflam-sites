@@ -1,22 +1,3 @@
-<!--
-  venueplay transactional email: WELCOME TO VENUEPLAY (a trivia or music bingo host who signed up on /host-signup)
-  Sent ONCE by the billing Worker (vhsAccountReady) the moment /host-signup/verify makes the host account, together with
-  one plain text from the same "venueplay" sender as their sign-in code. Self sign-up = straight away, any hour (Dean,
-  27 Nov 2026). INBOX 854/973, builds/host-signup-design-30nov.md.
-  ONE button: the text-code sign-in with their mobile filled in (hosts sign in by MOBILE, never email). What happens next:
-  the host account starts as PENDING (HQ switches the host plan on) and HQ can only link a venue that already exists, so
-  the words promise nothing more: no "is ready", no "set up your first venue" (review 30 Nov, the same words as the done
-  screen and the host page's setting-up card). Every sentence here must stay TRUE for a pending account.
-  THE NEXT STEP IS THEIRS (Dean, 12 Dec 2026): they add their own venues on the host page (Add a venue), by the venue
-  lookup or as a new pub.
-  Merge fields are filled by vhsRenderReady in the Worker: never rename one (tools/test-host-signup-worker.js pins the set).
-  NO PHONE NUMBER (Dean, 10 Nov 2026: host emails carry no phone number), no price, no card ask, no free trial wording,
-  no "expires in". Words never knock a host.
-  Merge fields: {{greeting}} {{business_name}} {{login_mobile}} {{signin_url}} {{terms_url}} {{privacy_url}}
-    {{unsubscribe_url}} {{signoff}}
-  Only this top comment is stripped before sending, so notes go here, never inside the body.
-  House rules: lowercase venueplay, no em dashes, ACT not "the ACT", never "roster", musical bingo is never "bingo".
--->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f7;margin:0;padding:0;font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
   <tr><td align="center" style="padding:24px 12px">
     <div style="display:none;max-height:0;overflow:hidden;opacity:0">Thanks for signing up as a host for {{business_name}}. Sign in any time with your mobile.</div>

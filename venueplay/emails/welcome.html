@@ -1,39 +1,17 @@
-<!--
-  VenuePlay transactional email: WELCOME / CONFIRMATION
-  Sent once, right after a venue signs up (Stripe checkout.session.completed).
-  Trimmed 23 Oct 2026 (email audit): every setup step and every billing fact kept, the plan
-  stated once, below the steps; ends on "If you need any help, let us know" and the support line.
-  Merge fields (replaced by the Worker before sending):
-    {{host_console_url}}  link to the app host console sign-in
-    {{tv_url}}            the TV address, venueplay.com.au/tv (no venue in it)
-    {{player_count}}      seats they signed up for, e.g. "80"
-    {{monthly_total}}     e.g. "$192.00"
-    {{first_charge_date}} e.g. "24 September 2026"
-    {{support_email}}     e.g. "support@venueplay.com.au"
-    {{support_phone}}     e.g. "07 5228 3667" (filled by the Worker, VP_SUPPORT_PHONE)
-    {{support_tel}}       e.g. "+61752283667" (the tel: link)
-    {{nobingo_places}}    "South Australia" or "the Northern Territory": only inside the nobingo
-                          section, which is kept for an SA or NT pub and stripped for everyone else
-  For GROUPS (multiple venues on one account), use welcome-group.html instead.
--->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f7;margin:0;padding:0;font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
   <tr><td align="center" style="padding:24px 12px">
-    <!-- preheader (hidden) -->
     <div style="display:none;max-height:0;overflow:hidden;opacity:0">You are in. Here is how to get your first game live.</div>
 
     <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;table-layout:fixed;word-break:break-word;overflow-wrap:anywhere;background:#ffffff;border-radius:14px;overflow:hidden">
-      <!-- header -->
       <tr><td bgcolor="#0A0A0B" style="background:#0A0A0B;padding:20px 32px">
         <img src="https://venueplay.com.au/logos/venueplay-email-header-solid.png" width="168" alt="venueplay" style="display:block;border:0;height:auto">
       </td></tr>
 
-      <!-- hero -->
       <tr><td style="padding:36px 32px 8px">
         <h1 style="margin:0;font-size:21px;line-height:1.25;color:#0A0A0B;font-weight:800;white-space:nowrap">Welcome to venueplay</h1>
         <p style="margin:12px 0 0;font-size:15px;line-height:1.6;color:#3a3a44">Your account is live. Here&#39;s how to get your first game on the screen.</p>
       </td></tr>
 
-      <!-- login box -->
       <tr><td style="padding:24px 32px 0">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#faf7fb;border:1px solid #eee;border-radius:12px">
           <tr><td style="padding:20px 22px">
@@ -43,7 +21,6 @@
         </table>
       </td></tr>
 
-      <!-- the pink plan box, the same in every welcome (Dean, 5 Nov 2026 round 8) -->
       <tr><td style="padding:24px 32px 0">
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" bgcolor="#fff6fb" style="border:2px solid #FF1F8E;border-radius:12px;background:#fff6fb">
           <tr><td style="padding:22px 24px">
@@ -55,7 +32,6 @@
       </td></tr>
 
 <!--IF:nobingo-->
-      <!-- SA and NT pubs: number bingo is off by law (Dean, 22 Oct 2026; migration 116) -->
       <tr><td style="padding:22px 32px 0">
         <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border:1px solid #f1d39a;border-radius:12px;background:#fff9ec">
           <tr><td style="padding:16px 18px">
@@ -67,7 +43,6 @@
         </table>
       </td></tr>
 <!--ENDIF:nobingo-->
-      <!-- 3 steps, in this order (Dean, 5 Nov 2026): sign in, add hosts, then the TV. No app detail. -->
       <tr><td style="padding:26px 32px 0">
         <p style="margin:0 0 14px;font-size:14px;font-weight:700;color:#0A0A0B">Three steps to your first night</p>
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
@@ -86,13 +61,11 @@
         </table>
       </td></tr>
 
-      <!-- CTA -->
       <tr><td align="center" style="padding:12px 32px 0">
         <table role="presentation" align="center" cellpadding="0" cellspacing="0" style="margin:20px auto 0"><tr><td align="center"><a href="{{host_console_url}}/?guide=1" style="display:inline-block;background:#FF1F8E;color:#ffffff;text-decoration:none;font-size:17px;font-weight:700;line-height:1.2;padding:16px 34px;border-radius:10px">Open your setup guide</a></td></tr></table>
       </td></tr>
       <tr><td align="center" style="padding:14px 20px 4px"><p style="margin:0;font-size:14px;line-height:1.55;color:#6a6a75">When you first sign in, we'll walk you through it.</p></td></tr>
 
-      <!-- what you agreed to, in plain terms: once, after the setup -->
       <tr><td style="padding:22px 32px 0">
         <table role="presentation" cellpadding="0" cellspacing="0" width="100%" style="border:1px solid #e6e6ec;border-radius:12px;background:#fbfbfd">
           <tr><td style="padding:16px 18px">
@@ -109,7 +82,6 @@
         </table>
       </td></tr>
 
-      <!-- footer: the one ask, then the support line -->
       <tr><td style="padding:28px 32px 34px">
         <p style="margin:0;font-size:15px;line-height:1.6;color:#3a3a44">If you need any help, let us know. Reply to this email or write to <a href="mailto:{{support_email}}" style="color:#C70F69;font-weight:600;text-decoration:none;font-size:14px;white-space:nowrap">{{support_email}}</a> and a person answers, usually the same day. If a game is on and you need us right now, call the number below and press 2.</p>
         <p style="margin:10px 0 0;font-size:15px;line-height:1.6;color:#3a3a44">Need a hand? Call us on <span style="white-space:nowrap"><a href="tel:{{support_tel}}" style="color:#FF1F8E;text-decoration:none;font-weight:700">{{support_phone}}</a>,</span> Monday to Friday, 9am to 5pm (Brisbane time).</p>

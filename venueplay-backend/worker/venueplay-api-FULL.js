@@ -6192,14 +6192,14 @@ async function vpsRenderReady(env, o) {
   const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
   const res = await fetch(site + '/emails/welcome-self.html');
   if (!res || !res.ok) return null;
-  let page = String(await res.text()).replace(/^\s*<!--[\s\S]*?-->\s*/, '');   // the notes are for us, not the inbox
+  let page = vpaStripNotes(await res.text());
   const first = String(o.contactName || '').trim().split(/\s+/)[0];
   page = page
-    .replace(/{{greeting}}/g, first ? 'Hi ' + vpaEsc(first) + ',' : 'Hi there,')
-    .replace(/{{venue_name}}/g, vpaEsc(o.venueName || 'your venue'))
-    .replace(/{{login_mobile}}/g, vpaEsc(o.mobileWords))
+    .replace(/{{greeting}}/g, () => first ? 'Hi ' + vpaEsc(first) + ',' : 'Hi there,')
+    .replace(/{{venue_name}}/g, () => vpaEsc(o.venueName || 'your venue'))
+    .replace(/{{login_mobile}}/g, () => vpaEsc(o.mobileWords))
     .replace(/{{signin_url}}/g, site + '/app/?signin=sms#m=' + String(o.mobileWords).replace(/\D/g, ''))
-    .replace(/{{tv_code}}/g, vpaEsc(o.tvCode || 'shown on your Screen tab'))
+    .replace(/{{tv_code}}/g, () => vpaEsc(o.tvCode || 'shown on your Screen tab'))
     .replace(/{{terms_url}}/g, site + '/terms')
     .replace(/{{privacy_url}}/g, site + '/privacy')
     .replace(/\{\{unsubscribe_url\}\}/g, site + '/unsubscribe?e=' + encodeURIComponent(o.email))
@@ -6760,13 +6760,13 @@ async function vhsRenderReady(env, p) {
   const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
   const res = await fetch(site + '/emails/welcome-host.html');
   if (!res || !res.ok) return null;
-  let page = String(await res.text()).replace(/^\s*<!--[\s\S]*?-->\s*/, '');
+  let page = vpaStripNotes(await res.text());
   const first = String(p.nm || '').trim().split(/\s+/)[0];
   const words = vpaProspectPhone(p.m) || '';
   page = page
-    .replace(/{{greeting}}/g, first ? 'Hi ' + vpaEsc(first) + ',' : 'Hi there,')
-    .replace(/{{business_name}}/g, vpaEsc(p.b || 'your business'))
-    .replace(/{{login_mobile}}/g, vpaEsc(words))
+    .replace(/{{greeting}}/g, () => first ? 'Hi ' + vpaEsc(first) + ',' : 'Hi there,')
+    .replace(/{{business_name}}/g, () => vpaEsc(p.b || 'your business'))
+    .replace(/{{login_mobile}}/g, () => vpaEsc(words))
     .replace(/{{signin_url}}/g, site + vhsSigninUrl(p.m))
     .replace(/{{terms_url}}/g, site + '/terms')
     .replace(/{{privacy_url}}/g, site + '/privacy')
@@ -11345,13 +11345,13 @@ async function vpaRenderProspectReminder(env, o) {
   const res = await fetch(site + '/emails/prospect-reminder.html');
   if (!res.ok) return null;
   const tpl = String(await res.text());
-  let html = tpl.replace(/^\s*<!--[\s\S]*?-->\s*/, '');   // its notes are for us, not the inbox
+  let html = vpaStripNotes(tpl);
   /* "ends this Sunday" (vpaEndsWhen). The template on the site before 11 Nov says "ends on {{ends_on}}"; both read right. */
   const endsWhen = o.endsWhen ? o.endsWhen : 'on ' + (o.endsWords || '');
   html = html.replace(/ends on \{\{ends_on\}\}/g, 'ends {{ends_when}}');
   /* R13 22 Dec (templates check B5): no end date at all (a data fault) never prints "ends on ." or "runs until .": the clause says "ends soon". */
   if (!o.endsWhen && !o.endsWords) html = html.replace(/runs until \{\{ends_on\}\}/g, 'ends soon').replace(/ends \{\{ends_when\}\}/g, 'ends soon');
-  html = html.replace(/\{\{ends_when\}\}/g, vpaEsc(endsWhen));
+  html = html.replace(/\{\{ends_when\}\}/g, () => vpaEsc(endsWhen));
   /* ...and no day count: "Not long left", never "undefined days left". */
   if (!(Number(o.daysLeft) >= 1)) html = html.replace(/\{\{days_left\}\} days left of your/g, 'Not long left in your').replace(/\{\{days_left\}\} days left/g, 'Not long left').replace(/\{\{days_left\}\} days/g, 'a few days').replace(/\{\{days_left\}\}/g, 'a few');
   /* The 5 days a paused prospect keeps their offer are never said in an email (Dean, 7 Nov 2026: never mentioned
@@ -11372,9 +11372,9 @@ async function vpaRenderProspectReminder(env, o) {
     offer: onOffer, nooffer: !onOffer, keepdays: VPA_PAUSED_KEEP_DAYS > 0,
     stats: ran, nostats: !!st && !ran });
   html = html
-    .replace(/{{greeting}}/g, o.firstName ? 'Hi ' + vpaEsc(o.firstName) + ',' : 'Hi there,')
-    .replace(/{{venue_name}}/g, vpaEsc(o.venueName || 'your venue'))
-    .replace(/{{ends_on}}/g, vpaEsc(o.endsWords))
+    .replace(/{{greeting}}/g, () => o.firstName ? 'Hi ' + vpaEsc(o.firstName) + ',' : 'Hi there,')
+    .replace(/{{venue_name}}/g, () => vpaEsc(o.venueName || 'your venue'))
+    .replace(/{{ends_on}}/g, () => vpaEsc(o.endsWords))
     .replace(/{{days_left}} days left/g, Number(o.daysLeft) === 8 ? 'One week left' : '{{days_left}} days left')   // day 23 counts 8 with today: "One week left" (5 Nov 2026 ~7pm)
     .replace(/{{days_left}} days/g, Number(o.daysLeft) === 1 ? '1 day' : o.daysLeft + ' days')   // never "1 days left" (5 Nov 2026)
     .replace(/{{days_left}}/g, String(o.daysLeft))
@@ -13677,7 +13677,7 @@ async function vpaRenderProspectWelcome(env, o) {
   const email = String(o.email || '').trim();
   const res = await fetch(site + '/emails/welcome-prospect.html');
   if (!res.ok) return null;
-  let html = String(await res.text()).replace(/^\s*<!--[\s\S]*?-->\s*/, '');   // the template's notes are for us, not the inbox
+  let html = vpaStripNotes(await res.text());
   /* THE OFFER IN THE WELCOME (Dean, 7 Nov 2026): their offer code's sign-in date decides it. While that day has not
      passed, the email offers $2.50 IF they sign in by it ("Your free month starts the first time you sign in. Sign in by
      30 November to keep $2.50 a player."); after it, the standard rate. A code with no date: whether an offer is open. */
@@ -13700,14 +13700,14 @@ async function vpaRenderProspectWelcome(env, o) {
     nooneclick: !sms && !o.signinToken, founding: founding && !!signinBy, foundingnodate: founding && !signinBy, standard: !founding,
     offerpause: founding, plainpause: !founding });   // offerpause/plainpause: the template before 12 Nov (Pages may lag the Worker)
   html = html
-    .replace(/{{greeting}}/g, o.firstName ? 'Hi ' + vpaEsc(o.firstName) + ',' : 'Hi there,')
-    .replace(/{{venue_name}}/g, vpaEsc(o.venueName || 'your venue'))
+    .replace(/{{greeting}}/g, () => o.firstName ? 'Hi ' + vpaEsc(o.firstName) + ',' : 'Hi there,')
+    .replace(/{{venue_name}}/g, () => vpaEsc(o.venueName || 'your venue'))
     .replace(/{{signin_url}}/g, sms ? site + '/app/?signin=sms#m=' + mobile.replace(/\D/g, '') : vpaTagUrl(vpaOneClickUrl(site, o.signinToken, email), 'es'))
-    .replace(/{{login_mobile}}/g, sms ? vpaEsc(mobile) : '')
+    .replace(/{{login_mobile}}/g, () => sms ? vpaEsc(mobile) : '')
     .replace(/{{player_count}}/g, String(parseInt(o.seats, 10) > 0 ? parseInt(o.seats, 10) : VPA_PROSPECT_DEFAULT_PLAYERS))
     .replace(/{{plan_total}}/g, '$' + ((parseInt(o.seats, 10) > 0 ? parseInt(o.seats, 10) : VPA_PROSPECT_DEFAULT_PLAYERS) * rate).toFixed(2))
     .replace(/{{cancel_url}}/g, (o.foundingId && await vpaProspectCancelLink(env, o.foundingId)) || 'mailto:support@venueplay.com.au?subject=Cancel%20venueplay')
-    .replace(/{{login_email}}/g, vpaEsc(email))
+    .replace(/{{login_email}}/g, () => vpaEsc(email))
     .replace(/{{player_rate}}/g, '$' + rate.toFixed(2))
     .replace(/{{offer_deadline}}/g, newWords ? vpaEsc(signinBy) : (signinBy ? ' You just need to start by ' + vpaEsc(signinBy) + '.' : ''))   // the offer's own day, "30 November" (Dean, 7 Nov 2026)
     .replace(/{{offer_phrase}}/g, vpaOfferMonthPhrase(offerCode))
@@ -18202,7 +18202,7 @@ async function vpaFireWelcome(env, session, f, venues, isGroup) {
 
     const res = await fetch(site + '/emails/' + (isGroup ? 'welcome-group.html' : 'welcome.html'));
     if (!res.ok) return { sent: false, why: 'not sent: the email template did not load (' + res.status + ')', to: email };
-    let html = await res.text();
+    let html = vpaStripNotes(await res.text());
     /* THE SA AND NT PUB VARIANT (Dean, 22 Oct 2026: "better to be honest from the beginning").
        Number bingo is hidden for a pub there, so the email says so kindly, says what they CAN run
        and how to ask if their bingo is run by a not-for-profit. Every other venue gets the
@@ -18238,7 +18238,7 @@ async function vpaFireWelcome(env, session, f, venues, isGroup) {
       html = html.split('{{VENUE_BLOCKS}}').join(blocks)
         .replace(/{{venue_count}}/g, String(venues.length))
         .replace(/{{total_players}}/g, String(total))
-        .replace(/{{venue_limits}}/g, venues.map((v) => vpaEsc(v.name) + ' ' + (parseInt(v.seats, 10) || 0)).join(', '))
+        .replace(/{{venue_limits}}/g, () => venues.map((v) => vpaEsc(v.name) + ' ' + (parseInt(v.seats, 10) || 0)).join(', '))
         .replace(/{{payment_total}}/g, vpaPaymentPhrase(total * rate, plan))
         .replace(/{{monthly_total}}/g, money(total * rate));
     } else {
@@ -18284,6 +18284,7 @@ async function vpaFireWelcome(env, session, f, venues, isGroup) {
         to: [email],
         subject: isGroup ? 'Your venues are set up. Welcome to venueplay' : 'You are in. Welcome to venueplay',
         html: vpaEmailDocument(html, 'Welcome to venueplay'),
+        text: helpPlainFromHtml(html),   // audit 28 Dec E2: an HTML-only email scores towards junk
       }),
     });
     let id = null;
@@ -18308,6 +18309,14 @@ async function vpaFireWelcome(env, session, f, venues, isGroup) {
  * one of two flavours: "add your card" for a paying venue, "on the house" for a
  * comp/demo one.
  * ======================================================================== */
+
+/* THE TEMPLATE'S OWN NOTES NEVER GO OUT (audit 28 Dec 2026, E1). Every template under venueplay/emails/ carries notes for
+   us (staff names, HQ and migration detail). Each one is taken off AS THE TEMPLATE IS LOADED, the leading one and every
+   one inside; only the <!--IF:name--> / <!--ENDIF:name--> markers stay, for vpaTplSections, which takes them off after.
+   Every new template sender must load through this. */
+function vpaStripNotes(html) {
+  return String(html).replace(/<!--(?!(?:END)?IF:[a-zA-Z0-9_-]+-->)[\s\S]*?-->/g, '').replace(/^\s+/, '').replace(/\n[ \t]*(?=\n)/g, '');
+}
 
 /* Keep or strip <!--IF:name--> ... <!--ENDIF:name--> sections in a template.
    Lets one file carry both flavours instead of two files drifting apart. A
@@ -18741,7 +18750,7 @@ async function vpaFireHqWelcome(env, o) {
 
     const res = await fetch(site + '/emails/welcome-hq.html');
     if (!res.ok) return false;
-    let html = await res.text();
+    let html = vpaStripNotes(await res.text());
     const comp = !!o.comp;
     /* The SA and NT pub variant, as for a self-serve signup. HQ's Add venue form records what the
        venue IS as venue_kind, not entity_type, so a pub or hotel there gets the no-bingo note
@@ -18772,7 +18781,7 @@ async function vpaFireHqWelcome(env, o) {
     if (!comp && !cardUrl) return false;
 
     html = html
-      .replace(/{{venue_name}}/g, vpaEsc(o.venueName || 'Your venue'))
+      .replace(/{{venue_name}}/g, () => vpaEsc(o.venueName || 'Your venue'))
       .replace(/{{player_count}}/g, String(seats))
       .replace(/{{player_rate}}/g, money(rate))
       .replace(/{{payment_total}}/g, vpaPaymentPhrase(seats * rate, plan))
@@ -18806,13 +18815,13 @@ async function vpbFireVenueOnboarding(env, o) {
 
     const res = await fetch(site + '/emails/venue-onboarding.html');
     if (!res.ok) return false;
-    let html = await res.text();
+    let html = vpaStripNotes(await res.text());
     /* "Pick <venue> when it asks which venue you're at" is only true for a login with 2 or more venues: that is when
        the console asks (index.html, staff.length > 1). Unknown means it is left out (Dean, 5 Nov 2026 round 5). */
     const multi = Number(o.loginVenues) > 1;
     html = vpaTplSections(html, { multivenue: multi, singlevenue: !multi }).replace(/{{tv_step}}/g, multi ? '4' : '3');
     html = html
-      .replace(/{{venue_name}}/g, vpaEsc(o.venueName || 'Your new venue'))
+      .replace(/{{venue_name}}/g, () => vpaEsc(o.venueName || 'Your new venue'))
       .replace(/{{host_console_url}}/g, site + '/app')
       .replace(/\{\{unsubscribe_url\}\}/g, site + '/unsubscribe?e=' + encodeURIComponent(email || ''))
       .replace(/{{support_email}}/g, 'support@venueplay.com.au');
@@ -19989,6 +19998,7 @@ async function vpaFireInvoiceEmail(env, invoice) {
       subject: 'Your venueplay receipt: ' + amount + ' paid',
       html: vpaVenueEmailCard('Paid ' + amount + '. Your tax invoice and receipt' + (number ? ' ' + number : '') + '.', html, 'Your venueplay receipt'),
     };
+    msg.text = helpPlainFromHtml(msg.html);
     const heldTo = vpaBillingHold(msg);   // the receipt: 7am to 5pm Brisbane (Dean, 9 Nov 2026)
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -20091,6 +20101,7 @@ async function vpaFireUpcomingEmail(env, invoice) {
       subject: 'Your venueplay payment is coming up' + (when ? ': ' + when : '') + ' (' + amount + ')',   // R13 22 Dec (templates check B3): a colon, as the host version, never a spaced hyphen
       html: vpaVenueEmailCard(amount + (when ? ' on ' + when : ' shortly') + '. Nothing to do unless you want to change your plan.', html, 'Your venueplay payment is coming up'),
     };
+    msg.text = helpPlainFromHtml(msg.html);
     const heldTo = vpaBillingHold(msg);   // the payment coming up: 7am to 5pm Brisbane (Dean, 9 Nov 2026)
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -20839,6 +20850,7 @@ async function vpaFirePaymentFailedEmail(env, invoice, moved, declineKnown, paus
     };
     /* 7am to 5pm Brisbane like the other three (Dean, 9 Nov 2026). Nothing is lost by the wait: the games
        keep running and Stripe's next try is days away, so a 2am decline is told at 7am. */
+    msg.text = helpPlainFromHtml(msg.html);
     const heldTo = vpaBillingHold(msg);   // the payment that did not go through
     const res = await fetch('https://api.resend.com/emails', {
       method: 'POST',
@@ -34090,7 +34102,8 @@ function helpLinkify(escaped) {
    so the two can never say different things. An HTML-only email is one of the things Outlook's
    filter scores towards junk (Dean's reply on 28 Oct 2026 went to junk with every check passing). */
 function helpPlainFromHtml(html) {
-  let s = String(html || '');
+  let s = String(html || '').replace(/<!--[\s\S]*?-->/g, '');   // comments first, whole (audit 28 Dec E1)
+  s = s.replace(/<\/td>/gi, ' </td>');
   s = s.replace(/<(head|style|script|title)\b[\s\S]*?<\/\1>/gi, '');
   s = s.replace(/<div style="display:none[^"]*"[^>]*>[\s\S]*?<\/div>/gi, '');   // a hidden preheader
   s = s.replace(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/gi, (m, href, inner) => {
@@ -44816,6 +44829,7 @@ async function vphCardFailedEmail(env, inv, bill, pause) {
     const msg = { from: 'venueplay <hello@send.venueplay.com.au>', reply_to: 'accounts@venueplay.com.au', to: [inv.customer_email],
       subject: 'Your venueplay payment did not go through',
       html: vpaVenueEmailCard('We could not charge ' + amount + '. ' + (pause ? 'Your host plan is paused until it is paid.' : 'Your nights are running as normal. Here is what happens next.'), html, 'Your venueplay payment did not go through') };
+    msg.text = helpPlainFromHtml(msg.html);
     const heldTo = vpaBillingHold(msg);
     const res = await fetch('https://api.resend.com/emails', { method: 'POST',
       headers: { 'Authorization': 'Bearer ' + env.RESEND_API_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(msg) });
