@@ -3023,6 +3023,10 @@
   "checks": 22,
   "counted_by": "lines"
  },
+ "venueplay-backend/worker/staff-own-row-279.test.js": {
+  "checks": 24,
+  "counted_by": "lines"
+ },
  "venueplay-backend/worker/stripe-idempotency.test.js": {
   "checks": 5,
   "counted_by": "lines"
