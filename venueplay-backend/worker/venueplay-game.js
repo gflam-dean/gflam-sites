@@ -8990,7 +8990,7 @@ async function handleHostDraw(request, env, json) {
  *   - raffle: the LATEST round of a raffle game still running whose setting is "draw again" (allow_redraw); its outcome
  *     still 'drawn' after UNCLAIMED_AFTER_MS. That round has the Claimed / No show buttons on the console. A "no draw
  *     again" raffle never resolves its rounds ('drawn' is final there), so it is never listed.
- *   - musical bingo: a claim still 'pending' on a game still running (the console's Confirm / Reject). A claim left on a
+ *   - musical bingo: a winning claim (never a "not yet", which nobody answers) still 'pending' on a game still running (the console's Confirm / Reject). A claim left on a
  *     finished game (another claim was confirmed, or End game) can no longer be acted on and is not listed.
  * The night over (session not lobby, running or paused): { ended: true }, and the console stops asking.
  */
@@ -9027,7 +9027,7 @@ async function handleHostUnclaimed(request, env, json) {
   if (musicIds.length) {
     const fmt = {}; games.forEach((g) => { fmt[g.id] = g.format; });
     const claims = await sbGet(env, 'vp_claims',
-      'game_id=in.(' + musicIds.join(',') + ')&status=eq.pending&select=game_id,claimed_at&order=claimed_at.asc&limit=200');
+      'game_id=in.(' + musicIds.join(',') + ')&status=eq.pending&auto_verdict=eq.valid&select=game_id,claimed_at&order=claimed_at.asc&limit=200');
     claims.forEach((c) => { if (Date.parse(c.claimed_at) <= cutoff) items.push({ kind: 'claim', game_id: c.game_id, format: fmt[c.game_id] || '', at: c.claimed_at }); });
   }
   return json({ ok: true, items: items });
@@ -13564,6 +13564,15 @@ async function handlePlayerClaim(request, env, json) {
   const verdict = result.valid ? 'valid' : 'invalid';
   // Still not a win: the same claim again, so tapping early never piles up rows or messages to the room.
   if (p && !result.valid) return json({ claim_id: p.id, auto_verdict: verdict, winning_cells: null, card_no: card.card_no });
+  /* PAID FOR THIS ROUND ALREADY (review S-2, 29 Dec 2026): a winner whose phone missed "winner" taps again. A new claim was
+     listed as a new win; handing back the paid one lets the console see that, and tell her phone she won. Paid for an earlier
+     round is no bar: the squares paid then do not make this one. A failed look files the claim as before. */
+  if (result.valid) {
+    const paid = await sbGet(env, 'vp_claims', 'game_id=eq.' + enc(gameId) + '&card_id=eq.' + enc(card.id) +
+      '&status=eq.confirmed&select=id,winning_cells&limit=20').catch(() => []);
+    const was = paid.find((c) => musicSquaresMake(mg[0].pattern, c.winning_cells));
+    if (was) return json({ claim_id: was.id, auto_verdict: 'valid', winning_cells: was.winning_cells, card_no: card.card_no });
+  }
 
   const claimRows = await sbInsert(env, 'vp_claims', {
     game_id: gameId,
@@ -14084,16 +14093,24 @@ async function handlePlayerScore(request, env, json) {
  */
 /* Seconds since a stamp, null when there is none. The console reads it against its own first try, so no clock has to agree. */
 function secsSince(iso) { const t = Date.parse(iso || ''); return isNaN(t) ? null : Math.max(0, Math.round((Date.now() - t) / 1000)); }
+// Do these squares, already checked, make this pattern on their own?
+function musicSquaresMake(pattern, squares) {
+  const has = new Set((squares || []).map((i) => 'sq' + i));
+  return checkMusicPattern(pattern, Array.from({ length: 25 }, (_, i) => ({ song_id: 'sq' + i })), has).valid;
+}
 /* IS THIS CLAIM GOOD FOR THE ROUND BEING PLAYED NOW? (review S-6, 29 Dec 2026.) A claim is checked once, when it is made. A
    phone that was offline could hand its One line claim to the console after the host had moved on to Two lines, and Confirm
    paid it the Two lines prize. A winner is never refused: the squares checked at the claim are enough on their own whenever
    they make the pattern now on, so an ordinary win reads nothing else; only when they do not is the card checked again
    against every song played. cells: the squares that make it now, when they are not the ones the claim was filed with. */
-async function musicClaimNow(env, claim) {
+async function musicClaimNow(env, claim, game) {
+  /* THE LAST GAME'S CLAIM (review S-1, 29 Dec 2026): a phone that was offline can hand it over once a new game is on, and it won
+     the new game's prize. Only a NEWER musical game counts, so an old one never closed on the record cannot hold up a winner; and
+     whatever its status, because confirming the first of two full houses finishes the game before the second is looked at. */
+  if (game.seq != null && (await sbGet(env, 'vp_games', 'session_id=eq.' + enc(game.session_id) + '&format=eq.musical_bingo&seq=gt.' + enc(game.seq) + '&select=id&limit=1')).length) return { valid: false, oldGame: true };
   const mg = await sbGet(env, 'vp_music_games', 'game_id=eq.' + enc(claim.game_id) + '&select=pattern');
   if (!mg.length) return { valid: true };   // no pattern to judge by: as it always was
-  const squares = Array.from({ length: 25 }, (_, i) => ({ song_id: 'sq' + i }));
-  if (checkMusicPattern(mg[0].pattern, squares, new Set((claim.winning_cells || []).map((i) => 'sq' + i))).valid) return { valid: true };
+  if (musicSquaresMake(mg[0].pattern, claim.winning_cells)) return { valid: true };
   const cards = await sbGet(env, 'vp_cards', 'id=eq.' + enc(claim.card_id) + '&select=cells');
   const plays = await sbGet(env, 'vp_music_plays', 'game_id=eq.' + enc(claim.game_id) + '&played_at=not.is.null&select=song_id');
   return checkMusicPattern(mg[0].pattern, (cards[0] && cards[0].cells) || [], new Set(plays.map((p) => p.song_id)));
@@ -14116,7 +14133,7 @@ async function handleClaimResolve(request, env, json) {
   // bingo.claim_result to the TV overlay.
   if (claim.status !== 'pending') return json({ error: 'This claim has already been resolved', already: claim.status, resolved_ago: secsSince(claim.resolved_at) }, 409);   // already: a console whose first answer was lost can tell it landed (29 Dec 2026)
 
-  const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(claim.game_id) + '&select=id,session_id,format');
+  const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(claim.game_id) + '&select=id,session_id,format,seq');
   if (!games.length) return json({ error: 'Game not found' }, 404);
   const session = await getSession(env, games[0].session_id);
   const staff = await requireStaff(env, authUserId, session.venue_id);   // ENFORCED: staff at the claim's venue (also kill-switch)
@@ -14132,10 +14149,12 @@ async function handleClaimResolve(request, env, json) {
   const status = decision === 'confirm' ? 'confirmed' : 'rejected';
   let moved = null;   // the squares that make this round's pattern, when they are not the ones the claim was filed with
   if (decision === 'confirm') {
-    const now = await musicClaimNow(env, claim);
+    const now = await musicClaimNow(env, claim, games[0]);
     if (!now.valid) {
       const who = await sbGet(env, 'vp_players', 'id=eq.' + enc(claim.player_id) + '&select=display_name').catch(() => []);
-      return json({ error: ((who[0] && who[0].display_name) ? who[0].display_name + '\'s' : 'That') + ' card does not have the pattern you are playing for now, so it was not confirmed. Tap "Not a winner" or "Not this one" on that card.', code: 'not_this_pattern' }, 409);
+      const whose = (who[0] && who[0].display_name) ? who[0].display_name + '\'s' : 'That';
+      if (now.oldGame) return json({ error: whose + ' claim is from the last game, so it was not confirmed. Tap "Not a winner" or "Not this one" on that card.', code: 'last_game' }, 409);
+      return json({ error: whose + ' card does not have the pattern you are playing for now, so it was not confirmed. Tap "Not a winner" or "Not this one" on that card.', code: 'not_this_pattern' }, 409);
     }
     if (now.cells) moved = { winning_cells: now.cells };
   }

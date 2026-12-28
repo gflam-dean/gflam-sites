@@ -384,8 +384,9 @@ function btn(host, word) { return host.querySelectorAll('button').filter(functio
       { game_id: G4, seq: 1, ticket_number: 12, prize_text: 'No redraw tray', outcome: 'drawn', drawn_at: ago(40) },
       { game_id: G4, seq: 2, ticket_number: 13, prize_text: 'No redraw tray 2', outcome: 'drawn', drawn_at: ago(20) },
       { game_id: G3, seq: 1, ticket_number: 5, prize_text: 'Other night', outcome: 'drawn', drawn_at: ago(60) }];
-    DB.vp_claims = [{ id: 'c1', game_id: G2, player_id: PL, status: 'pending', claimed_at: ago(9) }, { id: 'c2', game_id: G2, player_id: PL, status: 'confirmed', claimed_at: ago(30) },
-                    { id: 'c3', game_id: G2, player_id: PL, status: 'pending', claimed_at: ago(1) }, { id: 'c4', game_id: G5, player_id: PL, status: 'pending', claimed_at: ago(25) }];
+    DB.vp_claims = [{ id: 'c1', game_id: G2, player_id: PL, status: 'pending', auto_verdict: 'valid', claimed_at: ago(9) }, { id: 'c2', game_id: G2, player_id: PL, status: 'confirmed', claimed_at: ago(30) },
+                    { id: 'c3', game_id: G2, player_id: PL, status: 'pending', auto_verdict: 'valid', claimed_at: ago(1) }, { id: 'c4', game_id: G5, player_id: PL, status: 'pending', auto_verdict: 'valid', claimed_at: ago(25) },
+                    { id: 'c5', game_id: G2, player_id: PL, status: 'pending', auto_verdict: 'invalid', claimed_at: ago(22) }];
     DB.__events = [];
     BODY = { session_id: SID };
     var u1 = await handleHostUnclaimed(reqT('/host/unclaimed', ''), ENV, json);
@@ -395,6 +396,7 @@ function btn(host, word) { return host.querySelectorAll('button').filter(functio
     check('a "no draw again" raffle (its rounds never resolve, no Claimed or No show buttons): never listed', !it.some(function (x) { return x.game_id === G4; }), it);
     check('a pending claim left on a finished musical game (nothing the host can press): never listed', !it.some(function (x) { return x.game_id === G5; }), it);
     check('not listed either: a prize marked claimed, one drawn 2 minutes ago, a claim a minute old, a confirmed claim, another night\'s', it.length === 2, it);
+    check('a card told "not yet" 22 minutes ago is not a prize waiting: never listed (the host has nothing to tap)', it.filter(function (x) { return x.kind === 'claim'; }).length === 1 && it.every(function (x) { return x.at !== DB.vp_claims[4].claimed_at; }), it);
     check('it names no person and no player id, and sends nothing to the TV (no event)', !/Sammy|player|cccccccc/.test(JSON.stringify(u1.body)) && DB.__events.length === 0, [u1.body, DB.__events]);
     BODY = {};
     var u0 = await handleHostUnclaimed(reqT('/host/unclaimed', ''), ENV, json);

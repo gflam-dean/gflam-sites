@@ -448,6 +448,50 @@ var done = false;
   show('o. a win tapped five times is one more claim and one more message', DB.vp_claims.length === 2 && filed() === 2 && Object.keys(ids).length === 1, JSON.stringify([DB.vp_claims.length, filed()]));
   var stopped = 0; for (tp = 0; tp < 40; tp++) { r = await handlePlayerClaim({ who: 'Ann', game_id: G1 }, ENV, json); if (r.status === 429) stopped++; }
   show('p. the limit on taps a minute still stands', stopped > 0 && DB.vp_claims.length === 3, JSON.stringify([stopped, DB.vp_claims.length]));
+  print('S-1. A claim from the last game never wins the new game\'s prize (review, 29 Dec 2026)');
+  var G2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2';
+  /* the host ended game 1 and started game 2 on this pattern: new cards, no songs yet */
+  function newGame(pattern) {
+    g1().status = 'finished'; DB.vp_games.push({ id: G2, session_id: S, seq: 2, format: 'musical_bingo', status: 'running', config: {} }); DB.vp_music_games.push({ game_id: G2, pattern: pattern });
+    ['Bob', 'Ann'].forEach(function (n) { DB.vp_cards.push(Object.assign({}, DB.vp_cards.filter(function (c) { return c.player_id === PL[n]; })[0], { id: cardId(n).replace(/1$/, '3').replace(/2$/, '4'), game_id: G2 })); });
+  }
+  async function press2(who) { NOWMS += 1000; return (await handlePlayerClaim({ who: who, game_id: G2 }, ENV, json)).body; }
+  function hear2(who, a, b) { for (var x = a; x <= b; x++) if (x !== 12) DB.vp_music_plays.push({ game_id: G2, song_id: who + x, played_at: '2026-09-19T09:20:00Z' }); }
+  function desk2(pat) { var p = desk(pat); p.G.gameId = G2; return p; }
+  var newPats = [['one_line', 'one'], ['full_house', 'full']];
+  for (var np2 = 0; np2 < newPats.length; np2++) {
+    hall('one_line'); hear('Bob', 0, 4); bob = await press('Bob'); newGame(newPats[np2][0]);
+    P = desk2(newPats[np2][1]); P.claim(said('Bob', bob)); P.confirm(0); await settle();
+    show('q' + (np2 + 1) + '. the new game is on ' + newPats[np2][0] + ': the old claim is refused, no win on any screen, the new game still on', wins(P) === 0 && box(P) === '' && row(bob.claim_id).status === 'pending' && DB.vp_games[1].status === 'running', JSON.stringify([wins(P), row(bob.claim_id).status]));
+  }
+  show('r. the host is told whose claim, why, and what to tap', /^Bob's claim is from the last game/.test(P.errs[0]) && /Not a winner/.test(P.errs[0]) && /Not this one/.test(P.errs[0]), JSON.stringify(P.errs));
+  P.reject(0); await settle();
+  show('s. Not a winner takes it off the list', P.G.claims.length === 0 && row(bob.claim_id).status === 'rejected', JSON.stringify([P.G.claims.length, row(bob.claim_id).status]));
+  hall('one_line'); hear('Bob', 0, 4); bob = await press('Bob'); newGame('full_house'); hear2('Ann', 0, 24); ann = await press2('Ann');
+  P = desk2('full'); P.claim(said('Ann', ann)); P.claim(said('Bob', bob)); P.confirmAll(); await settle(); first = wins(P); P.reject(1); await settle(); P.confirm(0); await settle();
+  show('t. Confirm all, Ann\'s full house then Bob\'s old claim: her Confirm finishes the new game and Bob\'s is still refused; waved off, Ann wins alone', first === 0 && row(bob.claim_id).status === 'rejected' && row(ann.claim_id).status === 'confirmed' && wins(P) === 2, JSON.stringify([first, row(bob.claim_id).status, wins(P), P.errs]));
+  hall('one_line'); newGame('one_line'); g1().status = 'running'; hear2('Ann', 0, 4); ann = await press2('Ann');
+  r = await handleClaimResolve({ claim_id: ann.claim_id, decision: 'confirm', continue: true }, ENV, json);
+  show('u. a winner in the new game is confirmed even if the last one was never closed on the record', r.status === 200, JSON.stringify(r));
+  hall('one_line'); hear('Ann', 0, 4); ann = await press('Ann'); DB.vp_games.push({ id: G2, session_id: S, seq: 2, format: 'raffle', status: 'running', config: {} }, { id: 'other', session_id: 'another-night', seq: 9, format: 'musical_bingo', status: 'running', config: {} });
+  r = await handleClaimResolve({ claim_id: ann.claim_id, decision: 'confirm', continue: true }, ENV, json);
+  show('v. a raffle started since, or another night\'s musical game, never holds up a winner', r.status === 200, JSON.stringify(r));
+  print('S-2. A winner already paid for a round is not paid for it again (review, 29 Dec 2026)');
+  hall('one_line'); hear('Ann', 0, 4); ann = await press('Ann'); P = desk('one'); P.claim(said('Ann', ann)); P.confirm(0); await settle(); var had = filed(); P.room.length = 0;
+  again = await press('Ann'); P.claim(said('Ann', again));
+  show('w. her phone missed "winner" and she taps again with the won box up: the claim already paid, so nothing new is listed or filed', again.auto_verdict === 'valid' && again.claim_id === ann.claim_id && P.G.claims.length === 0 && DB.vp_claims.length === 1 && filed() === had && /Ann won!/.test(box(P)), JSON.stringify([again, P.G.claims.length, DB.vp_claims.length]));
+  show('x. ...and her phone alone is told she won', P.room.length === 1 && P.room[0].t === 'winner' && P.room[0].only === 'Ann', JSON.stringify(P.room));
+  await next('two'); hear('Ann', 5, 9); again = await press('Ann'); P = desk('two'); P.claim(said('Ann', again)); P.confirm(0); await settle();
+  show('y. the line she was paid for never stops her winning Two lines', again.claim_id !== ann.claim_id && again.auto_verdict === 'valid' && wins(P) === 2 && row(again.claim_id).status === 'confirmed', JSON.stringify([again, P.errs]));
+  await next('full'); hear('Ann', 10, 24); again = await press('Ann'); r = await handleClaimResolve({ claim_id: again.claim_id, decision: 'confirm' }, ENV, json);
+  show('z. ...nor the Full house after that', r.status === 200, JSON.stringify([again, r]));
+  hall('one_line'); hear('Ann', 0, 4); hear('Bob', 0, 4); ann = await press('Ann'); await handleClaimResolve({ claim_id: ann.claim_id, decision: 'confirm', continue: true }, ENV, json); bob = await press('Bob');
+  show('z2. somebody else paid for the round is no reason to hold back Bob\'s claim', bob.auto_verdict === 'valid' && row(bob.claim_id).status === 'pending', JSON.stringify(bob));
+  hall('one_line'); hear('Ann', 0, 4); ann = await press('Ann'); await handleClaimResolve({ claim_id: ann.claim_id, decision: 'reject' }, ENV, json); again = await press('Ann');
+  show('z3. waved off by mistake: she can claim the same line again', again.auto_verdict === 'valid' && again.claim_id !== ann.claim_id && row(again.claim_id).status === 'pending', JSON.stringify(again));
+  hall('one_line'); hear('Ann', 0, 4); var _sg2 = sbGet; sbGet = async function (e, t, q) { if (t === 'vp_claims' && /status=eq\.confirmed/.test(q)) throw new Error('read failed'); return _sg2.apply(this, arguments); };
+  ann = await press('Ann'); sbGet = _sg2;
+  show('z4. if the look at paid claims fails, the claim goes to the host as before', ann.auto_verdict === 'valid' && row(ann.claim_id).status === 'pending', JSON.stringify(ann));
   readJson = _rj; verifyPlayerToken = _vt; sbGet = _sg;
 
   print('The Worker says what an answered claim was answered with');
