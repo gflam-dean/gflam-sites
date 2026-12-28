@@ -248,12 +248,12 @@
 
     /* Slides counted by the TV (migration 135). null = not counted yet: the section stays away rather than saying 0. */
     var ad=a.ads;
-    /* Row 168: where one slide ran. Plays and days only; a screen is a browser tab on the TV page, so always "up to". Same words as the email. */
+    /* Row 168: on how many days one slide ran. Never a screen count (one TV reopened reads as two). Same words as the email. */
     function where(x){
       if(!x || String(x.key||"").indexOf("auto:")===0) return "";
-      var sc=parseInt(x.screens,10)||0, ni=parseInt(x.nights,10)||0;
+      var ni=parseInt(x.nights,10)||0;
       if(!ni) return "";
-      return ", "+(ni===1?"on 1 day":"on "+ni+" days")+(sc>1?", up to "+sc+" screens":"");
+      return ", "+(ni===1?"on 1 day":"on "+ni+" days");
     }
     show("adsWrap", !!(ad && ad.shows));
     if(ad && ad.shows){

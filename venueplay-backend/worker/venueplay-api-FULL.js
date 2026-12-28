@@ -29480,14 +29480,14 @@ function vprSlideLabel(key, labels) {
   if (key.indexOf('v:') === 0) return 'A video slide';   // job 256
   return 'A picture slide no longer on your screen';
 }
-/* Row 168: where one of the venue's own slides ran, in words. Plays and nights only, never people. Empty for the two
-   automatic slides and for an old stored copy with no counts; one screen says only the days. A screen is a
-   browser tab on the TV page, so it is always said as "up to". */
+/* Row 168: on how many days one of the venue's own slides ran, in words. Never people, and never a screen count: a
+   "screen" in the data is a browser tab on the TV page, so one TV closed and reopened reads as two. `screens` stays in
+   the data for HQ. Empty for the two automatic slides and for an old stored copy with no counts. */
 function vprSlideWhere(x) {
   if (!x || String(x.key || '').indexOf('auto:') === 0) return '';
-  const sc = parseInt(x.screens, 10) || 0, ni = parseInt(x.nights, 10) || 0;
+  const ni = parseInt(x.nights, 10) || 0;
   if (!ni) return '';
-  return ', ' + (ni === 1 ? 'on 1 day' : 'on ' + ni + ' days') + (sc > 1 ? ', up to ' + sc + ' screens' : '');
+  return ni === 1 ? 'on 1 day' : 'on ' + ni + ' days';
 }
 /* The month's slide counts, or null when nothing can count them yet (migration 135 not run). */
 function vprAds(rows, month) {
@@ -30561,7 +30561,9 @@ async function vprEmailHtml(env, venue, rep, opts) {
       const onFor = a.ads.minutes >= 90 ? 'about <b>' + plural(Math.round(a.ads.minutes / 60), 'hour', 'hours') + '</b>' : 'about <b>' + plural(a.ads.minutes, 'minute', 'minutes') + '</b>';
       body += p('Your adverts and slides were on screen <b>' + n(a.ads.shows) + ' times</b>, ' + onFor + ' in all, across '
         + plural(a.ads.nights, 'day', 'days') + (a.ads.screens > 1 ? ' and up to ' + a.ads.screens + ' screens' : '') + '.');
-      body += table(a.ads.slides.slice(0, 5).map((x) => row(vpaEsc(x.label), n(x.shows) + ' times' + vprSlideWhere(x))).join(''));
+      /* Row 168: the days go on a small line under the name. The right cell never wraps, so words there squeeze the name on a phone. */
+      body += table(a.ads.slides.slice(0, 5).map((x) => { const days = vprSlideWhere(x);
+        return row(vpaEsc(x.label) + (days ? '<br><span style="color:' + DIM + ';font-size:12.5px">' + days + '</span>' : ''), n(x.shows) + ' times'); }).join(''));
     }
     if (a.liked && a.liked.total) {
       body += h2('What players thought');

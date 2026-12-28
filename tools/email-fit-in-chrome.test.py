@@ -56,6 +56,30 @@ tmp = tempfile.mkdtemp(prefix='emailfit-')
 open(tmp + '/r.js', 'w').write(JS)
 out = subprocess.run([JSC, tmp + '/r.js', '--', os.path.join(ROOT, 'venueplay-backend', 'worker', 'venueplay-api-FULL.js'), LONG], capture_output=True, text=True).stdout
 pages.update(json.loads(out[out.index('@@') + 2:]))
+# Row 168 review (28 Dec 2026): the monthly report email with slides. A nowrap right-hand cell that grows squeezes the
+# slide name to a letter a line while nothing is "cut off", so the name column has a minimum width too.
+JS_MONTH = r'''
+load('tools/rig-billing-worker.js');
+DB = {};
+var pair = { now: 5, was: 4, diff: 1 };
+var rep = { month: '2026-10', prev_month: '2026-09', last_month: { nights: 4, player_visits: 139 },
+  compare: { nights: pair, player_visits: pair, unique_phones: pair, returning: pair, new_phones: pair, avg_per_night: pair, optins: pair, ad_shows: { now: 4180, was: 3900, diff: 280 } },
+  this_month: { nights: 0, night_list: [], formats: {}, top_teams: [], returning_times: {} } };
+var a = rep.this_month;
+a.nights = 5; a.player_visits = 182; a.unique_phones = 118; a.returning = 41; a.new_phones = 63; a.back_from_before = 55; a.avg_per_night = 36;
+a.ads = { counted: true, shows: 4180, minutes: 487, nights: 31, screens: 2, slides: [
+  { key: 'i:a.jpg', label: 'Saturday Members Draw', shows: 1520, minutes: 177, screens: 2, nights: 18 },
+  { key: 'auto:draws', label: 'Members draws board', shows: 1350, minutes: 157, screens: 2, nights: 31 },
+  { key: 'i:c.jpg', label: 'Live music Saturday', shows: 1310, minutes: 153, screens: 2, nights: 31 }] };
+vprEmailHtml(ENV, { id: 'v1', name: 'The Wellshot Hotel and Bowls Club', timezone: 'Australia/Brisbane' }, rep, {}).then(function (m) {
+  print('@@' + JSON.stringify({ 'worker monthly report with slides': m.html })); }, function (e) { print('ERR ' + e + ' ' + e.stack); });
+'''
+open(tmp + '/m.js', 'w').write(JS_MONTH)
+r = subprocess.run([JSC, tmp + '/m.js'], capture_output=True, text=True, cwd=ROOT)
+MONTH = 'worker monthly report with slides'
+check('the monthly report email with slides builds from the real Worker', '@@' in r.stdout, r.stdout[-300:] + r.stderr[-300:])
+if '@@' in r.stdout:
+    pages.update(json.loads(r.stdout[r.stdout.index('@@') + 2:]))
 # Chrome's headless window will not go narrower than about 500 px, so a window-size run lays the email out at 500 and
 # only CROPS the picture to 375 (that fooled the first screenshots). The email goes in an iframe of the exact width instead:
 # its layout viewport really is 320, 375 or 390 wide.
@@ -63,8 +87,9 @@ import html as H
 WRAP = ('<!doctype html><body style="margin:0"><iframe id=f style="width:%dpx;height:900px;border:0" srcdoc="%s"></iframe><script>'
         'setTimeout(function(){var d=document.getElementById("f").contentDocument,e=d.documentElement,m=0,bad="";'
         'd.querySelectorAll("*").forEach(function(x){var r=x.getBoundingClientRect();if(r.width>0&&r.right>m){m=r.right;bad=x.tagName+":"+(x.textContent||"").slice(0,30)}});'
+        'var nw=0;d.querySelectorAll("tr").forEach(function(t){var c=t.cells;if(c.length===2&&/^[0-9,]+ times/.test(c[1].textContent)){var w=c[0].getBoundingClientRect().width;if(!nw||w<nw)nw=w}});'
         'var h=d.querySelector("h1"),hs=h?parseFloat(d.defaultView.getComputedStyle(h).fontSize):0;'
-        'document.body.insertAdjacentHTML("beforeend","<pre id=probe>"+JSON.stringify({sw:e.scrollWidth,cw:e.clientWidth,right:Math.round(m),el:bad,h1h:h?h.getBoundingClientRect().height:0,h1fs:hs})+"</pre>")},800)</script>')
+        'document.body.insertAdjacentHTML("beforeend","<pre id=probe>"+JSON.stringify({sw:e.scrollWidth,cw:e.clientWidth,right:Math.round(m),el:bad,namew:Math.round(nw),h1h:h?h.getBoundingClientRect().height:0,h1fs:hs})+"</pre>")},800)</script>')
 gatelib.hold_lock_or_refuse('email-fit-in-chrome', wait_s=int(os.environ.get('VP_WAIT_LOCK', '0')))
 prof = tempfile.mkdtemp(prefix='emailfit-chrome-')
 for name, h in pages.items():
@@ -78,6 +103,8 @@ for name, h in pages.items():
         j = json.loads(m.group(1).replace('&quot;', '"')) if m else {}
         ok = bool(j) and j['cw'] == w and j['sw'] <= j['cw'] and j['right'] <= j['cw'] + 1
         check('%s fits %d px wide (nothing cut off, no sideways scroll)' % (name, w), ok, j or r.stdout[-200:])
+        if name == MONTH:
+            check('%s: the slide name column is at least 150 px wide at %d px (the name is not squeezed to pieces)' % (name, w), bool(j) and j['namew'] >= 150, j)
         # Dean, 5 Nov 2026: "Welcome to venueplay" wrapped to two lines and re-centred oddly. One line at every phone width.
         if name in ('template welcome.html', 'template welcome-group.html'):
             check('%s: the "Welcome to venueplay" heading is ONE line at %d px (21px, no wrap)' % (name, w), bool(j) and j['h1fs'] > 0 and j['h1fs'] <= 22 and j['h1h'] <= j['h1fs'] * 1.5, j)

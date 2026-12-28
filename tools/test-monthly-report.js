@@ -238,11 +238,18 @@ function world() {
   check('row 168: an independent recount over the raw rows gives the same plays, nights and screens for every ad', indep);
   check('row 168: the same screen on two nights is 1 screen, two screens on one night are 2 (a.jpg: tvA on both nights, tvB on one)', by168['i:a.jpg'].screens === 2 && by168['i:a.jpg'].nights === 2);
   check('row 168: before migration 135 (null) or with no rows, no per ad counts and no screens', vprAds({ shows: null }, '2026-10') === null && vprAds({ shows: [] }, '2026-10').shows === 0 && vprAds({ shows: [] }, '2026-10').slides.length === 0);
-  check('row 168: words per ad: a.jpg "on 2 days, up to 2 screens", Happy Hour "on 1 day", the draws board nothing, an old stored copy nothing',
-        vprSlideWhere(by168['i:a.jpg']) === ', on 2 days, up to 2 screens' && vprSlideWhere(by168['t:Happy Hour']) === ', on 1 day' && vprSlideWhere(by168['auto:draws']) === '' && vprSlideWhere({ key: 'i:x.jpg', label: 'X', shows: 4, minutes: 1 }) === '' && vprSlideWhere(null) === '');
-  check('row 168: the words say plays and days, never people (no viewers, reach, seen by, dashes)', !/viewer|reach|seen by|people|-|–|—/i.test(vprSlideWhere(by168['i:a.jpg']) + vprSlideWhere(by168['i:b.jpg'])));
+  check('row 168: words per ad say the days only: a.jpg "on 2 days", Happy Hour "on 1 day", the draws board nothing, an old stored copy nothing',
+        vprSlideWhere(by168['i:a.jpg']) === 'on 2 days' && vprSlideWhere(by168['t:Happy Hour']) === 'on 1 day' && vprSlideWhere(by168['auto:draws']) === '' && vprSlideWhere({ key: 'i:x.jpg', label: 'X', shows: 4, minutes: 1 }) === '' && vprSlideWhere(null) === '');
+  check('row 168: the words say days, never screens or people (no viewers, reach, seen by, dashes)', !/screen|TV|device|viewer|reach|seen by|people|-|–|—/i.test(vprSlideWhere(by168['i:a.jpg']) + vprSlideWhere(by168['i:b.jpg'])));
+  /* ONE TV, closed and reopened the same night: its tally id is new, so the data reads 2 screens. That is why a venue is never told a screen count. */
+  var re168 = vprAds({ shows: [{ night: '2026-10-12', screen_id: 'before-reopen', slide_key: 'i:a.jpg', shows: 20, seconds: 240 }, { night: '2026-10-12', screen_id: 'after-reopen', slide_key: 'i:a.jpg', shows: 30, seconds: 360 }], labels: { 'i:a.jpg': 'Alpha' } }, '2026-10').slides[0];
+  check('row 168: one TV reopened the same night: 50 plays on 1 day, the data holds 2 ids, and the venue reads only "on 1 day"',
+        re168.shows === 50 && re168.nights === 1 && re168.screens === 2 && vprSlideWhere(re168) === 'on 1 day', [re168, vprSlideWhere(re168)]);
   var pageSrc = read('venueplay/app/report.html');
-  check('row 168: the venue page builds the same words from the same fields (screens, nights, "up to", auto slides left out)', /function where\(x\)/.test(pageSrc) && /"on 1 day":"on "\+ni\+" days"/.test(pageSrc) && /", up to "\+sc\+" screens"/.test(pageSrc) && /indexOf\("auto:"\)===0\) return ""/.test(pageSrc) && /on screen"\+where\(x\)/.test(pageSrc));
+  var whereSrc = (/function where\(x\)\{[\s\S]*?\n    \}/.exec(pageSrc) || [''])[0];
+  var pageWhere = whereSrc ? (0, eval)('(' + whereSrc + ')') : function () { return 'no where() on the page'; };
+  check('row 168: the venue page says the same days and no screen count, auto slides left out',
+        pageWhere(by168['i:a.jpg']) === ', on 2 days' && pageWhere(re168) === ', on 1 day' && pageWhere(by168['auto:draws']) === '' && /on screen"\+where\(x\)/.test(pageSrc), [pageWhere(by168['i:a.jpg']), pageWhere(re168)]);
   var drawnOnly = vprFigures({ id: 'x', timezone: 'Australia/Brisbane' }, { sessions: [{ id: 'R1', created_at: '2026-10-07T08:00:00Z' }],
     games: [{ id: 'gr', session_id: 'R1', format: 'raffle', started_at: '2026-10-07T09:00:00Z' }], players: [], boards: [], cards: [], reports: [], optins: [] }, '2026-10');
   check('a night of only a raffle is a night, said as drawn for the room, and in no per-game average', drawnOnly.nights === 1 && drawnOnly.night_list[0].drawn === true && drawnOnly.avg_per_game === 0, drawnOnly.night_list);
@@ -409,8 +416,9 @@ function world() {
   /* 18 Nov 2026 (Jobs row 452): the one-line "said yes to hearing from you" is replaced by "Your subscribers", by source,
      counted by hand in tools/test-subscribers-by-source.js. This world ticks nobody's box, so neither is in its email. */
   check('opt-ins as a count', !/said yes to hearing from you/.test(h) && !/Your subscribers/.test(h));
-  check('row 168: in the email each own slide says where it ran: Parma 220 times on 1 day up to 2 screens, Live music on 1 day, the draws board nothing extra',
-        /Parma night, \$22[\s\S]{0,200}220 times, on 1 day, up to 2 screens/.test(h) && /Live music Saturday[\s\S]{0,200}80 times, on 1 day</.test(h) && /Members draws board[\s\S]{0,200}50 times</.test(h), h.slice(h.indexOf('Parma') - 50, h.indexOf('Parma') + 400));
+  var slideRows = h.slice(h.indexOf('<table', h.indexOf('on screen <b>')), h.indexOf('What players thought') > 0 ? h.indexOf('What players thought') : h.indexOf('Compared with'));
+  check('row 168: in the email the days sit on a small line under the slide name, the right side is only the plays, no screen count',
+        /Parma night, \$22<br><span style="[^"]*font-size:12\.5px">on 1 day<\/span>[\s\S]{0,200}<b>220 times<\/b>/.test(h) && /Live music Saturday<br><span[^>]*>on 1 day<\/span>[\s\S]{0,200}<b>80 times<\/b>/.test(h) && /Members draws board<\/td>[\s\S]{0,200}<b>50 times<\/b>/.test(h) && !/up to|screens/i.test(slideRows), slideRows);
   check('the screen: 360 times, 45 minutes, 2 nights, 2 screens, the Parma picture first', /on screen <b>360 times<\/b>, about <b>45 minutes<\/b> in all, across 2 days and up to 2 screens/.test(h) && /Parma night, \$22[\s\S]{0,200}220 times/.test(h));
   var noName = await vprEmailHtml(ENV, DB.vp_venues[0], repA, { to: 'owner@royalhotel.com.au', contactName: 'Manager' });
   check('with no first name the greeting still reads naturally', /Good (morning|afternoon|evening), team at The Royal Hotel\./.test(noName.html));
