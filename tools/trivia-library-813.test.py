@@ -99,7 +99,7 @@ for qt, opts in EXPECT.items():
 print('the retired questions are gone, and nothing else left')
 for r in RET:
     ok('%s is not in the library' % short(r), (r['id'] not in BY) if r['id'] else (r['old']['question'] not in BYQ))
-ok('the bank has exactly 32,770 questions (32,793 before, 23 retired)', len(Q) == 32770, len(Q))
+ok('the bank has exactly 33,170 questions (32,793 before, 23 retired, then the 16 Nov, 21 Dec, 28 Dec and 4 Jan batches of 100 each loaded live and appended)', len(Q) == 33170, len(Q))
 ok('the twin of each retired duplicate is still in the bank',
    all(i in BY for i in ('what-is-the-highest-mountain-on-the-australian-m-37e58c', 'what-is-the-largest-desert-in-australia-8e7ab8',
                          'lake-eyre-australia-s-largest-lake-lies-in-which-state-25d4a5', 'piz-bernina-is-the-highest-peak-of-which-section-of-the-alps-acdf4a',

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """TRIVIA BANK, MONDAY BATCH 16 NOV 2026, READY TO LOAD (Jobs row 344, 20 Dec 2026).
 
-The batch (venueplay-backend/data/generated/2026-11-16-batch-monday.json, c1960076) was fact-checked and never
+The batch (venueplay-backend/data/generated/loaded/2026-11-16-batch-monday.json, c1960076) was fact-checked and never
 loaded. Earlier batches went in through venueplay-backend/add-trivia.py (service key in a Terminal, REST appends
 to each theme's library set, seq continued, question_count bumped; then the files moved to data/generated/loaded/
 and the master library appended: commit e151a98d4, 26 Oct). This pins a paste-once SQL file that does the same
@@ -22,8 +22,8 @@ import collections, io, json, os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BK = os.path.join(ROOT, 'venueplay-backend')
-BATCH = os.path.join(BK, 'data', 'generated', '2026-11-16-batch-monday.json')
-SQL = os.path.join(BK, 'data', 'generated', '2026-11-16-batch-monday.LOAD.sql')
+BATCH = os.path.join(BK, 'data', 'generated', 'loaded', '2026-11-16-batch-monday.json')
+SQL = os.path.join(BK, 'data', 'generated', 'loaded', '2026-11-16-batch-monday.LOAD.sql')
 GEN = os.path.join(BK, 'tools', 'trivia-batch-sql.py')
 LIB = os.path.join(BK, 'data', 'trivia-library.json')
 ran = bad = 0
@@ -54,12 +54,12 @@ r = subprocess.run([sys.executable, os.path.join(BK, 'tools', 'check-trivia.py')
 ok('check-trivia.py on the batch: nothing wrong', 'nothing wrong with any of them' in r.stdout, r.stdout[-300:])
 lib = json.load(io.open(LIB, encoding='utf-8'))['questions']
 seen = set(norm(q.get('question')) for q in lib)
-ok('no batch question is already in the master library (as it is on this tree)', not [q['question'] for q in batch if norm(q['question']) in seen],
-   [q['question'] for q in batch if norm(q['question']) in seen][:3])
+ok('loaded live: every batch question is in the master library exactly once (appended after the paste)', all(sum(1 for q2 in lib if norm(q2.get('question')) == norm(q['question'])) == 1 for q in batch),
+   [q['question'] for q in batch if norm(q['question']) not in seen][:3])
 
 print('the load file exists and is exactly what the generator makes')
 ok('generator venueplay-backend/tools/trivia-batch-sql.py exists', os.path.isfile(GEN))
-ok('load file data/generated/2026-11-16-batch-monday.LOAD.sql exists', os.path.isfile(SQL))
+ok('load file data/generated/loaded/2026-11-16-batch-monday.LOAD.sql exists', os.path.isfile(SQL))
 if not (os.path.isfile(GEN) and os.path.isfile(SQL)):
     print('\n%d of %d checks failed' % (bad, ran))
     sys.exit(1)
