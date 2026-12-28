@@ -42704,7 +42704,7 @@ MUTATIONS = [
      "function vpaSupportPhoneLines() {\n  return vpaSupportHoursLines();\n}", "function vpaSupportPhoneLines() {\n  return vpaSupportHoursLines().concat(vpaSupportHoursLines());\n}",   # main 1181 (a)
      'a venue email shows the support hours line twice'),
     ('test-support-hours-884.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     'const FOOT = VP_SUPPORT_HOURS_LINE;', "const FOOT = 'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';",
+     'FOOT = VP_SUPPORT_HOURS_LINE;', "FOOT = 'Need a hand? Call us on 07 5228 3667, Monday to Friday, 9am to 5pm (Brisbane time).';",
      'the cancel page foot is retyped, a second copy of the hours words that can drift'),
     ('test-support-hours-884.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
      '        vpaSupportHoursLines()[0], vpaSupportHoursLines()[1],\n', '',
@@ -42955,7 +42955,7 @@ MUTATIONS = [
     # ---- 4 Dec 2026: review of queue/process-ready-3-4dec (S1, S2): the cancel pages' messages drop the number; the page foot
     # (the help line) carries it once. Each row puts the number back in a message, and test-support-hours-884.js goes red.
     ('test-support-hours-884.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     "  if (!f || !want || !vpaSameSecret(t, want)) return page('That link has not worked', 'Call us and we will sort it out for you.');",
+     "  if (!f || !want || !vpaSameSecret(t, want)) return page('That link has not worked', 'Email support@venueplay.com.au and we will sort it out for you.');",
      "  if (!f || !want || !vpaSameSecret(t, want)) return page('That link has not worked', 'Call us on 07 5228 3667 and we will sort it out for you.');",
      'the cancel page "That link has not worked" (bad link) shows the number in its body AND its foot again (review 3-4dec S2)'),
     ('test-support-hours-884.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
@@ -60256,6 +60256,10 @@ MUTATIONS = [
      '      done(); $("qpErr").textContent="We could not pass that on just then. Please try again."; $("qpErr").classList.add("show");',
      '      done();',
      'A9 S6: offline, a tap on More info shows nothing'),
+    ('test-support-hours-884.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "let FOOT = 'Need a hand? Email support@venueplay.com.au.';",
+     'let FOOT = VP_SUPPORT_HOURS_LINE;',
+     'A9 S7: the public bad-link cancel page shows the support phone in its foot'),
 ]
 
 
