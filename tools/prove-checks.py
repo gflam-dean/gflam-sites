@@ -63008,7 +63008,7 @@ MUTATIONS = [
      'si.hidden = true;',
      'A9 S4: "already dealt with" has no Sign in button'),
     ('test-one-click-signin.js', 'venueplay/nsw.html',
-     '#st-held-signin[hidden]{display:none}',
+     '.btn[hidden]{display:none}',
      '',
      'A9 S4: the Sign in button shows on every held sign-up'),
     ('test-quick-start.js', 'venueplay-backend/worker/venueplay-api-FULL.js',

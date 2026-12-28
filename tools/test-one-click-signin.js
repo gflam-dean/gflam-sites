@@ -302,7 +302,7 @@ var DB1 = offerCode({ ok: true, outcome: 'done_before', message: 'This sign-up h
 check('done_before shows the words AND a Sign in button', DB1.els['st-held'].hidden === false && DB1.els['st-held-signin'].hidden === false, DB1.els['st-held-signin'].hidden);
 var HE1 = offerCode({ ok: true, outcome: 'held', message: 'Thanks, we\'ll check your venue.' });
 check('a held sign-up shows no Sign in button (there is nothing to sign in to yet)', HE1.els['st-held-signin'].hidden === true);
-check('and the page carries it: a Sign in button to /app, hidden until wanted', /<a class="btn btn-primary" id="st-held-signin" href="\/app" hidden>Sign in<\/a>/.test(readFile('venueplay/nsw.html')) && readFile('venueplay/nsw.html').indexOf('#st-held-signin[hidden]{display:none}') > 0);
+check('and the page carries it: a Sign in button to /app, hidden until wanted', /<a class="btn btn-primary" id="st-held-signin" href="\/app" hidden>Sign in<\/a>/.test(readFile('venueplay/nsw.html')) && readFile('venueplay/nsw.html').indexOf('.btn[hidden]{display:none}') > 0);
 
 section('3b. The sign-in page (venue staff and hosts, by text) checks the code by itself on the 6th digit, once per code');
 var INDEX_3B = readFile('venueplay/app/index.html');
