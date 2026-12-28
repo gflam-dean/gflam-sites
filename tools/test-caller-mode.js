@@ -31,7 +31,7 @@
 var CONSOLE_SRC = readFile('venueplay/app/index.html');
 load('tools/rig-game-worker.js');
 load('tools/rig-bingo-room.js');
-var PASS = 0, FAILN = 0, EXPECT = 126;   // 121 -> 126, 8 Dec 2026: the five BLIND prove rows pinned
+var PASS = 0, FAILN = 0, EXPECT = 128;   // 126 -> 128, 29 Dec 2026: the 44px number height (row 891). 121 -> 126, 8 Dec 2026: the five BLIND prove rows pinned
 function check(name, cond, saw) {
   if (cond) { PASS++; print('  ok   ' + name); }
   else { FAILN++; print('  FAIL ' + name + (saw !== undefined ? '   saw: ' + JSON.stringify(saw) : '')); }
@@ -535,6 +535,11 @@ shuffle1to90 = function () { SHUFFLES++; return _shuffle(); };
       gridG = px(/\.callergrid\{gap:(\d+)px;margin:0 -(\d+)px\}/), minH = px(/\.cg\{min-height:(\d+)px/);
   var border = 1, cell = (wrapP && panP && gridG) ? (375 - 2 * wrapP[1] - 2 * border - 2 * panP[1] + 2 * gridG[1] - 9 * gridG[0]) / 10 : 0;
   check('at 375px each of the 90 numbers is at least 34px wide and tall, ten across, with no sideways scroll', cell >= 34 && minH && minH[0] >= 34 && gridG[1] <= panP[1], { cell: cell, minH: minH, wrap: wrapP, panel: panP, grid: gridG });
+  /* Jobs row 891: ten across cannot be 44px WIDE on a phone (10 x 44 = 440), so the height is what reaches the 44px tap size.
+     width:100% matters: with aspect-ratio and no set width, a 44px minimum height also makes a 44px wide cell, and ten overflow. */
+  var base = (CONSOLE_SRC.match(/\n  \.callergrid \.cg\{([^}]*)\}/) || [])[1] || '';
+  check('each of the 90 numbers is at least 44px tall at every width, the phone rule too', /(^|;)min-height:44px/.test(base) && minH && minH[0] >= 44, { base: base, minH: minH });
+  check('the 44px height never widens a cell past its column (width:100%, min-width:0)', /(^|;)width:100%(;|$)/.test(base) && /(^|;)min-width:0(;|$)/.test(base), base);
 
   print('the Worker, directly');
   var nd = await worker('/host/bingo/draw', { venue_id: VENUE });

@@ -14009,7 +14009,9 @@ MUTATIONS = [
     ('test-caller-mode.js', 'venueplay/app/index.html', '    G.callerWin={ pattern:G.pattern||"one",', '    G.callerWin={ pattern:"one",', 'WINNER names One line whatever pattern the room is playing for'),
     ('test-caller-mode.js', 'venueplay/app/index.html', '    #bingoView.callermode .callergrid{gap:2px;margin:0 -10px}', '    #bingoView.callermode .callergrid{gap:4px;margin:0 -10px}', 'the numbers shrink under 34px on a 375px phone'),
     ('test-caller-mode.js', 'venueplay/app/index.html', '    var pp=$("playersPanel"); if(pp) pp.style.display = on ? "none" : "";', '    var pp=$("playersPanel");', 'the players panel tells a paper-book room to scan the QR'),
-    ('test-caller-mode.js', 'venueplay/app/index.html', '    #bingoView.callermode .callergrid .cg{min-height:34px;', '    #bingoView.callermode .callergrid .cg{min-height:30px;', 'a number on a phone can be shorter than a thumb'),
+    ('test-caller-mode.js', 'venueplay/app/index.html', '    #bingoView.callermode .callergrid .cg{min-height:44px;', '    #bingoView.callermode .callergrid .cg{min-height:30px;', 'a number on a phone can be shorter than a thumb'),
+    ('test-caller-mode.js', 'venueplay/app/index.html', 'width:100%;min-width:0;min-height:44px;display:flex;', 'width:100%;min-width:0;min-height:30px;display:flex;', 'row 891: a caller number is under the 44px tap height'),
+    ('test-caller-mode.js', 'venueplay/app/index.html', 'width:100%;min-width:0;min-height:44px;display:flex;', 'min-height:44px;display:flex;', 'row 891: the 44px height widens the cells and ten across runs off the phone'),
     # 21 Oct 2026, Dean's play test: WINNER names the pattern, the TV waits on BINGO? while the book is
     # checked, Confirm celebrates, and the host CHOOSES what next (tools/caller-winner-in-chrome.test.py).
     ('test-caller-mode.js', 'venueplay/app/index.html', '    callerSendWin();   // every TV: BINGO? One line, checking the book', '    send(callerWinMsg());', 'WINNER celebrates on the TV before anybody has checked the book'),
