@@ -3307,6 +3307,10 @@
   "checks": 41,
   "counted_by": "lines"
  },
+ "tools/test-onboard-tz-blank-28dec.js": {
+  "checks": 33,
+  "counted_by": "lines"
+ },
  "tools/test-onboarding-same-person.js": {
   "checks": 37,
   "counted_by": "lines"

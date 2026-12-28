@@ -3510,6 +3510,12 @@ async function vpaHandleVenue(request, env, json) {
     return json({ error: 'venue_kind must be one of ' + VPA_VENUE_KINDS.join(', ') + '.' }, 400);
   }
   const venueKind = kindIn || (entityType === 'non_profit' ? 'club' : 'pub');
+  /* A9-S5 (audit 28 Dec 2026): a timezone HQ sent must be a zone, or every time this venue sees is wrong in a
+     way nobody notices until a draw goes off at the wrong hour. Blank or missing is fine: the postcode decides
+     below. Refused before anything is made. */
+  if (timezoneIn && !vpaIsTimeZone(timezoneIn)) {
+    return json({ error: 'That timezone is not one we know (' + timezoneIn.slice(0, 60) + '). Leave it on "Work it out from the postcode" or pick one from the list. Nothing was created.' }, 400);
+  }
 
   /* Nothing has been made yet, so a check that cannot be read (or no free address) stops here, cleanly. */
   let slug;
@@ -17509,6 +17515,12 @@ function vpaFoundingStateOk(postcode, codeState) {
   if (pcState === 'ACT' && want === 'NSW') return true;
   if (pcState === 'NSW' && want === 'ACT') return true;
   return false;
+}
+
+/* A9-S5: true only for a zone name Intl can run (Australia/Perth, Pacific/Auckland); "Perth", "AWST", "+08:00" are not. */
+function vpaIsTimeZone(tz) {
+  if (typeof tz !== 'string' || !/^[A-Za-z]+(?:\/[A-Za-z0-9_+-]+)+$/.test(tz)) return false;
+  try { new Intl.DateTimeFormat('en-AU', { timeZone: tz }).format(0); return true; } catch (e) { return false; }
 }
 
 function vpaTimezoneFromPostcode(pc) {
