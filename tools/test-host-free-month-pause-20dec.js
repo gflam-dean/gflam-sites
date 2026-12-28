@@ -10,8 +10,8 @@
    fake database. Nothing is sent or charged anywhere.
 
      A. THE SWITCH: VPH_FREE_MONTH_PAUSE exactly '1', only while hosts pay by card (VPH_HOST_CARD 'charge', inside VPH_HOST_PLAN)
-     B. WHEN: from the first day after the host's first CARD bill day + VPH_LATE_DAYS (the day our own first-month note gives
-        them to add a card, vphCardFrom), at any hour, and only with a hand bill SENT and past its due date (section J)
+     B. WHEN: from 3am (section K) on the first day after the host's first CARD bill day + VPH_LATE_DAYS (the day our own first-month note gives
+        them to add a card, vphCardFrom), and only with a hand bill SENT and past its due date (section J)
      C. REMINDER FIRST: warned = paused; never warned = held for HQ (one urgent ticket), paused once HQ closes it
      D. WHO: Live, switched on, no card, an active venue, a plan start on the trail, an overdue hand bill; once ever
      E. FAILS CLOSED: a read or ticket that fails pauses nobody
@@ -27,6 +27,9 @@
         in the CARD wording (its claim row's detail.wording 'card', written at send time) is the warning; a note in the hand
         wording ("We send each month's bill") or from before the marker is not, so that host is held for HQ. S3 a host's
         card lifts this pause whatever the switch (the switch gates the pause only). The reviewer's held break tests.
+
+     K. THE VENUES' OWN CLOCK (28 Dec 2026, review of A11-M2, S1): the day was Brisbane's, so a WA host was paused at 10pm
+        Perth, mid-game. Now from 3am on the clock of whichever of its active venues is furthest behind.
 
    Run from the repo root:  python3 tools/jsc_sandbox.py tools/test-host-free-month-pause-20dec.js */
 var ran = 0, bad = 0;
@@ -145,8 +148,8 @@ async function run(ms) { Date.now = function () { return ms; }; return await vph
   world();
   await run(bne('2027-01-13', 23, 50));
   check('FMP7 Wed 13 Jan 11:50pm Brisbane (the month\'s last day): nobody paused', host(HA).status === 'active' && rows('host_free_month_paused').length === 0, statuses());
-  var r1 = await run(bne('2027-02-17', 0, 10));
-  check('FMP8 Wed 17 Feb 12:10am Brisbane (still 16 Feb in UTC; card day 14 Feb + 2 days gone, the 14 Jan bill sent and unpaid): Amy is paused, at any hour', host(HA).status === 'paused' && r1.paused.indexOf(HA) >= 0, [statuses(), r1]);
+  var r1 = await run(bne('2027-02-17', 3, 10));
+  check('FMP8 Wed 17 Feb 3:10am Brisbane (still 16 Feb in UTC; card day 14 Feb + 2 days gone, the 14 Jan bill sent and unpaid): Amy is paused', host(HA).status === 'paused' && r1.paused.indexOf(HA) >= 0, [statuses(), r1]);
   check('FMP9 ...one host_free_month_paused row on Amy\'s trail, saying she was warned', rows('host_free_month_paused', HA).length === 1 &&
     rows('host_free_month_paused', HA)[0].detail.warned === true && rows('host_free_month_paused', HA)[0].detail.free_until === '2027-01-14', rows('host_free_month_paused', HA));
   check('FMP10 ...not a card-failure pause (nonpayment_paused_at stays empty, so the pages never say a payment did not go through)', host(HA).nonpayment_paused_at == null, host(HA));
@@ -342,9 +345,9 @@ async function run(ms) { Date.now = function () { return ms; }; return await vph
   check('FMP53 S3 ...and with the switch on, the card page lifts it too (the real webhook path)', host(HA).status === 'active' && rows('host_free_month_unpaused', HA).length === 1, statuses());
   /* The reviewer's held break tests (r2). */
   world();
-  await run(bne('2027-02-16', 23, 59)); var e1 = host(HA).status;
-  await run(bne('2027-02-17', 0, 0));
-  check('FMP54 midnight: Tue 16 Feb 11:59pm Live, Wed 17 Feb 12:00am paused', e1 === 'active' && host(HA).status === 'paused', [e1, host(HA).status]);
+  await run(bne('2027-02-17', 2, 59)); var e1 = host(HA).status;
+  await run(bne('2027-02-17', 3, 0));
+  check('FMP54 the night of Tue 16 Feb: Wed 2:59am Live, 3:00am paused', e1 === 'active' && host(HA).status === 'paused', [e1, host(HA).status]);
   world(); billOf(HA).status = 'paid';
   await run(bne('2027-02-17', 10));
   check('FMP55 Amy paid her January bill by invoice and has no card: never paused, no ticket', host(HA).status === 'active' && !DB.vp_help_tickets.some(function (t) { return /Amy/.test(t.subject); }), statuses());
@@ -375,9 +378,9 @@ async function run(ms) { Date.now = function () { return ms; }; return await vph
   await run(bne('2027-02-17', 10));
   check('FMP61 a void bill, or one recorded but never marked sent, is not owed: Amy and Una stay Live, no ticket for Una', host(HA).status === 'active' && host(HU).status === 'active' && !DB.vp_help_tickets.some(function (t) { return /Una/.test(t.subject); }), statuses());
   world(); DB.vp_host_events.filter(function (e) { return e.host_id === HA && e.action === 'host_bill_invoiced'; })[0].at = new Date(bne('2027-02-16', 15)).toISOString();
-  await run(bne('2027-02-18', 23, 50)); var jl = host(HA).status;
-  await run(bne('2027-02-19', 0, 10));
-  check('FMP62 the bill was sent late (Tue 16 Feb): due that day (Terms 12.4), so Live to the end of Thu 18 Feb, paused Fri 19 Feb', jl === 'active' && host(HA).status === 'paused', [jl, host(HA).status]);
+  await run(bne('2027-02-19', 2, 50)); var jl = host(HA).status;
+  await run(bne('2027-02-19', 3, 10));
+  check('FMP62 the bill was sent late (Tue 16 Feb): due that day (Terms 12.4), so Live through the night of Thu 18 Feb, paused Fri 19 Feb', jl === 'active' && host(HA).status === 'paused', [jl, host(HA).status]);
   world(); DB.vp_host_events = DB.vp_host_events.filter(function (e) { return !(e.host_id === HA && e.action === 'host_bill_invoiced'); });
   await run(bne('2027-02-17', 10));
   check('FMP63 the day the bill was sent is not on the trail: never guessed, not paused', host(HA).status === 'active', statuses());
@@ -400,6 +403,44 @@ async function run(ms) { Date.now = function () { return ms; }; return await vph
   check('FMP68 the bills cannot be read: the pause is not lifted on a guess, and nothing throws', host(HA).status === 'paused', statuses());
   var bs = SRC.slice(SRC.indexOf('async function vphAdminBillStatus('), SRC.indexOf('async function vphAdminBillStatus(') + 5000);
   check('FMP69 HQ\'s Paid and Void buttons both call it, after the bill has moved', (bs.match(/await vphFreeMonthSettled\(env, row\.host_id\);/g) || []).length === 2 && /if \(to === 'paid'\) await vphFreeMonthSettled/.test(bs), 'vphAdminBillStatus');
+
+  section('K. The venues\' own clock');
+  function pub(h) { var l = DB.vp_host_venues.filter(function (x) { return x.host_id === h; })[0]; return DB.vp_venues.filter(function (v) { return v.id === l.venue_id; })[0]; }
+  function where(h, st, pc, tz) { var v = pub(h); v.au_state = st; v.postcode = pc; v.timezone = tz || null; }
+  async function at(ms) { await run(ms); return host(HA).status; }
+  var UTC = function (t) { return Date.parse(t); };
+  world(); where(HA, 'WA', '6000', 'Australia/Perth');
+  var k1 = await at(bne('2027-02-17', 0, 10)), k2 = await at(bne('2027-02-17', 3, 10)), k3 = await at(UTC('2027-02-16T18:59:00Z')), k4 = await at(UTC('2027-02-16T19:00:00Z'));
+  check('FMP70 a Perth host: Live at 10:10pm Tue 16 Feb Perth (12:10am Wed in Brisbane), 1:10am and 2:59am; paused at 3:00am Perth', k1 === 'active' && k2 === 'active' && k3 === 'active' && k4 === 'paused', [k1, k2, k3, k4]);
+  world(); where(HA, 'WA', '6000');
+  var k5 = await at(UTC('2027-02-16T18:59:00Z')), k6 = await at(UTC('2027-02-16T19:00:00Z'));
+  check('FMP71 no timezone on the venue: its postcode decides, the same', k5 === 'active' && k6 === 'paused', [k5, k6]);
+  world(); where(HA, 'WA', null);
+  k5 = await at(UTC('2027-02-16T18:59:00Z')); k6 = await at(UTC('2027-02-16T19:00:00Z'));
+  check('FMP72 no timezone or postcode: its state decides, the same', k5 === 'active' && k6 === 'paused', [k5, k6]);
+  world(); where(HA, 'NSW', '2000', 'Australia/Sydney');
+  k5 = await at(UTC('2027-02-16T15:59:00Z')); k6 = await at(UTC('2027-02-16T16:00:00Z'));
+  check('FMP73 a Sydney host in daylight saving: 3am Sydney, which is 2am in Brisbane', k5 === 'active' && k6 === 'paused', [k5, k6]);
+  world();
+  DB.vp_venues.push({ id: U(190), name: 'Pub Perth', founding_id: null, group_id: null, status: 'active', au_state: 'WA', postcode: '6000', timezone: 'Australia/Perth' });
+  DB.vp_host_venues.push(Object.assign({}, DB.vp_host_venues[0], { id: U(390), venue_id: U(190), status: 'active' }));
+  k5 = await at(UTC('2027-02-16T18:59:00Z')); k6 = await at(UTC('2027-02-16T19:00:00Z'));
+  check('FMP74 a host at a Brisbane pub and a Perth pub waits for the Perth one', k5 === 'active' && k6 === 'paused', [k5, k6]);
+  world();
+  DB.vp_venues.push({ id: U(190), name: 'Pub Perth', founding_id: null, group_id: null, status: 'active', au_state: 'WA', postcode: '6000', timezone: 'Australia/Perth' });
+  DB.vp_host_venues.push(Object.assign({}, DB.vp_host_venues[0], { id: U(390), venue_id: U(190), status: 'ended' }));
+  k6 = await at(bne('2027-02-17', 3, 0));
+  check('FMP75 a Perth pub it has left does not count', k6 === 'paused', k6);
+  world(); where(HA, 'WA', '6000', 'Australia/Perth');
+  DB.vp_host_events.forEach(function (e) { if (e.host_id === HA && e.action === 'host_bill_invoiced') e.at = new Date(bne('2027-02-18', 10)).toISOString(); });
+  k5 = await at(UTC('2027-02-20T18:59:00Z')); k6 = await at(UTC('2027-02-20T19:00:00Z'));
+  check('FMP76 a bill sent late (Thu 18 Feb): overdue on the Perth clock too, 3am Sun 21 Feb there', k5 === 'active' && k6 === 'paused', [k5, k6]);
+  world(); where(HA, 'WA', '6000', 'Not/AZone');
+  k5 = await at(bne('2027-02-17', 2, 59)); k6 = await at(bne('2027-02-17', 3, 0));
+  check('FMP77 a timezone nobody can read: Brisbane, as everywhere else, never stuck', k5 === 'active' && k6 === 'paused', [k5, k6]);
+  world(); DOWN.vp_venues = true;
+  k5 = await at(bne('2027-02-17', 10));
+  check('FMP78 the venues cannot be read: nobody is paused on a guess', k5 === 'active' && !DB.vp_help_tickets.length, k5);
 
   print('');
   if (bad) { print(bad + ' of ' + ran + ' CHECKS FAILED'); throw new Error(bad + ' failed'); }

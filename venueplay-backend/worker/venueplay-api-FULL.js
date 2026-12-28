@@ -910,7 +910,7 @@ export default {
     try { await vphHandMissedSweep(env, Date.now()); } catch (e13) { /* a hand-billed host's missed bill day (review 13 Dec S5); the next tick looks again */ }
     /* A host's first month ending: one email a few days before (17 Dec 2026). OFF unless VPH_FREE_MONTH_REMINDER is '1' (inside VPH_HOST_PLAN). */
     try { await vphFreeMonthNoteSweep(env, Date.now()); } catch (e14) { /* the next tick looks again */ }
-    /* A host whose first month is over with no card: paused like a venue, the note first (20 Dec 2026, row 860). OFF unless VPH_FREE_MONTH_PAUSE is '1' and VPH_HOST_CARD is 'charge'. */
+    /* A host with no card that owes an overdue hand bill, after its first card day: paused, the note first (row 860; audit A11-M1). OFF unless VPH_FREE_MONTH_PAUSE is '1' and VPH_HOST_CARD is 'charge'. */
     try { await vphFreeMonthPauseSweep(env, Date.now()); } catch (e14b) { /* the next tick looks again */ }
     /* Host nudges (never signed in day 2 and 7, no venue day 2, no night in 10 days) and the heads-up 3 days before a card charge: pre-built 18 Dec 2026, each OFF unless its own switch is '1' (VPH_HOST_NUDGES, VPH_CHARGE_HEADSUP; inside VPH_HOST_PLAN). Not for release until Dean OKs the words. */
     try { await vphNudgeSweep(env, Date.now()); } catch (e15) { /* the next tick looks again */ }
@@ -42903,6 +42903,23 @@ async function vphHandBillsOverdue(env, id, today) {
     .forEach((e) => { const b = e && e.detail && e.detail.bill_id, d = e && vphStartDay(e.at); if (b && d) sentOn[b] = d; });
   return bills.filter((b) => { const s = sentOn[b.id]; return !!s && today > vphAddDays(s > b.period_start ? s : b.period_start, VPH_LATE_DAYS); });
 }
+/* THE DAY IT IS WHERE THE HOST PLAYS (review of A11-M2, 28 Dec 2026): the pause went by the Brisbane date, so a WA host was cut
+   at 10pm Perth, mid-game. A day here turns at 3am on the venue's own clock (when nights end everywhere else), and the
+   active venue furthest behind decides. The zone: the venue's timezone, else its postcode, else its state; unreadable =
+   Brisbane, as everywhere. '' = none of its venues found (the caller pauses nobody). A failed read throws. */
+const VPH_PAUSE_LOCAL_HOUR = 3;
+async function vphHostPlayDay(env, venueIds, nowMs) {
+  let first = '';
+  for (let i = 0; i < venueIds.length; i += 100) {
+    const vs = await vphRead(env, 'vp_venues', 'id=in.(' + venueIds.slice(i, i + 100).map(encodeURIComponent).join(',') + ')&select=id,timezone,postcode,au_state&limit=100');
+    for (const v of vs) {
+      const at = nowMs - VPH_PAUSE_LOCAL_HOUR * 36e5;
+      const d = vpaLocalDate(Math.floor(at / 1000), v.timezone || (v.postcode ? vpaTimezoneFromPostcode(v.postcode) : vpaSendTz(v.au_state))) || vpaBneDay(at);
+      if (!first || d < first) first = d;
+    }
+  }
+  return first;
+}
 /* { held: true } until HQ has closed the ONE ticket about this host; { held: false } once it has. Fails closed (held). */
 async function vphFreeMonthPauseHeld(env, h, nb) {
   try {
@@ -42955,11 +42972,13 @@ async function vphFreeMonthPauseSweep(env, nowMs) {
       if (!planStart) { out.skipped++; continue; }   // not on the trail: never guessed
       const nb = vphNextBill(planStart, null, today);
       if (nb.error) { out.skipped++; continue; }
-      if (today <= vphAddDays(vphCardFrom(nb.free_until, nb.bill_day), VPH_LATE_DAYS)) continue;   // not before the card day our own note gave them (Terms 12.4)
       const id = encodeURIComponent(h.id);
+      const on = await vphRead(env, 'vp_host_venues', 'host_id=eq.' + id + '&status=eq.active&select=venue_id&limit=1000');
+      const day = on.length ? await vphHostPlayDay(env, on.map((x) => x.venue_id), nowMs) : '';
+      if (!day) { out.skipped++; continue; }   // no active venue
+      if (day <= vphAddDays(vphCardFrom(nb.free_until, nb.bill_day), VPH_LATE_DAYS)) continue;   // not before the card day our own note gave them (Terms 12.4)
       if ((await vphFreeMonthClaims(env, id)).stands) { out.skipped++; continue; }   // once, ever
-      if (!(await vphRead(env, 'vp_host_venues', 'host_id=eq.' + id + '&status=eq.active&select=venue_id&limit=1')).length) { out.skipped++; continue; }
-      const owed = await vphHandBillsOverdue(env, id, today);
+      const owed = await vphHandBillsOverdue(env, id, day);
       if (!owed.length) { out.skipped++; continue; }   // no card is not a reason on its own (Terms 12.4, 12.10)
       /* NEVER PAUSED UNWARNED: the warning is a first-month note that ASKED FOR A CARD and went (review r2 M2, 21 Dec 2026):
          its claim row (host_free_month_note) has detail.wording 'card', written at send time, AND host_free_month_note_sent
