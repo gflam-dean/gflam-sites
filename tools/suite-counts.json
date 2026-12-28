@@ -3104,7 +3104,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/sweep-sessions.test.js": {
-  "checks": 50,
+  "checks": 62,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/token-refusal.test.js": {

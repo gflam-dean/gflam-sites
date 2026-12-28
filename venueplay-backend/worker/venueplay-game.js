@@ -1312,13 +1312,13 @@ async function sweepEndingVenues(env) {
   let rows;
   try {
     rows = await sbGet(env, 'vp_venues',
-      'status=eq.active&suspended_reason=eq.ending&select=id,name,timezone') || [];
+      'status=eq.active&suspended_reason=eq.ending&select=id,name,timezone,postcode,au_state') || [];
   } catch (e) {
     return { found: 0, ended: 0, error: String((e && e.message) || e) };
   }
   if (!rows.length) return { found: 0, ended: 0 };
   const due = rows.filter(function (v) {
-    const h = venueLocalHour(v.timezone);
+    const h = venueLocalHour(sweepEndingTz(v));
     return h >= 3 && h <= 5;
   });
   let ended = 0;
@@ -1402,6 +1402,17 @@ function sweepVenueTz(v) {
     QLD: 'Australia/Brisbane', SA: 'Australia/Adelaide', NT: 'Australia/Darwin', WA: 'Australia/Perth' };
   return byState[sweepStateFromPostcode(v && v.postcode)]
     || byState[String((v && v.au_state) || '').trim().toUpperCase()] || 'Australia/Brisbane';
+}
+
+/* THE CLOCK A CANCELLED VENUE IS SWITCHED OFF ON (29 Dec 2026). The session sweep's (sweepVenueTz), and never early:
+   a stored timezone that cannot be read is passed over for the postcode and state, and a venue with nothing at all to
+   go on waits for Perth's morning (every Australian clock is past 3am by then), not Brisbane's (1am in Perth). */
+function sweepEndingTz(v) {
+  let tz = v.timezone || null;
+  if (tz) { try { new Intl.DateTimeFormat('en-AU', { timeZone: tz }); } catch (e) { tz = null; } }
+  const known = tz || sweepStateFromPostcode(v.postcode)
+    || /^(NSW|ACT|VIC|TAS|QLD|SA|NT|WA)$/.test(String(v.au_state || '').trim().toUpperCase());
+  return known ? sweepVenueTz({ timezone: tz, postcode: v.postcode, au_state: v.au_state }) : 'Australia/Perth';
 }
 
 /* atLocal3am: the nightly run. It closes EVERY unended session at a venue whose own
