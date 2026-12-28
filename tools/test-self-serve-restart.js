@@ -949,7 +949,9 @@ function newSubs() { return ST.created.length; }
   var P5 = paidLeft({ name: 'Renewal Pending Cut Hotel', live: true });
   P5.v.status = 'active'; P5.v.suspended_reason = null; P5.v.closed_at = null; P5.v.cancel_at_period_end = false; P5.v.pending_players = 10;
   await withClock(T10, function () { return vpaHandleStripeEvent(ENV, { id: 'evt_paid_cur', type: 'invoice.paid', data: { object: { id: 'in_renew', customer: P5.cus, customer_email: P5.f().contact_email,
-    status: 'paid', billing_reason: 'subscription_cycle', amount_due: 5000, amount_paid: 5000, amount_remaining: 0, currency: 'aud', parent: { subscription_details: { subscription: P5.oldSub } } } } }); });
+    status: 'paid', billing_reason: 'subscription_cycle', amount_due: 5000, amount_paid: 5000, amount_remaining: 0, currency: 'aud', parent: { subscription_details: { subscription: P5.oldSub } },
+    /* The plan line every Stripe renewal carries (28 Dec 2026, C-M1): it says which period the bill pays for, and it billed the 10. */
+    lines: { data: [{ type: 'subscription', proration: false, quantity: 10, amount: 5000, period: { start: Math.floor(T10 / 1000), end: Math.floor(T10 / 1000) + 30 * 86400 } }] } } } }); });
   check('S2 control: a current venue\'s renewal still applies its pending cut: max_players 20 -> 10, pending cleared', P5.v.max_players === 10 && P5.v.pending_players === null && P5.v.status === 'active', P5.v);
 
   /* S1: the pay call's answer is LOST and the bill still reads open: never "nothing has been charged". */

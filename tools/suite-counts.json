@@ -951,6 +951,10 @@
   "checks": 66,
   "counted_by": "lines"
  },
+ "tools/test-billing-musts-28dec.js": {
+  "checks": 45,
+  "counted_by": "lines"
+ },
  "tools/test-billing-abuse-13nov.js": {
   "checks": 99,
   "counted_by": "lines"
@@ -3596,7 +3600,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/host-card-billing.test.js": {
-  "checks": 134,
+  "checks": 140,
   "counted_by": "lines"
  },
  "tools/test-hq-test-venues-13dec.js": {
