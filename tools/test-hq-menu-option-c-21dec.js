@@ -91,7 +91,7 @@ check('prospects: vp-prospects-hq.js writes a .tabcount span on its tab', /query
 check('coaster: vp-coaster-hq.js writes a .tabcount span on its tab', /querySelector\("\.tabcount"\)/.test(cq) && /className = "hdbadge tabcount"/.test(cq));
 var addTabHtml = /b\.innerHTML = '([^']*)'/.exec(hd);
 check('help desk: its tab is built by addTab with ONLY #hdBadge (no .tabcount): the real markup', !!addTabHtml && /id="hdBadge"/.test(addTabHtml[1]) && !/tabcount/.test(addTabHtml[1]), addTabHtml && addTabHtml[1]);
-check('help desk: the badge text is written as N or "N (M urgent)" and the span starts hidden', /b\.textContent = j\.new \+ \(j\.urgent \? " \(" \+ j\.urgent \+ " urgent\)" : ""\)/.test(hd) && /hdBadge" class="hdbadge" hidden/.test(hd));
+check('help desk: the badge text is written as N or "N (M urgent)" (N = new + customer replies, 28 Dec F1) and the span starts hidden', /b\.textContent = tot \+ \(ur \? " \(" \+ ur \+ " urgent\)" : ""\)/.test(hd) && /tot = nw \+ rp/.test(hd) && /hdBadge" class="hdbadge" hidden/.test(hd));
 function deskBtn(text) { var sp = { textContent: text, hasAttribute: function () { return true; } };
   return { hasAttribute: function () { return false; }, style: {}, querySelector: function (q) { return q === '#hdBadge' ? sp : null; } }; }
 check('help desk before its first answer (hidden, EMPTY): not known, never zero', H.readCount(deskBtn('')) === null);
