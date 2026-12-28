@@ -13526,11 +13526,13 @@ async function handlePlayerClaim(request, env, json) {
   // card is already awaiting the host, return it rather than inserting a duplicate
   // row and re-broadcasting the claim to the TV overlay. There is no DB unique
   // index for this, so the guard lives here.
+  // Only a claim that was a WIN is handed back unread. One judged "not yet" is judged again below (29 Dec 2026): nobody ever
+  // answers those, so handing it back told a card "not yet" for the rest of the game, even once it had really won.
   const pending = await sbGet(env, 'vp_claims',
     'game_id=eq.' + enc(gameId) + '&player_id=eq.' + enc(player.id) + '&card_id=eq.' + enc(card.id) +
     '&status=eq.pending&select=id,auto_verdict,winning_cells&order=claimed_at.desc&limit=1');
-  if (pending.length) {
-    const p = pending[0];
+  const p = pending[0];
+  if (p && p.auto_verdict === 'valid') {
     return json({ claim_id: p.id, auto_verdict: p.auto_verdict, winning_cells: p.winning_cells || null, card_no: card.card_no });
   }
 
@@ -13546,6 +13548,8 @@ async function handlePlayerClaim(request, env, json) {
   const result = checkMusicPattern(mg[0].pattern, card.cells, playedSet);
   const claimEvent = 'music.claim_submitted';
   const verdict = result.valid ? 'valid' : 'invalid';
+  // Still not a win: the same claim again, so tapping early never piles up rows or messages to the room.
+  if (p && !result.valid) return json({ claim_id: p.id, auto_verdict: verdict, winning_cells: null, card_no: card.card_no });
 
   const claimRows = await sbInsert(env, 'vp_claims', {
     game_id: gameId,

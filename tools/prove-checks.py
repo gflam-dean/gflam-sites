@@ -58608,6 +58608,18 @@ MUTATIONS = [
      "who[0].display_name + '\\'s' : 'That')",
      "'That' : 'That')",
      'S-6: Confirm all does not say whose card was refused'),
+    ('test-reload-winner-29dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "  if (p && p.auto_verdict === 'valid') {",
+     '  if (p) {',
+     'a card once told "not yet" is refused for the rest of the game, even with a real win'),
+    ('test-reload-winner-29dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     '  if (p && !result.valid) return json(',
+     '  if (false) return json(',
+     'every early tap files another claim and sends the room another message'),
+    ('test-reload-winner-29dec.js', 'venueplay-backend/worker/venueplay-game.js',
+     "  if (p && p.auto_verdict === 'valid') {",
+     '  if (false) {',
+     'a win tapped again files a second claim and a second message'),
     # ---- 20 Dec 2026 (r13/raffle-one-draw-20dec, games breaker M3, review r1 M1 M2 S1): ONE winner for a prize, an in-flight
     # claim refuses the retap, a dead claim is taken over after 30 s, a failed insert hands the round back
     ('test-raffle-one-draw-20dec.js', 'venueplay-backend/worker/venueplay-game.js',
