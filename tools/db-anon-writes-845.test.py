@@ -172,10 +172,15 @@ anon_w = sorted((g.split(' ')[0], g.split(' ')[2]) for g in base['grants']
                 if g.split(' ')[1] == 'anon' and g.split(' ')[2] in ('INSERT', 'UPDATE', 'DELETE', 'TRUNCATE'))
 ok('the only write right the public key holds anywhere in the baseline is INSERT on vp_unsubscribes (no table, no view)',
    anon_w == [(KEEP_INSERT, 'INSERT')], anon_w[:6])
-ok('the baseline keeps SELECT for the public key on the 38 tables (this file never touches reads) and drops nothing for authenticated',
-   all('%s anon SELECT' % t in base['grants'] for t in REVOKE_SET)
+# Migration 278 (28 Dec 2026) takes every browser right off vp_session_events and its venue policy: allowed only as a whole.
+T278 = 'vp_session_events'
+after278 = (not any(g.split(' ')[0] == T278 and g.split(' ')[1] in ('anon', 'authenticated') for g in base['grants'])
+            and T278 + '.vp_session_events_host_select' not in base['policies'])
+READ_SET = [t for t in REVOKE_SET if not (t == T278 and after278)]
+ok('the baseline keeps SELECT for the public key on the 38 tables (this file never touches reads; vp_session_events only once 278 has taken all of it) and drops nothing for authenticated',
+   all('%s anon SELECT' % t in base['grants'] for t in READ_SET)
    and sum(1 for g in base['grants'] if g.split(' ')[1] == 'authenticated') >= 300,
-   [t for t in REVOKE_SET if '%s anon SELECT' % t not in base['grants']])
+   [t for t in READ_SET if '%s anon SELECT' % t not in base['grants']])
 ok('artists and venues have no table-wide SELECT for the public key or a sign-in in the baseline (240 moved them to column grants)',
    not any(g in base['grants'] for t in ('artists', 'venues') for g in ('%s anon SELECT' % t, '%s authenticated SELECT' % t)))
 known = array_of(b, 'v_known')

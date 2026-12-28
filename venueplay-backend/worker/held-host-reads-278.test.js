@@ -1,5 +1,5 @@
 /* A HELD HOST PLAN LOGIN READS NO PLAYER NAMES AND GETS NO TV KEY (audit 28 Dec 2026, B1 and B2; migration 278;
-   ~/venue-enrich/builds/held-host-reads-28dec.md). Held = paused, setting up, ended, HQ billing off, another host's pub, a team
+   ~/venue-enrich/builds/held-host-reads-28dec.md). Held = paused, setting up, ended, another host's pub, a team
    host not given the pub: a pause keeps the host's staff row, so every check that asks only for a staff row lets it in.
 
      1. reads migration 278: guard, one transaction, the refusals, both changes, the check after, the rollback, NOT RUN;
@@ -10,7 +10,8 @@
         of login: held is refused, everybody else answers as before;
      5. a night open before the hold began finishes (6 hours); one opened after it does not;
      6. a held host STARTS no trivia or musical bingo (28 Dec 2026, the build default): Open lobby, /host/game and the console's
-        greyed button give the same words; the next round of a night already on, everybody else, and a demo go on as before.
+        greyed button give the same words; the next round of a night already on, and everybody else, go on as before
+        (a Live host whose hand billing is not switched on too: review 28 Dec M1). A held host's demo is refused with the words.
      7. nor is it a host in the pub's room (/room/ticket), nor told the running game and its answer (/host/running): A21 S3.
    Run from the repo root:  python3 tools/jsc_sandbox.py venueplay-backend/worker/held-host-reads-278.test.js */
 load('tools/rig-game-worker.js');
@@ -142,10 +143,10 @@ function allGiven(r) { return r.board.status === 200 && r.board.body.leaderboard
   /* ---------------------------------------------------------------- 4. the Worker routes */
   section('4. the trivia board and the TV key, asked by every kind of login (held for 2 days)');
   var held = [['the paused host', PAUSE, 'pause', 'host_plan_not_running'], ['the paused host\'s team host', MATEP, 'pause', 'host_plan_not_running'], ['a host setting up', PEND, 'pend', 'host_plan_not_running'],
-    ['a host with HQ billing off', OFF, 'off', 'host_plan_not_running'], ['an ended host, staff row left behind', ENDED, 'end', 'host_pub_not_on_plan'],
+    ['an ended host, staff row left behind', ENDED, 'end', 'host_pub_not_on_plan'],
     ['a running host at another host\'s pub', RUN, 'b', 'host_pub_not_on_plan'], ['a team host not given the pub', MATENOT, 'run2', 'host_pub_not_on_plan']];
   for (i = 0; i < held.length; i++) { DB = fixture(48, 1); var h = await three(held[i][1], held[i][2]); check(held[i][0] + ': board, key and mint refused, no name and no key in the answer', allRefused(h, held[i][3]), codes(h)); }
-  var open = [['the running host', RUN, 'run'], ['its team host given the pub', MATE, 'run'], ['host B at its own pub', B, 'b'], ['the pub\'s owner at the paused host\'s pub', OWNER, 'pause'], ['HQ (View as)', HQ, 'pause'],
+  var open = [['the running host', RUN, 'run'], ['its team host given the pub', MATE, 'run'], ['a Live host whose hand billing HQ has not switched on', OFF, 'off'], ['host B at its own pub', B, 'b'], ['the pub\'s owner at the paused host\'s pub', OWNER, 'pause'], ['HQ (View as)', HQ, 'pause'],
     ['a host-role login that is no host plan\'s', PLAIN, 'pause'], ['the paused host at a venue with its own account', PAUSE, 'own'], ['a paused host who is also the pub\'s manager', BOTH, 'both']];
   for (i = 0; i < open.length; i++) { DB = fixture(48, 1); var o = await three(open[i][1], open[i][2]); check(open[i][0] + ': all three answer as before', allGiven(o), codes(o)); }
   DB = fixture(48, 1); var x = await three(STRANGER, 'pause');
@@ -157,7 +158,7 @@ function allGiven(r) { return r.board.status === 200 && r.board.body.leaderboard
 
   /* ---------------------------------------------------------------- 5. mid-night */
   section('5. a night already on when the hold began finishes');
-  var mid = [['the paused host', PAUSE, 'pause'], ['its team host', MATEP, 'pause'], ['a host whose billing HQ switched off', OFF, 'off']];
+  var mid = [['the paused host', PAUSE, 'pause'], ['its team host', MATEP, 'pause']];
   for (i = 0; i < mid.length; i++) { DB = fixture(1, 3); var m = await three(mid[i][1], mid[i][2]); check(mid[i][0] + ', held 1 hour ago, night opened 3 hours ago: all three still answer', allGiven(m), codes(m)); }
   DB = fixture(5.9, 8); x = await three(PAUSE, 'pause'); check('5 h 54 min after the hold: still finishing', allGiven(x), codes(x));
   DB = fixture(6.1, 8); x = await three(PAUSE, 'pause'); check('6 h 6 min after the hold: refused', allRefused(x, 'host_plan_not_running'), codes(x));
@@ -175,6 +176,11 @@ function allGiven(r) { return r.board.status === 200 && r.board.body.leaderboard
   x = await ask(handleSigningPrivate, PAUSE, { slug: 'pub-pause' }); check('a members draw picked from before the hold: the key still answers, so the TV takes the rest of it', x.status === 200 && x.body.has_key, x);
   DB.vp_member_draw_results = [{ draw_id: U(600), drawn_at: ago(30) }];
   x = await ask(handleSigningPrivate, PAUSE, { slug: 'pub-pause' }); check('last night\'s members draw does not', x.status === 403, x);
+  /* a number bingo game with no open session (review 28 Dec S3) */
+  async function bingo(row) { DB = fixture(1, 3); DB.vp_sessions = []; DB.vp_bingo_draws = [Object.assign({ id: U(800), venue_id: V.pause, finished_at: null, created_at: ago(2) }, row)]; return ask(handleSigningPrivate, PAUSE, { slug: 'pub-pause' }); }
+  x = await bingo({}); check('a bingo game drawn from before the hold, unfinished, no open session: the key still answers', x.status === 200 && x.body.has_key, x);
+  x = [await bingo({ finished_at: ago(1.5) }), await bingo({ created_at: ago(0.5) }), await bingo({ created_at: ago(30) }), await bingo({ venue_id: V.run })];
+  check('one finished, one opened after the hold, one left open from last night, one at another pub: refused', x.every(function (z) { return z.status === 403; }), x);
   DB = fixture(1, 3); DB.vp_host_accounts.forEach(function (a) { a.updated_at = null; }); x = await three(PAUSE, 'pause');
   check('no readable time on the host row: refused', allRefused(x, 'host_plan_not_running'), codes(x));
 
@@ -219,7 +225,11 @@ function allGiven(r) { return r.board.status === 200 && r.board.body.leaderboard
   DB = fixture(1, 3); clear(); x = await lobby(PAUSE, 'pause', 'trivia');
   check('paused an hour ago, that night closed: a new night is refused', holdCode(x) && DB.vp_sessions.length === 0, x);
   DB = fixture(48, 1); clear(); x = await lobby(PEND, 'pend', 'trivia', { demo: true });
-  check('a demo is not a night: a host setting up still opens one', x.status === 200, x);
+  check('a host setting up asks for the demo: refused with the words (its TV would get no key), nothing made', holdCode(x) && x.body.error === PENDING && DB.vp_sessions.length === 0, x);
+  DB = fixture(48, 1); clear(); x = await lobby(RUN, 'run', 'trivia', { demo: true });
+  check('a running host\'s demo opens as before', x.status === 200, x);
+  DB = fixture(48, 1); clear(); x = [await lobby(OFF, 'off', 'raffle')];
+  check('a Live host with hand billing off: the pub\'s raffle is still held, as before', x[0].status === 403 && x[0].body.code === 'host_plan_not_running', x);
   ENV.VPH_HOST_PLAN = ''; DB = fixture(48, 1); clear(); x = await lobby(PAUSE, 'pause', 'trivia'); ENV.VPH_HOST_PLAN = '1';
   check('the host plan switch off: the lobby opens as before', x.status === 200, x);
 

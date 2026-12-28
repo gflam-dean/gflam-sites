@@ -2024,7 +2024,7 @@ async function handleCreateSession(request, env, json) {
      read at all with no format or a demo. */
   const lockWhy = {};   // filled only when the caller IS the host or their team there (venueHostPlanHeld's why)
   const heldHere = (b.format && b.demo !== true) ? await venueHostPlanHeldFormats(env, venueId, authUserId, staff, lockWhy) : null;
-  if (!heldHere && !lockWhy.owner && b.demo !== true && (lobbyFormat(b.format) === 'trivia' || lobbyFormat(b.format) === 'musical_bingo')) { const hp = await venueHostReadHold(env, venueId, authUserId, null, staff, _vrow.row); if (hp) return json(hp, 403); }   // a held host opens no trivia or musical bingo lobby (28 Dec 2026)
+  if (!heldHere && !lockWhy.owner && (lobbyFormat(b.format) === 'trivia' || lobbyFormat(b.format) === 'musical_bingo')) { const hp = await venueHostReadHold(env, venueId, authUserId, null, staff, _vrow.row); if (hp) return json(hp, 403); }   // a held host opens no trivia or musical bingo lobby (28 Dec 2026)
 
   // Idempotent open: the schema allows only ONE live session per venue
   // (partial unique index vp_sessions_one_live_per_venue). If the host already
@@ -17642,13 +17642,17 @@ async function venueHostPubGameHold(env, venueId, authUserId, staff, row, opts) 
    a 403. The staff row is NOT handed over (null): requireStaff keeps one row, and a login that is the pub's manager as well as
    its host must be judged on every row it has. HQ, the pub's own logins, an ordinary venue's host and a running host: null.
    A NIGHT ALREADY ON FINISHES: a host held as host_plan_not_running keeps both for VPH_HOST_DRAW_RUNNING_MS (6 hours) after
-   the hold began, for a night that was open BEFORE it began: an open session (the game's own, for the board), or a members
-   draw picked from. The hold began at vp_host_accounts.updated_at (every pause and billing switch writes it), so a night the
+   the hold began, for a night that was open BEFORE it began: an open session (the game's own, for the board), an
+   unfinished number bingo draw (it may have no open session), or a members draw picked from. The hold began at vp_host_accounts.updated_at (every pause and billing switch writes it), so a night the
    held host opens afterwards does not count. Setting up (pending) has no night to finish. A failed carry-on read is held; a
    failed hold read answers "not held", as every host plan hold does.
+   HERE HELD MEANS PAUSED, ENDED OR SETTING UP. A LIVE host whose hand billing HQ has not switched on (status active, plan_on not
+   true: two separate HQ taps) is let through: its trivia and musical bingo, key, ticket and board work as they always did
+   (review 28 Dec, M1). The pub's bingo, raffles and members draws still hold it (venueHostPubGameHold).
    AND A HELD HOST STARTS NO TRIVIA OR MUSICAL BINGO (28 Dec 2026, the build default for Dean's question; he can reverse it):
-   Open lobby and /host/game ask this too, a demo aside, and /host/hosted-by greys the console's button with the same words.
-   Without it the night would start with no TV key, and a TV that checks signatures would ignore it. The next round of a night
+   Open lobby and /host/game ask this too, and /host/hosted-by greys the console's button with the same words.
+   Without it the night would start with no TV key, and a TV that checks signatures would ignore it (a try-it demo
+   the same, so it is refused with the words too). The next round of a night
    that was open before the hold still starts. The words are the billing Worker's own refusal (vphCanEdit) and the host page's
    (host-plan.html STATUS_WORDS). staff: the caller's requireStaff row, so an owner, a manager or HQ costs no read; row: its
    vp_venues row, when it has one. */
@@ -17659,6 +17663,7 @@ async function venueHostReadHold(env, venueId, authUserId, session, staff, row) 
   const why = {};
   const hp = await venueHostPubGameHold(env, venueId, authUserId, null, row || null, { tick: false, why: why });
   if (!hp || hp.code !== 'host_plan_not_running') return hp;
+  if (why.status === 'active') return null;   // Live, HQ's hand billing not switched on: nobody paused it, its own games run as before
   if (await vphNightOpenAtHold(env, venueId, session)) return null;
   return { error: why.status === 'pending' ? HOST_PLAN_PENDING_MSG : HOST_PLAN_PAUSED_MSG, code: hp.code };
 }
@@ -17674,10 +17679,14 @@ async function vphNightOpenAtHold(env, venueId, session) {
       (session ? '&id=eq.' + enc(session.id) : '') + '&select=created_at&order=created_at.desc&limit=5');
     if ((Array.isArray(open) ? open : []).some(function (x) { return Date.parse(x.created_at) <= heldAt; })) return true;
     if (session) return false;
+    const since = enc(new Date(heldAt - VPH_HOST_DRAW_RUNNING_MS).toISOString());
+    const balls = await vphHoldGet(env, 'vp_bingo_draws', 'venue_id=eq.' + enc(venueId) + '&finished_at=is.null&created_at=gt.' + since +
+      '&select=created_at&order=created_at.asc&limit=1');   // a number bingo game can run with no session, or one closed under it
+    if (Array.isArray(balls) && balls.length && Date.parse(balls[0].created_at) <= heldAt) return true;
     const draws = await vphHoldGet(env, 'vp_member_draws', 'venue_id=eq.' + enc(venueId) + '&select=id&limit=100');   // a members draw has no session
     if (!Array.isArray(draws) || !draws.length) return false;
     const picks = await vphHoldGet(env, 'vp_member_draw_results', 'draw_id=in.(' + draws.map(function (d) { return enc(d.id); }).join(',') + ')&drawn_at=gt.' +
-      enc(new Date(heldAt - VPH_HOST_DRAW_RUNNING_MS).toISOString()) + '&select=drawn_at&order=drawn_at.asc&limit=1');   // the first pick since then: before the hold, or none was
+      since + '&select=drawn_at&order=drawn_at.asc&limit=1');   // the first pick since then: before the hold, or none was
     return Array.isArray(picks) && picks.length > 0 && Date.parse(picks[0].drawn_at) <= heldAt;
   } catch (e) {
     console.error('host plan night read failed (' + vphHoldFailKind(e) + '); held as not running');

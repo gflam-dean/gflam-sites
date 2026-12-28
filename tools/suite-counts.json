@@ -3588,7 +3588,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/held-host-reads-278.test.js": {
-  "checks": 99,
+  "checks": 101,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/paused-host-members-277.test.js": {
