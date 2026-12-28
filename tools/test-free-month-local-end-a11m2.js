@@ -225,6 +225,46 @@ function localWall(ms, tz) { return new Intl.DateTimeFormat('en-AU', { timeZone:
   await withClock(utc(2027, 1, 1, 18), function () { return vpaProspectReminderSweep(ENV, utc(2027, 1, 1, 18)); });
   check('cancelled: then off at the next tick', offAt(XF) === iso(utc(2027, 1, 1, 18)), [XF.v.status, XF.v.closed_at]);
 
+  section('8. THE BACKSTOP (review M1): 30 hours after the END, nothing holds the pause any longer, and the audit says why');
+  var BACK = END + 30 * H;   // 2027-01-02T19:59:59Z: 3:59am Perth Sun 3 Jan; the first on-the-hour tick is 20:00Z
+  function auditOf(P, action) { var r = DB.vp_admin_audit.filter(function (a) { return a.action === action && a.target === 'venue:' + P.v.id; }); return r.length === 1 ? r[0] : null; }
+  async function hourly(P, fromMs, toMs, doneFn) { for (var t = fromMs; t <= toMs; t += H) { await withClock(t, function () { return vpaProspectReminderSweep(ENV, t); }); if (doneFn(P)) return t; } return null; }
+  world(); var K = await signedIn('Stuck Session Tavern', '6000');
+  DB.vp_sessions.push({ id: 'ses-stuck', venue_id: K.v.id, status: 'running', ended_at: null, is_demo: false });
+  var kAt = await hourly(K, utc(2027, 1, 1, 14), utc(2027, 1, 3, 2), function (P) { return !!P.row().paused_at; });
+  check('a session row STUCK running: held at every tick up to 30h after the end, paused at the first tick past it (20:00Z, 4am Perth)', kAt === utc(2027, 1, 2, 20) && BACK < kAt && K.v.status === 'suspended' && K.v.suspended_reason === 'free_month_ended', kAt && iso(kAt));
+  var ka = auditOf(K, 'prospect_paused');
+  check('its audit row says backstop_session_open', !!ka && ka.detail && ka.detail.backstop === 'backstop_session_open', ka && ka.detail);
+  world(); var N = await signedIn('Never Answers Tavern', '6000');
+  FAIL['vp_sessions:GET'] = 1000;
+  var nAt = await hourly(N, utc(2027, 1, 1, 14), utc(2027, 1, 3, 2), function (P) { return !!P.row().paused_at; });
+  FAIL['vp_sessions:GET'] = 0;
+  var na = auditOf(N, 'prospect_paused');
+  check('a vp_sessions read that NEVER answers: paused at the same backstop tick, audited backstop_read_failed', nAt === utc(2027, 1, 2, 20) && !!na && na.detail.backstop === 'backstop_read_failed', [nAt && iso(nAt), na && na.detail]);
+  world(); var Z = await signedIn('No Three Tavern', '6000');
+  var realFrom = vpaProspectPauseFromMs; vpaProspectPauseFromMs = function () { return NaN; };
+  var zAt = await hourly(Z, utc(2027, 1, 1, 14), utc(2027, 1, 3, 2), function (P) { return !!P.row().paused_at; });
+  vpaProspectPauseFromMs = realFrom;
+  var za = auditOf(Z, 'prospect_paused');
+  check('a 3am that cannot be worked out (NaN): still paused at the backstop, measured from the end, audited backstop_no_3am', zAt === utc(2027, 1, 2, 20) && !!za && za.detail.backstop === 'backstop_no_3am', [zAt && iso(zAt), za && za.detail]);
+  world(); var Q2 = await signedIn('Quiet Normal Tavern', '6000');
+  await withClock(utc(2027, 1, 1, 19), function () { return vpaProspectReminderSweep(ENV, utc(2027, 1, 1, 19)); });
+  var qa = auditOf(Q2, 'prospect_paused');
+  check('a normal 3am pause carries no backstop mark', !!qa && !('backstop' in qa.detail && qa.detail.backstop), qa && qa.detail);
+  world(); var KX = await signedIn('Stuck Cancelled Tavern', '6000');
+  KX.row().cancelled_at = iso(utc(2026, 12, 10, 1));
+  DB.vp_sessions.push({ id: 'ses-stuck-x', venue_id: KX.v.id, status: 'paused', ended_at: null, is_demo: false });
+  var kxAt = await hourly(KX, utc(2027, 1, 1, 14), utc(2027, 1, 3, 2), function (P) { return P.v.status === 'suspended'; });
+  var kxa = auditOf(KX, 'prospect_switched_off');
+  check('cancelled, a session stuck open: switched off at the backstop tick, audited backstop_session_open', kxAt === utc(2027, 1, 2, 20) && KX.v.suspended_reason === 'cancelled' && !!kxa && kxa.detail.backstop === 'backstop_session_open', [kxAt && iso(kxAt), kxa && kxa.detail]);
+  world(); var NX = await signedIn('Silent Cancelled Tavern', '6000');
+  NX.row().cancelled_at = iso(utc(2026, 12, 10, 1));
+  FAIL['vp_sessions:GET'] = 1000;
+  var nxAt = await hourly(NX, utc(2027, 1, 1, 14), utc(2027, 1, 3, 2), function (P) { return P.v.status === 'suspended'; });
+  FAIL['vp_sessions:GET'] = 0;
+  var nxa = auditOf(NX, 'prospect_switched_off');
+  check('cancelled, the read never answers: switched off at the backstop tick, audited backstop_read_failed', nxAt === utc(2027, 1, 2, 20) && !!nxa && nxa.detail.backstop === 'backstop_read_failed', [nxAt && iso(nxAt), nxa && nxa.detail]);
+
   if (bad) throw new Error('free month local end (A11-M2): ' + bad + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
 })().catch(function (e) { print('  FAIL ' + (e && e.message) + ' ' + (e && e.stack || e)); throw e; });
