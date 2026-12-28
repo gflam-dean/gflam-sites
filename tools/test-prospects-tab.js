@@ -310,6 +310,7 @@ async function setUp(o, viaAutopilot) { return viaAutopilot ? call('/autopilot/p
   var nokey = await call('/autopilot/prospect/nudge-sms', { venue_id: mo.id, text: TXT }, { 'X-Autopilot-Key': 'nope-nope-nope-nope-nope-nope-nope-nope' });
   check('without the key: refused, nothing sent', nokey.status === 401 && SMS.length === 1, nokey.status);
   SMS_STATUS = 500;
+  DB.vp_admin_audit = DB.vp_admin_audit.filter(function (x) { return !/^nudge-text:/.test(x.target || ''); });   // a text already sent is not sent twice (A12-6): a first send again, to meet the failing provider
   var smsBad = await call('/autopilot/prospect/nudge-sms', { venue_id: mo.id, text: TXT }, AP);
   check('the provider fails: 502, said plainly, and the unused link is retired', smsBad.status === 502 && DB.vp_signin_links.filter(function (l) { return !l.used_at; }).length === linksBefore + 1, smsBad.status);
   SMS_STATUS = 200; delete ENV.PROSPECT_SMS_ON; delete ENV.CLICKSEND_USERNAME; delete ENV.CLICKSEND_API_KEY;

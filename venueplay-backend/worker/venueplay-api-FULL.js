@@ -9001,6 +9001,19 @@ async function vpaAutopilotProspectNudgeSms(request, env, json) {
   if (ncOn !== false && (purpose !== 'yes_reply' || ncOn !== true || await vpaNcDetailsSent(env, venueId, 'text'))) {
     return await refuse((p.name || 'That venue') + " is on Don't contact in HQ (or it could not be read), so no text was sent.", 409, { no_contact: true });
   }
+  /* ONCE PER STEP (audit 28 Dec 2026, A12-6): only the never path claimed its step, so a text that went while the Mac lost the answer
+     (sleep, wifi, a slow Worker) was posted again and went twice. Now every step is claimed before the send, the 'yes' reply's once.
+     Asked before the quiet, tapped and stop-list checks: a text already sent is answered as sent (so the Mac marks it, never stops the
+     venue). Don't contact still refuses first. A claim
+     that was never confirmed (the provider did not answer) holds for a day: it may have gone. */
+  const once = never ? null : 'nudge-text:' + (purpose === 'yes_reply' ? 'yes_reply' : vpaLinkStep(b.step, 'day3')) + ':' + venueId;
+  if (once) {
+    const done = await vpaMrGet(env, 'vp_admin_audit', 'action=in.(prospect_nudge_sms_claimed,prospect_nudge_sms_step_sent)&target=eq.' + encodeURIComponent(once) + '&select=action,detail,created_at&order=created_at.desc&limit=10');
+    if (!done.ok) return json({ error: 'Could not check whether this text already went, so nothing was sent. It stays queued.', held: true }, 503);
+    const went = done.rows.find((x) => x.action === 'prospect_nudge_sms_step_sent');
+    if (went) return json({ ok: true, to_last3: (went.detail && went.detail.to_last3) || '', purpose: purpose, already: true });
+    if (done.rows.some((x) => !(Date.now() - Date.parse(x.created_at) > 86400000))) return json({ error: 'This text may already have gone (a send was started and never confirmed), so it was not sent again. Check HQ audit and the Mobile Message sent log.', refused: true }, 400);
+  }
   if (!vpaQuietProspect(p)) return await refuse('Somebody at ' + (p.name || 'the venue') + ' has signed in since, so no text was sent.');
   const to = vpaNormaliseMobileAU(p.mobile || p.phone || '');
   if (!vpaIsAuMobileE164(to)) return await refuse('There is no mobile on file for them, so no text was sent.', 400);
@@ -9045,8 +9058,17 @@ async function vpaAutopilotProspectNudgeSms(request, env, json) {
   const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
   const smsTag = vpaLinkTag('text', vpaLinkStep(b.step, purpose === 'yes_reply' ? 'signup' : 'day3'));   // which message (16 Nov 2026)
   const body = vpaFillDays(vpaOnbSmsWords(text, stopUrl), vpaDaysLeft(minted.expiresAt, Date.now()), minted.expiresAt).replace('{link}', minted.short ? vpaTagUrl(vpaShortSigninUrl(site, token), smsTag) : vpaOneClickUrl(site, token, p.email));   // before 175: the long link
+  if (once && !(await vpaAudit(env, actor, 'prospect_nudge_sms_claimed', once, { venue_id: venueId, step: b.step || undefined }))) {
+    if (!minted.short) await vpaProspectRetireLink(env, await vpaSigninTokenHash(token));
+    return json({ error: 'Could not record the text before sending, so nothing was sent. It stays queued.', held: true }, 503);
+  }
+  const settle = async (action, detail) => {
+    if (once) await vpaPatch(env, 'vp_admin_audit', 'action=eq.prospect_nudge_sms_claimed&target=eq.' + encodeURIComponent(once), { action: action, detail: Object.assign({ venue_id: venueId, step: b.step || undefined }, detail) }).catch(() => null);
+  };
   let r;
-  try { r = await vpaSendSms(env, to, body, (purpose === 'yes_reply' ? 'yes-' : 'nudge-') + venueId.slice(0, 8)); } catch (_) { r = { ok: false }; }
+  try { r = await vpaSendSms(env, to, body, (purpose === 'yes_reply' ? 'yes-' : 'nudge-') + venueId.slice(0, 8)); } catch (_) { r = { ok: false, status: 'unreachable' }; }
+  if (r.ok) await settle('prospect_nudge_sms_step_sent', { to_last3: to.slice(-3) });
+  else if (!/unreachable/.test(String(r.status))) await settle('prospect_nudge_sms_released', { status: String(r.status || '') });   // the provider answered no: nothing reached them
   if (!r.ok && r.blocked) {
     if (!minted.short) await vpaProspectRetireLink(env, await vpaSigninTokenHash(token));   // never the prospect's one link
     await vpaSmsRecordOptOut(env, to, venueId);

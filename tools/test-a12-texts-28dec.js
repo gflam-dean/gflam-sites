@@ -1,6 +1,7 @@
 /* A12 TEXTS (audit 28 Dec 2026: builds/audit-28dec/A12-emails-texts-r1.md). Runs the REAL billing Worker (tools/rig-billing-worker.js)
    through its REAL router, with a pinned clock.
      A12-5  HQ's sign-in text (now, queued, placeholder) goes 9am to 8pm on the VENUE'S clock, not Brisbane's
+     A12-6  a prospect's text goes once per step: a repeat post never texts twice
    Run from the repo root:  python3 tools/jsc_sandbox.py tools/test-a12-texts-28dec.js */
 var ran = 0, bad = 0; function badCount() { return bad; }
 function check(n, c, saw) { ran++; if (c) print('  ok   ' + n); else { bad++; print('  FAIL ' + n + (saw !== undefined ? '   saw: ' + String(typeof saw === 'string' ? saw : JSON.stringify(saw)).slice(0, 400) : '')); } }
@@ -77,6 +78,15 @@ globalThis.fetch = function (url, opts) {
       hits.forEach(function (x) { for (var k in o2) x[k] = o2[k]; }); return RS(200, hits); }
   }
   return outerFetch(url, opts);
+};
+/* What Mobile Message does next: 'ok', 'refuse' (answers no) or 'lost' (never answers). */
+var MM_ANSWER = 'ok', mmFetch = globalThis.fetch;
+globalThis.fetch = function (url, opts) {
+  if (MM_ANSWER !== 'ok' && String(url).indexOf('api.mobilemessage.com.au') !== -1) {
+    TEXTS.push(JSON.parse(opts.body).messages[0]);
+    return MM_ANSWER === 'lost' ? Promise.reject(new Error('aborted')) : Promise.resolve({ ok: false, status: 400, json: function () { return Promise.resolve({ results: [{ status: 'error' }] }); } });
+  }
+  return mmFetch(url, opts);
 };
 var _realNow = Date.now;
 function at(ms) { Date.now = function () { return ms; }; }
@@ -183,6 +193,44 @@ function queued(o) { return (DB.vp_signin_texts || []).filter(function (x) { ret
   at(bne(2026, 12, 22, 9, 5)); t0 = TEXTS.length;
   r = await signinText(P);
   check('placeholder login in Perth at 7:05am there: nothing goes, HQ is told the hours', TEXTS.length === t0 && /9am to 8pm|outside/i.test(JSON.stringify(r.body)), r.body);
+  section('A12-6. A prospect text goes once per step, whatever the Mac hears back');
+  fresh();
+  at(bne(2026, 12, 22, 10, 0));
+  var T = await prospect({ name: 'Once Only Hotel' }, null, null);
+  var U1 = await prospect({ name: 'Refused Once Hotel' }, null, null);
+  var U2 = await prospect({ name: 'No Answer Hotel' }, null, null);
+  var U3 = await prospect({ name: 'No Claim Hotel' }, null, null);
+  t0 = TEXTS.length;
+  r = await NS(T, { step: 'day3' });
+  check('day 3: sent', r.status === 200 && r.body.ok === true && TEXTS.length === t0 + 1, r);
+  r = await NS(T, { step: 'day3' });
+  check('the Mac never heard and posts it again: answered as sent (so the Mac marks it), no second text', r.status === 200 && r.body.ok === true && r.body.already === true && r.body.to_last3 === '678' && TEXTS.length === t0 + 1, [r, TEXTS.length - t0]);
+  r = await NS(T, { step: 'day27' });
+  check('the next step still goes', r.status === 200 && !r.body.already && TEXTS.length === t0 + 2, r);
+  r = await NS(T, { step: 'signup', purpose: 'yes_reply' }); var r2 = await NS(T, { purpose: 'yes_reply' });
+  check('the \'yes\' reply\'s text goes once, with or without a step on it', r.status === 200 && !r.body.already && r2.body.already === true && TEXTS.length === t0 + 3, [r, r2]);
+  MM_ANSWER = 'refuse';
+  t0 = TEXTS.length;
+  r = await NS(U1, { step: 'day3' });
+  MM_ANSWER = 'ok';
+  r2 = await NS(U1, { step: 'day3' });
+  check('the provider REFUSED it (nothing reached them): the next try sends', r.status === 502 && r2.status === 200 && !r2.body.already && TEXTS.length === t0 + 2, [r, r2]);
+  MM_ANSWER = 'lost';
+  t0 = TEXTS.length;
+  r = await NS(U2, { step: 'day3' });
+  MM_ANSWER = 'ok';
+  r2 = await NS(U2, { step: 'day3' });
+  check('the provider never answered (it may have gone): not sent again by itself, and the Mac is told why', r.status === 502 && r2.status === 400 && /may already have gone/.test(r2.body.error || '') && TEXTS.length === t0 + 1, [r, r2, TEXTS.length - t0]);
+  /* The rig's inserts carry no created_at (the database stamps it): stamped here as at the send. */
+  DB.vp_admin_audit.forEach(function (x) { if (x.action === 'prospect_nudge_sms_claimed') x.created_at = new Date(bne(2026, 12, 22, 10, 0)).toISOString(); });
+  at(bne(2026, 12, 23, 11, 0));
+  r = await NS(U2, { step: 'day3' });
+  check('a day later (checked, and pressed again by hand): it can be sent', r.status === 200 && !r.body.already && TEXTS.length === t0 + 2, r);
+  t0 = TEXTS.length;
+  FAIL['vp_admin_audit:POST'] = 1; r = await NS(U3, { step: 'day3' }); FAIL = {};
+  check('the claim cannot be written: held, no text', r.status === 503 && r.body.held === true && TEXTS.length === t0, r);
+  r = await NS(U3, { step: 'day3' });
+  check('...and it goes on the next try', r.status === 200 && TEXTS.length === t0 + 1, r);
   unpin();
 
   if (badCount()) throw new Error('A12 texts: ' + badCount() + ' of ' + ran + ' failed');
