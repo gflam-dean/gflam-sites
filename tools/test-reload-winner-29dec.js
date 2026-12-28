@@ -47,7 +47,7 @@ function store() { var s = {}; return { s: s, getItem: function (k) { return s[k
 function El(id) { this.id = id; this.value = ''; this.textContent = ''; this.innerHTML = ''; this.disabled = false; this.checked = false; this.style = {}; var c = this.c = {};
   this.classList = { add: function () { for (var i = 0; i < arguments.length; i++) c[arguments[i]] = 1; }, remove: function () { for (var i = 0; i < arguments.length; i++) delete c[arguments[i]]; },
     toggle: function (k, on) { if (on === undefined) on = !c[k]; if (on) c[k] = 1; else delete c[k]; }, contains: function (k) { return !!c[k]; } }; }
-El.prototype.focus = El.prototype.appendChild = El.prototype.scrollIntoView = function () {};
+El.prototype.setAttribute = El.prototype.focus = El.prototype.appendChild = El.prototype.scrollIntoView = function () {};
 function dom() { var e = {}; return function (id) { return e[id] || (e[id] = new El(id)); }; }
 async function flush() { for (var i = 0; i < 60; i++) await null; }
 function types(l) { return l.map(function (m) { return m.t; }); }
@@ -97,26 +97,36 @@ function musical(ls, w) {
   w = w || {};
   var P = { tv: [], room: [], calls: [], errs: [], timers: [], nexts: 0 };
   P.$ = dom();
-  var src = "var VP_GAME_API='https://g', LIB={byTitle:{},byTitleArtist:{}}, _claimSeq=0, _revealTimer=null, _roomLast=0, MUSIC_SAVE_MAX_AGE=21600000, subscribed=true;\n" +
-    "var window={ VPSetupUse:{ round:function(){ return { index:0, next:function(){ P.nexts++; } }; }, roundPrize:function(){ return null; }, prizeButtons:function(){} } }, VPSetupUse=window.VPSetupUse, document={}, VP_HOLD={ release:function(){} };\n" +
+  var src = "var VP_GAME_API='https://g', LIB={byTitle:{},byTitleArtist:{}}, _claimSeq=0, _revealTimer=null, _roomLast=0, lastGameTouch=Date.now(), STALE_GAME_MS=1e9, MUSIC_SAVE_MAX_AGE=21600000, subscribed=true;\n" +
+    "var window={}; (function(window){ " + readFile('venueplay/app/vp-setupuse.js') + "\n})(window); var VPSetupUse=window.VPSetupUse, _round=VPSetupUse.round; VPSetupUse.prizeButtons=function(){}; VPSetupUse.round=function(){ var r=_round.apply(this, arguments), n=r.next; r.next=function(){ P.nexts++; return n(); }; return r; }; var document={}, VP_HOLD={ release:function(){} };\n" +
     /var WORKER_TO_PAT=\{[^}]*\};/.exec(UH)[0] + "\nvar PATTERN_NAMES={ one:'One line across', two:'Two lines across', full:'Full house', any:'Any line' };\n" +
-    "var G={ venueId:'v1', consoleId:'c1', status:'setup', pattern:'one', prize:'Bar tab', songs:[], played:{}, playedOrder:[], claims:[], claim:null, busy:false, won:false, prizesWon:[], setupPrefs:{prize:'Bar tab'} };\n" +
+    "var G={ venueId:'v1', consoleId:'c1', status:'setup', pattern:'one', prize:'Bar tab', songs:[], played:{}, playedOrder:[], claims:[], claim:null, busy:false, won:false, prizesWon:[], setupPrefs:{ rounds:3, prizes:['Bar tab','Seafood platter','Gold pass'] } };\n" +
     "function send(m){ P.tv.push(clone(m)); } function gsend(m){ P.room.push(clone(m)); } function bcast(m){ send(m); gsend(m); } function apiPost(p,b){ P.calls.push([p,b]); return w.api(p,b,P); }\n" +
     "function fetch(){ return Promise.resolve({ ok:true, json:function(){ return Promise.resolve(clone(w.snap)); } }); }\n" +
     "function setTimeout(f,ms){ P.timers.push({f:f,ms:ms}); return P.timers.length; } function clearTimeout(){}\n" +
     "function hostError(m){ P.errs.push(m); } function clearErrForAction(){}\n" +
     ['clearLobby', 'openGameChannel', 'syncPlayBtn', 'armRevealMirror', 'syncRevealBtn', 'endBtnHold', 'endBtnReset', 'postMusicReport', 'closeNight', 'fillRoundPrize', 'stopAudio', 'pauseForClaim', 'resumeAfterClaim', 'renderClaimQueue', 'touchGame', 'sendPlayers', 'renderJoinCounts', 'sendState'].map(function (n) { return 'function ' + n + '(){}'; }).join(' ') + "\n" +
+    "var ch=null, client={ channel:function(){ return { on:function(){}, subscribe:function(f){ P.tvUp=f; } }; } }, TVA={ heard:function(){}, pair:function(){} }, _hboost=1, _tvApp='', _leaving=false; function noteTvAudio(){} function syncMonitorBtn(){} function flushQueue(){} function syncRoomCode(){} function onMsg(){}\n" +
     "function renderConsole(){ syncCarry(); } function musicalPrizeCap(s){ return String(s||''); } function wallPrize(s){ return s; } function playedArray(){ return []; } function playerCount(){ return 3; } function shuffledQueue(){ return []; } function esc(s){ return String(s); } function songKey(s){ return s.song_id||s.title; } function taKey(a,b){ return a+'|'+b; } function normTitle(s){ return s; } function findSong(){ return null; } function playedMsg(){ return { t:'played', replay:1 }; } function rosterJoin(){ return true; }\n" +
-    ['clearClaims', 'sortClaims', 'claimPendingMsg', 'musicKey', 'saveMusic', 'clearMusic', 'readMusicSave', 'revealedAfterRestore', 'restoreMusicFrom', 'nextPat', 'nextPatOptions', 'syncCarry', 'joinNames', 'afterWin', 'hostConfirm', 'hostConfirmAll', 'carryOn', 'endGameNow', 'reassertToTv'].map(function (n) { return lift(UH, n); }).join('') +
-    ['confirmClaim', 'holdWin', 'backToWin', 'replayWin'].map(function (n) { return lift(UH, n, true); }).join('') +
+    ['clearClaims', 'sortClaims', 'claimPendingMsg', 'musicKey', 'saveMusic', 'clearMusic', 'readMusicSave', 'revealedAfterRestore', 'restoreMusicFrom', 'nextPat', 'nextPatOptions', 'syncCarry', 'joinNames', 'afterWin', 'hostConfirm', 'hostConfirmAll', 'carryOn', 'hostReject', 'endGameNow', 'reassertToTv', 'tvHere', 'connect'].map(function (n) { return lift(UH, n); }).join('') +
+    ['confirmClaim', 'holdWin', 'backToWin', 'replayWin', 'winnerMsg', 'showWonBox', 'sayCarryOn'].map(function (n) { return lift(UH, n, true); }).join('') +
     "function claimIn(m){ " + claimBranch() + " }\n" +
-    "P.G=G; P.confirm=hostConfirm; P.confirmAll=hostConfirmAll; P.carry=carryOn; P.claim=claimIn; P.save=saveMusic; P.reassert=reassertToTv; P.end=endGameNow; P.boot=function(){ return restoreMusicFrom(readMusicSave()); }; return P;";
+    "P.G=G; P.confirm=hostConfirm; P.confirmAll=hostConfirmAll; P.carry=carryOn; P.reject=hostReject; P.claim=claimIn; P.save=saveMusic; P.reassert=reassertToTv; P.end=endGameNow; P.tvHere=tvHere; P.pair=connect; P.boot=function(){ return restoreMusicFrom(readMusicSave()); }; return P;";
   return new Function('P', 'w', '$', 'localStorage', 'clone', 'Promise', src)(P, w, P.$, ls, clone, Promise);
 }
 function claimBranch() { var i = UH.indexOf('    else if(m.t==="claim"){'); if (i < 0) throw new Error('no claim branch'); return UH.slice(i + '    else '.length, toClose(UH, i)); }
 function never() { return new Promise(function () {}); }
 function no(status, extra) { var e = new Error('refused'); e.status = status; for (var k in (extra || {})) e[k] = extra[k]; return Promise.reject(e); }
 
+/* the Worker's database: one night, one raffle running with ticket 16 drawn */
+var S = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1', G1 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1';
+function world() {
+  DB = { vp_venues: [{ id: VENUE, name: 'Test Pub', slug: 'test-pub', status: 'active', join_code: 'ACDEFG', au_state: 'QLD', max_players: 100 }], vp_venue_groups: [], vp_venue_settings: [],
+    vp_sessions: [{ id: S, venue_id: VENUE, status: 'running', join_code: 'ACDEFG', lobby_format: 'raffle', state_version: 5, opened_at: new Date(NOWMS - 3600e3).toISOString(), created_at: new Date(NOWMS - 3600e3).toISOString(), plan_cap_at_start: 100 }],
+    vp_players: [], vp_games: [{ id: G1, session_id: S, seq: 1, format: 'raffle', status: 'running', started_at: new Date(NOWMS - 1800e3).toISOString(), config: {} }], vp_trivia_games: [], vp_questions: [], vp_trivia_answers: [], vp_admin_audit: [],
+    vp_raffle_games: [{ game_id: G1, range_min: 1, range_max: 150, allow_redraw: true }], vp_raffle_results: [{ id: 'r1', game_id: G1, seq: 1, ticket_number: 16, outcome: 'drawn', drawn_at: new Date(NOWMS - 60e3).toISOString() }], vp_session_events: [], vp_bingo_draws: [], __events: [] };
+}
+function g1() { return DB.vp_games[0]; }
 var done = false;
 (async function () {
   var r, P, Q, ls, i;
@@ -207,6 +217,91 @@ var done = false;
   ls = store(); P = live(ls, { api: never }); P.claim(CL);
   Q = musical(ls, { snap: MS, api: never }); await Q.boot(); Q.claim(CL); Q.claim(CL);
   show('e. the reloaded console lists the claim once and the TV says it is being checked', Q.G.claims.length === 1 && Q.G.claims[0].claimId === 'k1' && Q.tv.filter(function (m) { return m.t === 'claim_pending'; }).length === 1, JSON.stringify([Q.G.claims, types(Q.tv)]));
+
+  print('M3. Musical bingo: the console is reloaded on the "won" box');
+  function box(p) { return p.$('carryModal').classList.contains('hidden') ? '' : p.$('carryTitle').innerHTML; }
+  function ok() { return Promise.resolve({ ok: true }); }
+  ls = store(); P = live(ls, { api: ok }); P.claim(CL); P.confirm(0); await flush();
+  show('a. CONTROL: Confirm winner puts the box up and tells the room', /Mia won!/.test(box(P)) && types(P.room).indexOf('winner') >= 0, box(P));
+  Q = musical(ls, { snap: MS, api: ok }); await Q.boot(); await flush();
+  show('b. after the reload the box is back, with the same winner', /Mia won!/.test(box(Q)) && /Bar tab/.test(Q.$('carryBody').innerHTML), box(Q) + ' ' + Q.$('carryBody').innerHTML);
+  show('c. it offers Two lines and Full house', JSON.stringify(Q.G._nextPats) === '["two","full"]', JSON.stringify(Q.G._nextPats));
+  show('d. nothing is confirmed or announced to the phones twice, and the prize list does not move on twice', Q.calls.length === 0 && types(Q.room).indexOf('winner') < 0 && Q.nexts === 0, JSON.stringify([Q.calls, types(Q.room), Q.nexts]));
+  show('d2. the prize box offers the NEXT round\'s prize from the setup wizard, before the reload and after it', P.$('carryPrize').value === 'Seafood platter' && Q.$('carryPrize').value === 'Seafood platter', P.$('carryPrize').value + ' / ' + Q.$('carryPrize').value);
+  Q.tv.length = 0; Q.reassert();
+  show('e. the TV is told the winner again (a TV that reloaded too), and the old song is not put over it', types(Q.tv).indexOf('winner') >= 0 && types(Q.tv).indexOf('played') < 0, types(Q.tv).join());
+  var R = musical(ls, { snap: MS, api: ok }); await R.boot(); await flush();
+  show('f. a second reload brings it back too', /Mia won!/.test(box(R)), box(R));
+  R.carry('full'); await flush();
+  show('g. Full house can be picked: the phones are told to carry on', R.G.pattern === 'full' && types(R.room).indexOf('carryon') >= 0 && box(R) === '', R.G.pattern + ' ' + types(R.room).join());
+  var MF = clone(MS); MF.game.pattern = 'full_house';
+  Q = musical(ls, { snap: MF, api: ok }); await Q.boot(); await flush();
+  show('h. CONTROL: a reload after that is the running round, no old box', box(Q) === '' && !Q.G._nextPat && Q.room.length === 0, box(Q) + ' ' + types(Q.room).join());
+
+  ls = store(); P = live(ls, { api: never }); P.claim(CL); P.confirm(0);
+  Q = musical(ls, { snap: MS, api: function () { return no(409, { already: 'confirmed' }); } }); await Q.boot(); await flush();
+  show('i. the page went before the Confirm was answered (it had landed): the box, and now the phones are told', /Mia won!/.test(box(Q)) && types(Q.room).indexOf('winner') >= 0 && Q.calls.length === 1 && Q.calls[0][1].continue === true, JSON.stringify([box(Q), types(Q.room), Q.calls]));
+  Q = musical(ls = store(), {}); P = live(ls, { api: never }); P.claim(CL); P.confirm(0);
+  Q = musical(ls, { snap: MS, api: ok }); await Q.boot(); await flush();
+  show('j. ...or had not landed: it is finished now, once', /Mia won!/.test(box(Q)) && Q.calls.length === 1, JSON.stringify([box(Q), Q.calls]));
+  ls = store(); P = live(ls, { api: never }); P.claim(CL); P.confirm(0);
+  Q = musical(ls, { snap: MS, api: function () { return no(409, { already: 'rejected' }); } }); await Q.boot(); await flush();
+  show('k. ...or another console said not a winner: no box, nobody told they won', box(Q) === '' && types(Q.room).indexOf('winner') < 0, box(Q) + types(Q.room).join());
+  ls = store(); P = live(ls, { api: never }); P.claim(CL); P.confirm(0);
+  Q = musical(ls, { snap: MS, api: function () { return no(0); } }); await Q.boot(); await flush(); Q.claim(CL);
+  show('l. ...or the wifi is down: no box, and the claim can land in the list for the host', box(Q) === '' && Q.G.busy === false && Q.G.claims.length === 1, box(Q) + Q.G.claims.length);
+
+  ls = store(); P = live(ls, { api: function (p) { return p === '/host/claim/resolve' ? ok() : never(); } }); P.claim(CL); P.confirm(0); await flush(); P.carry('two');
+  var MT = clone(MS); MT.game.pattern = 'two_lines'; MT.game.prize = 'Meat tray';
+  Q = musical(ls, { snap: MT, api: ok }); await Q.boot(); await flush();
+  show('m. the page went after the pick reached the server and before the phones were told: they are told to carry on', box(Q) === '' && Q.room.filter(function (m) { return m.t === 'carryon' && m.pattern === 'two' && m.prize === 'Meat tray'; }).length === 1, JSON.stringify(Q.room));
+  ls = store(); P = live(ls, { api: ok }); P.claim(CL); P.claim({ t: 'claim', claim_id: 'k2', pid: 'p2', name: 'Bob', cardNo: 3, cells: [1] }); P.confirmAll(); await flush();
+  Q = musical(ls, { snap: MS, api: ok }); await Q.boot(); await flush(); Q.tv.length = 0; Q.reassert();
+  i = Q.tv.filter(function (m) { return m.t === 'winner'; })[0] || {};
+  show('n. a split comes back as a split: both names, both cards', /Mia and Bob won!/.test(box(Q)) && i.split === true && (i.pids || []).join() === 'p1,p2' && (i.cardNos || []).join() === '17,3', box(Q) + JSON.stringify(i));
+  ls = store(); P = live(ls, { api: never }); P.claim(CL); P.claim({ t: 'claim', claim_id: 'k2', pid: 'p2', name: 'Bob', cardNo: 3, cells: [1] }); P.confirmAll();
+  R = musical(ls, { snap: MS, api: ok }); await R.boot(); await flush();
+  show('n2. a split caught while Confirm is out: both are finished, both are winners', R.calls.length === 2 && /Mia and Bob won!/.test(box(R)), box(R) + R.calls.length);
+  Q.tv.length = 0; Q.tvHere({ hello: true }); i = types(Q.tv).indexOf('winner') >= 0 && types(Q.tv).indexOf('played') < 0;
+  Q.tv.length = 0; Q.pair('V1'); Q.tvUp('SUBSCRIBED');
+  show('n3. a TV that opens now, and the TV link coming back, are both told the winner, not the last song', i && types(Q.tv).indexOf('winner') >= 0 && types(Q.tv).indexOf('played') < 0, i + ' ' + types(Q.tv).join());
+  var NEW = clone(MS); NEW.game.game_id = 'm2';
+  Q = musical(ls, { snap: NEW, api: ok }); await Q.boot(); await flush();
+  show('o. CONTROL: a different game never shows the old box', box(Q) === '' && Q.calls.length === 0, box(Q));
+  var tries = 0; P = live(store(), { api: function () { tries++; return tries === 1 ? no(0) : no(409, { already: 'confirmed' }); } }); P.claim(CL); P.confirm(0); await flush();
+  show('p. Confirm lost its answer: an error, the claim still listed', P.errs.length === 1 && P.G.claims.length === 1 && box(P) === '', JSON.stringify([P.errs, P.G.claims.length]));
+  P.confirm(0); await flush();
+  show('q. ...Confirm again, already on the record as confirmed: it is a win, not "already resolved"', /Mia won!/.test(box(P)), box(P) + ' ' + JSON.stringify(P.errs));
+  P = live(store(), { api: function () { return no(409, { already: 'rejected' }); } }); P.claim(CL); P.confirm(0); await flush();
+  show('r. CONTROL: already waved off on another console: never a win', box(P) === '' && P.errs.length === 1, box(P));
+  P.reject(0); await flush();
+  show('r2. ...and Not a winner takes it off the list and tells that phone', P.G.claims.length === 0 && P.room.filter(function (m) { return m.t === 'resume' && m.pid === 'p1'; }).length === 1, JSON.stringify([P.G.claims.length, types(P.room)]));
+
+  print('The Worker says what an answered claim was answered with');
+  var CID = 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1';
+  world(); DB.vp_games = [{ id: G1, session_id: S, seq: 1, format: 'musical_bingo', status: 'running', config: {} }]; DB.vp_cards = [];
+  DB.vp_claims = [{ id: CID, game_id: G1, player_id: 'p', card_id: 'c', status: 'pending' }];
+  BODY = { claim_id: CID, decision: 'confirm', continue: true };
+  r = await handleClaimResolve(null, ENV, json); var r2 = await handleClaimResolve(null, ENV, json);
+  show('s. confirm, then confirm again: 409 with already "confirmed", the game still running', r.status === 200 && r2.status === 409 && r2.body.already === 'confirmed' && g1().status === 'running', JSON.stringify([r, r2]));
+  world(); DB.vp_games = [{ id: G1, session_id: S, seq: 1, format: 'musical_bingo', status: 'running', config: {} }]; DB.vp_claims = [{ id: CID, game_id: G1, player_id: 'p', card_id: 'c', status: 'pending' }];
+  var _pr = sbPatchReturning; sbPatchReturning = async function (env, t, q, o) { if (t === 'vp_claims') { DB.vp_claims[0].status = 'rejected'; return []; } return _pr.apply(this, arguments); };
+  r = await handleClaimResolve(null, ENV, json); sbPatchReturning = _pr;
+  show('s2. another console answers in the same moment: 409 with what it said', r.status === 409 && r.body.already === 'rejected', JSON.stringify(r));
+  r = await new Function('window', 'getToken', 'fetch', 'VP_GAME_API', 'AbortController', 'setTimeout', 'clearTimeout', lift(UH, 'apiPost') + (lift(UH, 'readApi', true)) + 'return apiPost("/x",{}).then(function(){ return null; }, function(e){ return e; });')(
+    {}, function () { return Promise.resolve('t'); }, function () { return Promise.resolve({ ok: false, status: 409, json: function () { return Promise.resolve({ error: 'x', already: 'confirmed' }); } }); }, '', undefined, function () { return 0; }, function () {});
+  show('t. the musical console\'s error carries it', r && r.status === 409 && r.already === 'confirmed', r && JSON.stringify([r.status, r.already]));
+
+  print('The musical TV');
+  function tv() {
+    var X = { cele: 0, wins: [] }, a = US.indexOf('    else if(m.t==="winner"){'), src = "var state={phase:'run',prize:'Bar tab'}, _endWins=X.wins, el={appendChild:function(){}}; function $(){ return el; } var document={ createTextNode:function(){}, createElement:function(){ return {}; } };\n" +
+      "function stopClip(){} function show(){} function shownPrize(p){ return p; } function paintWinPrize(){} function celebrate(){ X.cele++; }\nX.on=function(m){ " + US.slice(a + '    else '.length, toClose(US, a)) + " }; X.state=state; return X;";
+    return new Function('X', src)(X);
+  }
+  i = tv(); i.on({ t: 'winner', name: 'Mia', cardNo: 17 }); i.on({ t: 'winner', name: 'Mia', cardNo: 17, replay: 1 });
+  show('u. a TV already on the winner ignores the replay (no second fanfare, one name in the goodbye)', i.cele === 1 && i.wins.length === 1, i.cele + ' ' + i.wins.length);
+  i = tv(); i.on({ t: 'winner', name: 'Mia', cardNo: 17, replay: 1 });
+  show('v. a TV that reloaded paints it', i.state.phase === 'win' && i.cele === 1 && i.wins.length === 1, i.state.phase);
 
   done = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); bad++; });

@@ -14065,7 +14065,7 @@ async function handleClaimResolve(request, env, json) {
   // Idempotency: an already-resolved claim cannot be re-resolved or re-broadcast.
   // Without this, a host double-tap would flip status again and fire a second
   // bingo.claim_result to the TV overlay.
-  if (claim.status !== 'pending') return json({ error: 'This claim has already been resolved' }, 409);
+  if (claim.status !== 'pending') return json({ error: 'This claim has already been resolved', already: claim.status }, 409);   // already: a console whose first answer was lost can tell it landed (29 Dec 2026)
 
   const games = await sbGet(env, 'vp_games', 'id=eq.' + enc(claim.game_id) + '&select=id,session_id,format');
   if (!games.length) return json({ error: 'Game not found' }, 404);
@@ -14089,7 +14089,10 @@ async function handleClaimResolve(request, env, json) {
   const done = await sbPatchReturning(env, 'vp_claims', 'id=eq.' + enc(claimId) + '&status=eq.pending', {
     status, resolved_by: staff.id || null, resolved_at: new Date().toISOString(),
   });
-  if (!done.length) return json({ error: 'This claim has already been resolved' }, 409);
+  if (!done.length) {
+    const now = await sbGet(env, 'vp_claims', 'id=eq.' + enc(claimId) + '&select=status').catch(() => []);
+    return json({ error: 'This claim has already been resolved', already: (now[0] && now[0].status) || '' }, 409);
+  }
 
   // WRITE THE RESULT. There is no separate bingo winners table: the confirmed
   // vp_claims row IS the durable winner record (who, which card, which cells,

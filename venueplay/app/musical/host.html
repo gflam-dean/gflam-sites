@@ -890,7 +890,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
       if(_ac) _opts.signal=_ac.signal;
       return fetch(VP_GAME_API+path,_opts).then(function(r){ clearTimeout(_to); return r; },
         function(e){ clearTimeout(_to); var te=new Error("venueplay did not answer. Check the venue wifi and try again."); te.status=0; throw te; });
-    }).then(function(res){ return res.json().catch(function(){ return {}; }).then(function(data){ if(res.status===402 && data && data.needs_overage_ack){ var extra=data.extra||0, cap=data.plan_cap||0; var ackAndGo=function(){ return apiPost("/host/overage/ack",{ session_id: body.session_id }).then(function(){ return apiPost(path, body); }); }; if(data.free_month) return ackAndGo();   /* the Worker decides the free month, not our own calendar maths */ return confirmOverage(cap, extra, data.extra_rate_dollars, data.billed_to).then(function(ok){ if(!ok){ var ec=new Error("Over plan - game not started."); ec.status=402; throw ec; } return ackAndGo(); }); } if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,data&&data.error,data):(data&&data.error))||("That did not go through. Check your connection and try again.")); e.status=res.status; e.code=(data&&data.code)||""; e.running=(data&&data.running)||[]; throw e; } return data; }); }); }
+    }).then(function(res){ return res.json().catch(function(){ return {}; }).then(function(data){ if(res.status===402 && data && data.needs_overage_ack){ var extra=data.extra||0, cap=data.plan_cap||0; var ackAndGo=function(){ return apiPost("/host/overage/ack",{ session_id: body.session_id }).then(function(){ return apiPost(path, body); }); }; if(data.free_month) return ackAndGo();   /* the Worker decides the free month, not our own calendar maths */ return confirmOverage(cap, extra, data.extra_rate_dollars, data.billed_to).then(function(ok){ if(!ok){ var ec=new Error("Over plan - game not started."); ec.status=402; throw ec; } return ackAndGo(); }); } if(!res.ok){ var e=new Error((window.VP&&VP.hostRefusal?VP.hostRefusal(res.status,data&&data.error,data):(data&&data.error))||("That did not go through. Check your connection and try again.")); e.already=(data&&data.already)||""; e.status=res.status; e.code=(data&&data.code)||""; e.running=(data&&data.running)||[]; throw e; } return data; }); }); }
 
   // TWO broadcast channels for instant UX (the DB is the source of truth), same as the
   // bingo/trivia host:
@@ -1148,9 +1148,16 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   var WORKER_TO_PAT={ any_line:"any", one_line:"one", two_lines:"two", four_corners:"corners", full_house:"full" };
   function musicKey(){ return "vpMusicGame-"+(G.venueId||""); }
   function saveMusic(){
-    try{ if(G.gameId && G.sessionId && G.status==="running"){ localStorage.setItem(musicKey(), JSON.stringify({ v:1, ts:Date.now(), sessionId:G.sessionId, cid:G.consoleId, rev:(G.nowSong && G.revealed) ? songKey(G.nowSong) : "" })); clearLobby(); } }catch(e){}
+    try{ if(G.gameId && G.sessionId && G.status==="running"){ localStorage.setItem(musicKey(), JSON.stringify({ v:1, ts:Date.now(), sessionId:G.sessionId, won:G.wonNow||null, cid:G.consoleId, rev:(G.nowSong && G.revealed) ? songKey(G.nowSong) : "" })); clearLobby(); } }catch(e){}
   }
   function clearMusic(){ try{ localStorage.removeItem(musicKey()); }catch(e){} }
+  /* A WIN WAITING ON THE HOST SURVIVES A RELOAD (rig audit M3, 29 Dec 2026). Confirm winner tells the server and puts up the
+     "won" box (what to play for next); the box lived in memory only, so a reload left a game nobody could win. The win is kept
+     with this device's save from the tap (sure:0, not answered yet) to the pick for the next round. */
+  function holdWin(list, sure){
+    G.wonNow=list ? { gid:G.gameId, pat:G.pattern, sure:sure?1:0, w:list.map(function(c){ return { pid:c.pid, name:c.name, cardNo:c.cardNo, claimId:c.claimId }; }) } : null;
+    saveMusic();
+  }
   function readMusicSave(){
     var raw; try{ raw=localStorage.getItem(musicKey()); }catch(e){ return null; }
     if(!raw) return null;
@@ -1247,11 +1254,13 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
         else G.revealed=!!G.nowSong;
         G.queue=shuffledQueue(); G.qIdx=-1;   // peekNextInQueue skips already-played titles, so a fresh shuffle is fine
         G.won=false; clearClaims(); G.status="running"; G._nextPat=""; G._nextPats=[]; endBtnHold(false);
+        G.wonNow=(p.won && p.won.gid===G.gameId && Array.isArray(p.won.w) && p.won.w.length) ? p.won : null;   // before saveMusic below, or a second reload loses it
         if(G.joinCode) openGameChannel(G.joinCode);   // re-subscribe the players' channel
         VP_HOLD.release($("playNextBtn")); $("playNextBtn").disabled=false; syncPlayBtn();
         $("statusText").textContent="Recovered your live game";
         renderConsole();   // connect() replays the running state to the TV once it (re)subscribes
         saveMusic();       // this device's own save now, so a reload here picks it straight back up
+        backToWin();
         return true;
       })
       .catch(function(){ return false; });
@@ -2151,28 +2160,44 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   }
   // After the Worker has confirmed: tell the room, record it for the night's report, and either
   // offer the next pattern or let the celebration finish before releasing the room.
+  function winnerMsg(winners){
+    var names=winners.map(function(w){ return w.name||"Player"; }), pids=winners.map(function(w){ return w.pid; }), cards=winners.map(function(w){ return String(w.cardNo||"000"); });
+    return { t:"winner", pid:pids[0], name:joinNames(names), cardNo:cards.join(", "), pids:pids, names:names, cardNos:cards, split:(winners.length>1) };
+  }
+  /* The TV is told about a win again when it (or this console) comes back. replay: a TV already on the winner ignores it. */
+  function replayWin(){
+    if(!(G._nextPat && G.wonNow && G.wonNow.sure && G.wonNow.gid===G.gameId)) return false;
+    var m=winnerMsg(G.wonNow.w); m.replay=1; send(m); return true;
+  }
+  /* After a reload: the win this device had not finished with. */
+  function backToWin(){
+    var w=G.wonNow; if(!w) return;
+    if(G.pattern!==w.pat){   // the next round was picked and the server has it, but the phones may never have been told
+      holdWin(null); sayCarryOn(); return;
+    }
+    if(w.sure){ showWonBox(w.w, false); return; }
+    G.busy=true;   // Confirm was tapped and the page went before the answer: finish it. One the server already has counts as done
+    var chain=Promise.resolve();
+    w.w.forEach(function(c){ chain=chain.then(function(){ return confirmClaim(c, true); }); });
+    chain.then(function(){ clearClaims(); afterWin(w.w); renderClaimQueue(); })
+      .catch(function(e){ holdWin(null); hostError(e.message); }).then(function(){ G.busy=false; });
+  }
+  function confirmClaim(c, more){   // more: keeps the game running on the server for a next round
+    return apiPost("/host/claim/resolve",{ claim_id:c.claimId, decision:"confirm", continue:(more?true:false) }).catch(function(e){
+      if(e && e.status===409 && e.already==="confirmed") return;   // an earlier try landed and its answer was lost
+      throw e;
+    });
+  }
   function afterWin(winners){
     var names=winners.map(function(w){ return w.name||"Player"; });
-    var pids=winners.map(function(w){ return w.pid; });
     var cards=winners.map(function(w){ return String(w.cardNo||"000"); });
-    var np=nextPat(G.pattern), opts=nextPatOptions(G.pattern);
+    var np=nextPat(G.pattern);
     G.prizesWon.push({ pattern:PATTERN_NAMES[G.pattern]||G.pattern, prize:G.prize, winner_name:joinNames(names), card_no:cards.join(", "), shared:winners.length>1, songs:G.playedOrder.length });
     // celebrate on the TV + phones. pid/name/cardNo stay for older phones; pids/names carry a split.
-    bcast({ t:"winner", pid:pids[0], name:joinNames(names), cardNo:cards.join(", "), pids:pids, names:names, cardNos:cards, split:(winners.length>1) });
+    if(np && G.status==="running") holdWin(winners, true);
+    bcast(winnerMsg(winners));
     if(np && G.status==="running"){
-      G._nextPat=np; G._nextPats=opts;
-      var _pb=""; for(var oi=0;oi<opts.length;oi++) _pb+='<button type="button" class="btn pink big" data-carrypat="'+opts[oi]+'">'+esc(PATTERN_NAMES[opts[oi]]||opts[oi])+'</button>';
-      $("carryPats").innerHTML=_pb;
-      $("carryTitle").innerHTML="&#127881; "+esc(joinNames(names))+" won!";
-      $("carryBody").innerHTML=(winners.length>1?"They split <b>":"They took <b>")+esc(G.prize)+"</b> on "+esc(PATTERN_NAMES[G.pattern]||G.pattern)+". Keep the same cards going: pick what to play for next and set its prize, or end the game.";
-      $("carryPrize").value="";
-      if(window.VPSetupUse && G.setupPrefs){   // the next round's prize from the setup wizard, if they saved one
-        var _rr=VPSetupUse.round(localStorage, G.venueId, "musical"); _rr.next();
-        var _nx=VPSetupUse.roundPrize(G.setupPrefs, _rr.index); if(_nx && !_nx.past) $("carryPrize").value=_nx.prize;
-        VPSetupUse.prizeButtons(document, $("carryPrize"), [G.setupPrefs.prize].concat(G.setupPrefs.prizes||[]).filter(function(x){ return x!==VPSetupUse.NO_PRIZE; }), function(x){ $("carryPrize").value=x; }, "carryPrizeBtns");
-      }
-      $("carryModal").classList.remove("hidden");
-      stopAudio();   // pause the music between rounds
+      showWonBox(winners, true);
     } else if(!np){
       /* The game is over, but DO NOT end it in this tick: endGameNow() broadcasts idle, which
          the screen handles by clearing the winner and returning to the lobby. Called here it
@@ -2183,6 +2208,25 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
       setTimeout(function(){ endGameNow(_gidWon); }, 9000);
     }
   }
+  /* fresh: a win just confirmed. After a reload the prize list has already moved on for this win, so it does not move again. */
+  function showWonBox(winners, fresh){
+    var names=winners.map(function(w){ return w.name||"Player"; }), opts=nextPatOptions(G.pattern);
+    G._nextPat=nextPat(G.pattern); G._nextPats=opts;
+    var _pb=""; for(var oi=0;oi<opts.length;oi++) _pb+='<button type="button" class="btn pink big" data-carrypat="'+opts[oi]+'">'+esc(PATTERN_NAMES[opts[oi]]||opts[oi])+'</button>';
+    $("carryPats").innerHTML=_pb;
+    $("carryTitle").innerHTML="&#127881; "+esc(joinNames(names))+" won!";
+    $("carryBody").innerHTML=(winners.length>1?"They split <b>":"They took <b>")+esc(G.prize)+"</b> on "+esc(PATTERN_NAMES[G.pattern]||G.pattern)+". Keep the same cards going: pick what to play for next and set its prize, or end the game.";
+    $("carryPrize").value="";
+    if(window.VPSetupUse && G.setupPrefs){   // the next round's prize from the setup wizard, if they saved one
+      if(fresh){
+        var _rr=VPSetupUse.round(localStorage, G.venueId, "musical"); _rr.next();
+      }
+      var _nx=VPSetupUse.roundPrize(G.setupPrefs, VPSetupUse.round(localStorage, G.venueId, "musical").index); if(_nx && !_nx.past) $("carryPrize").value=_nx.prize;
+      VPSetupUse.prizeButtons(document, $("carryPrize"), [G.setupPrefs.prize].concat(G.setupPrefs.prizes||[]).filter(function(x){ return x!==VPSetupUse.NO_PRIZE; }), function(x){ $("carryPrize").value=x; }, "carryPrizeBtns");
+    }
+    $("carryModal").classList.remove("hidden");
+    stopAudio();   // pause the music between rounds
+  }
   function hostConfirm(idx){
     if(!G.claims.length || G.busy) return;
     clearErrForAction();
@@ -2190,14 +2234,15 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     var others=G.claims.filter(function(x){ return x!==c; });
     var np=nextPat(G.pattern);
     // continue:true keeps the game running on the server when there's a next round to play
-    apiPost("/host/claim/resolve",{ claim_id:c.claimId, decision:"confirm", continue:(np?true:false) }).then(function(){
+    if(np) holdWin([c], false);
+    confirmClaim(c, np).then(function(){
       clearClaims();
       // Whoever else was waiting on this song was not first. Close their claims on the Worker
       // (best effort) so nothing is left pending; the winner broadcast tells their phones.
       others.forEach(function(o){ apiPost("/host/claim/resolve",{ claim_id:o.claimId, decision:"reject" }).catch(function(){}); });
       afterWin([c]);
       renderClaimQueue();
-    }).catch(function(e){ hostError(e.message); }).then(function(){ G.busy=false; });
+    }).catch(function(e){ holdWin(null); hostError(e.message); }).then(function(){ G.busy=false; });
   }
   // Two or more valid claims on the same song: confirm every one and split the prize. Each
   // confirm is its own Worker call; the game itself only finishes once (the Worker patches
@@ -2207,15 +2252,16 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     clearErrForAction();
     var list=G.claims.slice(); G.busy=true;
     var np=nextPat(G.pattern);
+    if(np) holdWin(list, false);
     var chain=Promise.resolve();
     list.forEach(function(c){
-      chain=chain.then(function(){ return apiPost("/host/claim/resolve",{ claim_id:c.claimId, decision:"confirm", continue:(np?true:false) }); });
+      chain=chain.then(function(){ return confirmClaim(c, np); });
     });
     chain.then(function(){
       clearClaims();
       afterWin(list);
       renderClaimQueue();
-    }).catch(function(e){ hostError(e.message); }).then(function(){ G.busy=false; });
+    }).catch(function(e){ holdWin(null); hostError(e.message); }).then(function(){ G.busy=false; });
   }
   /* THE NIGHT'S RECORD. Bingo files a report row per game; musical never did, so an owner could
      not see how many played, how many songs it took, who won or what went out. Posted ONCE at
@@ -2246,7 +2292,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     endBtnHold(true);
     endBtnReset();   // a game ended another way (full house, the carry-on modal) leaves no armed End game behind
     postMusicReport(G.gameId);
-    G.won=true; G.status="setup"; clearMusic(); stopAudio(); G._nextPat=""; G._nextPats=[];
+    G.won=true; G.status="setup"; clearMusic(); stopAudio(); G._nextPat=""; G._nextPats=[]; G.wonNow=null;
     $("carryModal").classList.add("hidden");
     /* Tell the room. endGame() broadcasts idle and resends state; this path did neither, so on a
        full-house win (or "End game" from the carry-on modal) the console went back to setup while
@@ -2259,6 +2305,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     renderConsole();   // back to setup for the next game
     fillRoundPrize();  // and the next round's prize, from the setup wizard
   }
+  function sayCarryOn(){ bcast({ t:"carryon", pattern:G.pattern, prize:wallPrize(G.prize), played:playedArray() }); }
   function carryOn(pat){
     if(!G._nextPat || G.busy || G.status!=="running") return;
     var np=(G._nextPats||[]).indexOf(pat)>=0 ? pat : "";
@@ -2267,9 +2314,9 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     var newPrize=musicalPrizeCap($("carryPrize").value||"")||musicalPrizeCap(G.prize); G.busy=true;
     apiPost("/host/game/pattern",{ game_id:G.gameId, pattern:np, prize:newPrize }).then(function(){
       G.pattern=np; G.prize=newPrize; G.status="running"; G.won=false; clearClaims();
-      G._nextPat=""; G._nextPats=[];
+      G._nextPat=""; G._nextPats=[]; G.wonNow=null;
       $("carryModal").classList.add("hidden");
-      bcast({ t:"carryon", pattern:G.pattern, prize:wallPrize(G.prize), played:playedArray() });   // phones + TV resume on the new pattern/prize
+      sayCarryOn();   // phones + TV resume on the new pattern/prize
       saveMusic();
       renderConsole();   // back to live; tap Play next to keep the songs going
     }).catch(function(e){ hostError(e.message); }).then(function(){ G.busy=false; });
@@ -2278,7 +2325,9 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     if(!G.claims.length || G.busy) return;
     clearErrForAction();
     var c=G.claims[idx]||G.claims[0]; G.busy=true;
-    apiPost("/host/claim/resolve",{ claim_id:c.claimId, decision:"reject" }).then(function(){
+    apiPost("/host/claim/resolve",{ claim_id:c.claimId, decision:"reject" }).catch(function(e){
+      if(!(e && e.status===409 && e.already==="rejected")) throw e;   // an earlier try landed: take it off the list and tell that phone
+    }).then(function(){
       G.claims=G.claims.filter(function(x){ return x!==c; });
       G.claim=G.claims.length?G.claims[0]:null;
       // pid: only THAT phone is told "not yet". Every waiting phone used to get it, so the
@@ -2365,6 +2414,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
       if(G.status==="lobby" || G.status==="running"){
         send({ t:"mode", mode:"musical" });
         sendState();
+        if(replayWin()) return;   // a win is waiting on the host: the winner, not the last song
         if(G.status==="running" && G.nowSong){ send(playedMsg(G.nowSong, true)); }
         if(G.status==="running" && G.claim) send(claimPendingMsg());
       }
@@ -2437,6 +2487,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
         if(G.status==="running"){
           send({ t:"mode", mode:"musical" });
           sendState();
+          if(replayWin()) return;
           if(G.nowSong){ send(playedMsg(G.nowSong, true)); }
           if(G.claim) send(claimPendingMsg());
         } else { sendState(); }
@@ -2854,6 +2905,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     if(Date.now() - lastGameTouch > STALE_GAME_MS) return;
     send({ t:"mode", mode:"musical" });
     sendState();
+    if(replayWin()) return;
     if(G.status==="running" && G.nowSong){ send(playedMsg(G.nowSong, true)); }
     if(G.status==="running" && G.claim){ send(claimPendingMsg()); }
   }
