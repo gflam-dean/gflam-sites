@@ -1009,6 +1009,7 @@
   function oneTabOn(){ return !!(window.VP_ONETAB && VP_ONETAB.available && VP_ONETAB.available()); }
   function oneTabKey(){ var v=(__ctx&&__ctx.venue&&__ctx.venue.id)||""; return "bingo:"+(v||G.code||""); }
   function standingDown(){
+    if(G._oursAsk) return true;   // the host is being asked whether this device still runs the game (askStillOurs): the room hears nothing
     if(!window.VP_ONETAB) return false;
     return !VP_ONETAB.live() || (oneTabOn() && VP_ONETAB.state()==="asking");
   }
@@ -2304,6 +2305,7 @@
           seenN:G.seenN||{},   // so a console reload does not reopen the door to a played-back message
           claims:G.claims, claimIdx:G.claimIdx, lastWins:G.lastWins, won:G.won,
           reportId:G.reportId,
+          oursKept:G.oursKept||null,   // "Keep playing here" was the answer for this draw (askStillOurs)
           drawId:G.drawId||null, drawMode:G.drawMode||"local",
           dealMode:G.dealMode||"server", dealWhy:G.dealWhy||"",   // a game dealt by this tablet in an outage stays that way
           claimLog:G.claimLog||[],   // decisions not yet on the server's record
@@ -2347,10 +2349,12 @@
      finishes the first one's draw, and the first one never asked. Reloaded, woken or reconnected, it put its dead game back on the
      TV and dealt every phone its old ticket; End game on it sent the room away and closed the night under the live game.
      So before this console speaks for a running game, or ends one, it asks whether that game's draw is still open:
-     /host/bingo/deal with no hands deals nobody and only answers that (409 = finished). "finished", for a game the host did not
-     finish here, means another device has the room: let go, say so, send nothing, close nothing. No answer in OURS_ASK_MS is
-     never a no: everything goes on as before (a room never waits on a server). A game with no draw on the server, and one
-     finished here (G.won: its draw is finished too, so the answer says nothing), are not asked about. */
+     /host/bingo/deal with no hands deals nobody and only answers that (409 = finished). No answer in OURS_ASK_MS is never a no:
+     everything goes on as before (a room never waits on a server). A game with no draw on the server, and one finished here
+     (G.won: its draw is finished too, so the answer says nothing), are not asked about.
+     "FINISHED" IS NOT PROOF OF ANOTHER DEVICE (review 29 Dec 2026, MUST 1): a slow draw open landing after the page opened a
+     second one, the 3 am sweep and a sign-out elsewhere all finish the draw of a game this device is still running. So nothing
+     is ever wiped on it: the host is asked (askStillOurs). */
   var OURS_ASK_MS=3000, _oursOk={ id:"", at:0 }, _oursWait=null, _oursFor="";
   function askDraw(id){   // resolves "open", "finished" or "" (could not tell); never rejects, never later than OURS_ASK_MS
     return new Promise(function(done){
@@ -2364,11 +2368,25 @@
   /* fn runs at once when there is nothing to ask, or the last answer is under freshMs old (2 s if not given). */
   function ifStillOurs(fn, freshMs){
     var id=G.drawId;
-    if(G.status!=="running" || G.won || !id || standingDown() || (_oursOk.id===id && Date.now()-_oursOk.at<(freshMs||2000))){ fn(); return; }
+    if(G._oursAsk) return;   // the host is being asked right now
+    if(G.status!=="running" || G.won || !id || G.oursKept===id || standingDown() || (_oursOk.id===id && Date.now()-_oursOk.at<(freshMs||2000))){ fn(); return; }
     if(!_oursWait || _oursFor!==id){ _oursFor=id; _oursWait=askDraw(id).then(function(v){ _oursWait=null; return v; }); }
     _oursWait.then(function(v){
-      if(G.status!=="running") return;   // let go, or ended, while it was asked
-      if(v==="finished" && G.drawId===id && !G.won) leaveDeadGame(); else fn();
+      if(G.status!=="running" || G._oursAsk) return;   // let go, ended, or already asking the host
+      if(v==="finished" && G.drawId===id && !G.won && window.vpAsk) askStillOurs(id); else fn();
+    });
+  }
+  /* Quiet until answered (standingDown), the save kept. "Keep playing here" stops the question for this game, reloads included. */
+  function askStillOurs(id){
+    var at=Date.now();
+    G._oursAsk=true; G._endWait=0; G._endAsked=0; endArmReset();
+    window.vpAsk("Is this device still running the bingo?\n\nThe game on this device may have been taken over by another device, or the night may have been closed. If another device is running the bingo now, tap Let go: nothing changes on the TV or the phones. If this is the device running it, tap Keep playing here.",
+      { yes:"Let go", no:"Keep playing here", focusNo:true, id:"vpStillOurs" }).then(function(go){
+      if(Date.now()-at<END_BOUNCE_MS){ askStillOurs(id); return; }   // it came up under a tap meant for something else
+      G._oursAsk=false;
+      if(go && G.status==="running" && G.drawId===id && !G.won){ leaveDeadGame(); return; }
+      G.oursKept=id; saveGame(); renderConsole(); syncNextBtn();
+      if(subscribed){ reassertToTv(); if(gameOpenHere()) send({ t:"rollcall" }); }   // asked and answered
     });
   }
   function leaveDeadGame(){
@@ -2379,7 +2397,7 @@
     endArmReset();
     saveGame(); renderConsole(); syncNextBtn();
     if(window.VP_ONETAB) VP_ONETAB.release(oneTabKey());
-    hostError("This bingo game is over: another device has taken over, or the night was closed. This device has let go of the TV and the phones.", "gone");
+    hostError("This device has let go of the bingo. Nothing changed on the TV or the phones. To run the bingo from here again, tap Open lobby.", "gone");
   }
   function restoreGame(code){
     try{
@@ -2468,7 +2486,7 @@
       /* The server draw this game is riding. A save from before 8 Sep 2026 has none, and a game
          with no server draw is a tablet-called game: there is nothing to ask and nothing to
          record to, so it finishes the way it started. */
-      G.drawId=s.drawId||null;
+      G.drawId=s.drawId||null; G.oursKept=s.oursKept||null;
       G.drawMode=(s.drawMode==="server" && G.drawId) ? "server" : "local";
       G.dealMode=(s.dealMode==="tablet") ? "tablet" : "server"; G.dealWhy=s.dealWhy||"";
       G.claimLog=Array.isArray(s.claimLog)?s.claimLog:[];
@@ -4266,10 +4284,10 @@
   /* The same for the claim-waiting arming ("Tap again to end without checking", endGame below; touch run 2, 28 Dec 2026): Play on or
      Confirm winner in between took the claim away and the label stayed, armed, for up to 15 s. */
   function endArmOther(e){
-    if(!G._endArmed && !G._endAsked) return;
+    if(!G._endArmed && !G._endAsked && !G._endWait) return;
     var t=e && e.target;
     if(t && t.closest && t.closest("#endGameBtn")) return;
-    G._endAsked=0;
+    G._endAsked=0; G._endWait=0;   // and calls off a second tap that is waiting for the server (review 29 Dec 2026, SHOULD 1)
     endArmReset();
   }
   document.addEventListener("click", endArmOther, true);
@@ -4278,7 +4296,11 @@
     if(G._endWait && now-G._endWait<OURS_ASK_MS) return;   // the second tap is waiting for the server's word
     /* THE FIRST TAP ASKS whether this is still the room's game (audit B9), so the answer is in before the second. */
     if(!G._endArmed && !G._endAsked) ifStillOurs(function(){});
-    if(G.claims && G.claims.length && !G.won){ if(G._endAsked) endIfOurs(); else endGame(); return; }
+    if(G.claims && G.claims.length && !G.won){
+      if(!G._endAsked){ endGame(); return; }
+      if(now-G._endAsked<END_BOUNCE_MS) return;   // a double tap is one tap, by when the FINGER tapped: endGame() looks after the answer (review 29 Dec 2026, MUST 2)
+      endIfOurs(); return;
+    }
     if(!G._endArmed || (now-G._endArmed)>END_ARM_MS){
       G._endArmed=now;
       var b=$("endGameBtn"); if(b) b.textContent="Tap again to end game";
@@ -4290,7 +4312,15 @@
     endArmReset();
     endIfOurs();
   }
-  function endIfOurs(){ G._endWait=Date.now(); ifStillOurs(function(){ G._endWait=0; endGame(); }, END_ARM_MS); }
+  function endIfOurs(){
+    var n=Date.now(), b=$("endGameBtn");
+    G._endWait=n; clearTimeout(G._endBtnT);
+    if(b) b.textContent="Ending...";
+    ifStillOurs(function(){
+      if(G._endWait!==n) return;   // another tap called it off
+      G._endWait=0; endArmReset(); endGame();
+    }, END_ARM_MS);
+  }
   function endGame(){
     if(G.undo) undoNewGame(true);   // a new game with nothing called never happened: end the last real one
     /* A CONFIRMED WINNER MUST NOT BE LOST BY ENDING THE NIGHT.
