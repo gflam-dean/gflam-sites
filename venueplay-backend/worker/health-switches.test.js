@@ -53,7 +53,7 @@ function health(e) {
   return worker.fetch({ method: 'GET', url: 'https://api.venueplay.com.au/health', headers: { get: function () { return null; } } }, e);
 }
 function keys(o) { return Object.keys(o || {}).sort().join(','); }
-var SWITCH_KEYS = 'cancel_confirm_email,closed_dates,offer_start,sms_hook_binding,turnstile_secret,video_slides,whats_new';   // video_slides (15 Dec 2026, R7): one word, never an id   // + the two Tue 15 switches (trial-merge 5h)
+var SWITCH_KEYS = 'cancel_confirm_email,closed_dates,monthly_email,offer_start,sms_hook_binding,turnstile_secret,video_slides,whats_new';   // monthly_email (28 Dec 2026, row 677)   // video_slides (15 Dec 2026, R7): one word, never an id   // + the two Tue 15 switches (trial-merge 5h)
 var VIDEO_WORDS = ['no_bucket', 'off', 'pilot', 'on'];
 function onlyBooleans(s) { return !!s && keys(s) === SWITCH_KEYS && Object.keys(s).every(function (k) { return k === 'video_slides' ? VIDEO_WORDS.indexOf(s[k]) >= 0 : (s[k] === true || s[k] === false); }); }
 
@@ -113,6 +113,11 @@ function onlyBooleans(s) { return !!s && keys(s) === SWITCH_KEYS && Object.keys(
   ok('CANCEL_CONFIRM_EMAIL on alone: cancel_confirm_email on, whats_new off', b.switches.cancel_confirm_email === true && b.switches.whats_new === false, JSON.stringify(b.switches));
   r = await health(env({ CANCEL_CONFIRM_EMAIL: 'yes' })); b = JSON.parse(r.body);
   ok("CANCEL_CONFIRM_EMAIL 'yes': off, true/false only", b.switches.cancel_confirm_email === false && onlyBooleans(b.switches), JSON.stringify(b.switches));
+  /* 28 Dec 2026 (Jobs row 677): MONTHLY_EMAIL, exactly '1' (vpmeOn), alone; 'on' is off; never the setting's name. */
+  r = await health(env({ MONTHLY_EMAIL: '1' })); b = JSON.parse(r.body);
+  ok("MONTHLY_EMAIL '1' alone: monthly_email on, whats_new and cancel_confirm_email off, no setting name", b.switches.monthly_email === true && b.switches.whats_new === false && b.switches.cancel_confirm_email === false && r.body.indexOf('MONTHLY_EMAIL') < 0, r.body);
+  r = await health(env({ MONTHLY_EMAIL: 'on' })); b = JSON.parse(r.body);
+  ok("MONTHLY_EMAIL 'on' (not exactly 1): off, true/false only", b.switches.monthly_email === false && onlyBooleans(b.switches), JSON.stringify(b.switches));
 
   /* ---- 4. a vital secret missing: the 503 and its words are unchanged, the switches still answer ---- */
   var e = env(ALL_ON); delete e.STRIPE_SECRET_KEY; delete e.RESEND_API_KEY;

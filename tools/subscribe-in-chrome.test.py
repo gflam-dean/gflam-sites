@@ -20,12 +20,21 @@ HQ's /admin/subscribers answered by the REAL venueplay-api-FULL.js in jsc, and:
   5. switch ON: one email from See a night's form, rendered in Chrome and looked at (screenshot)
   6. before migration 134: the form tells the person to email hello@, never a dead button
   7. HQ > Subscribers as an owner admin: the rows, held shown as held, a match, counts, Export CSV
+  8. HQ > Subscribers, the monthly email card (Jobs row 677, review 28 Dec SHOULD 2), at 390 px and 1280 px, from the
+     real Worker: switched off with nothing written, a draft with the switch on, sending with one refused and two maybe
+     sent, and the maybe sent list opened: the card inside the page, nothing past its edge, every button at least 44 px
+     tall and none overlapping, the subject and the textarea inside the card; the Preview, and the email itself laid out
+     in a 320 px mail-like frame: nothing wider than the frame, every foot line inside it, the ABN and hello@ lines there.
+     Review 28 Dec delta: the claims belong to people on the list (the counts add up); a tick for each maybe sent address,
+     and unticking one settles only the ticked one; the Preview's own words measured in a copy of the frame at its width
+     (the sandboxed frame cannot be read), and the phone Preview shot taken at device scale 1 (a sandbox="" frame paints
+     only its top left at scale 2)
 
 Touches no git and no remote. Screenshots with --shots DIR (default names vp-subscribers-31oct-*.png).
 
     python3 tools/subscribe-in-chrome.test.py [--shots DIR]
 """
-import argparse, base64, json, os, re, sys, time
+import argparse, base64, calendar, json, os, re, sys, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'browser-rig'))
@@ -349,12 +358,212 @@ try:
     S.js(sid, 'document.getElementById("paneSubscribers").scrollIntoView({block:"start",behavior:"instant"});true')
     shot(S, sid, 'hq-phone')
     S.close_tab(tid)
+
+    print('\n8. HQ > SUBSCRIBERS: THE MONTHLY EMAIL CARD, AT PHONE AND DESKTOP WIDTH')
+    # A fixed day for the Worker (Wed 25 Nov 2026, 12:00 Brisbane), so "this month" is 2026-11 whatever day this runs.
+    S.W._send({'ask': 'now', 'ms': calendar.timegm((2026, 11, 25, 2, 0, 0)) * 1000})
+    MON, OLD = '2026-11', '2026-11-24T00:00:00.000Z'
+    DRAFT = {'id': 'me1', 'month': MON, 'subject': 'What is new at venueplay this month', 'status': 'draft', 'saved_by': 'Dean', 'saved_at': OLD, 'sent_count': 0,
+             'body': 'Hi there,\n\nMusical bingo now has a Christmas list, and trivia has a new summer pack for the long weekends.\nTry it this week.\n\nSee you soon'}
+    SENDING = dict(DRAFT, status='sending', approved_by='Dean', approved_at=OLD, sent_count=1)
+    CLAIMS = [{'id': 'c1', 'month': MON, 'email': 'ok1@pub.com.au', 'accepted': True, 'created_at': OLD, 'sent_at': OLD},
+              {'id': 'c2', 'month': MON, 'email': 'no1@pub.com.au', 'accepted': False, 'created_at': OLD, 'sent_at': OLD},
+              {'id': 'c3', 'month': MON, 'email': 'maybe1@pub.com.au', 'accepted': None, 'created_at': OLD},
+              {'id': 'c4', 'month': MON, 'email': 'maybe.two@the-long-name-hotel-and-bowls-club.com.au', 'accepted': None, 'created_at': OLD}]
+    # The four claimed are on the list too (review 28 Dec delta, NIT 3): "Goes to N people (M not sent yet)" adds up.
+    S.W.seed('vp_subscribers', [dict(x) for x in subs(S)] + [
+        {'id': 'me-s%d' % i, 'email': c['email'], 'venue_name': 'The Pub', 'status': 'active', 'source': 'home', 'consent_at': OLD, 'created_at': OLD,
+         'consent_version': 'vps-1', 'consent_text': CONSENT} for i, c in enumerate(CLAIMS)])
+    CARD = r'''(function(){ var c=document.getElementById("vpmeCard"); if(!c) return JSON.stringify({card:false,errs:window.__errs||[]});
+      function R(el){var r=el.getBoundingClientRect();return {l:r.left,r:r.right,t:r.top,b:r.bottom,w:r.width,h:r.height};}
+      var cr=R(c), bs=[].filter.call(c.querySelectorAll("button"),function(b){return b.getClientRects().length>0;}).map(function(b){var x=R(b);x.id=b.id;return x;});
+      var over=[];for(var i=0;i<bs.length;i++)for(var k=i+1;k<bs.length;k++){var a=bs[i],b=bs[k];if(a.l<b.r-0.5&&b.l<a.r-0.5&&a.t<b.b-0.5&&b.t<a.b-0.5)over.push([a.id,b.id]);}
+      var wide=[].filter.call(c.querySelectorAll("*"),function(e){var r=e.getBoundingClientRect();return r.width>0&&(r.right>cr.r+0.5||r.left<cr.l-0.5);}).map(function(e){return e.id||e.tagName;});
+      var ta=document.getElementById("vpmeText"), su=document.getElementById("vpmeSubject"), fr=document.getElementById("vpmeFrame");
+      return JSON.stringify({card:true,vw:innerWidth,sw:document.documentElement.scrollWidth,c:cr,btns:bs,over:over,wide:wide.slice(0,6),ta:ta?R(ta):null,su:su?R(su):null,fr:fr?R(fr):null,
+        state:document.getElementById("vpmeState")?document.getElementById("vpmeState").getAttribute("data-vpme-state"):"",text:c.innerText,errs:window.__errs||[]});})()'''
+
+    def hq_card(w, h, mob):
+        tid, sid = S.B.open_tab('about:blank')
+        S.B.call('Page.enable', {}, session=sid)
+        S.B.call('Emulation.setDeviceMetricsOverride', {'width': w, 'height': h, 'deviceScaleFactor': 2 if mob else 1, 'mobile': mob}, session=sid)
+        S.B.call('Page.navigate', {'url': S.base + '/app/hq.html?as=admin'}, session=sid)
+        S.until(sid, '(function(){var b=document.getElementById("vpsTab");return !!b && !b.hidden;})()', 25)
+        S.js(sid, 'document.getElementById("vpsTab").click();true')
+        S.until(sid, '!!document.getElementById("vpmeCard") && !!document.getElementById("vpsRows")', 15)
+        time.sleep(0.4)
+        return tid, sid
+
+    # THE STICKY BAR NEVER COVERS THE TOP OF A SHOT (review 28 Dec round 3, NIT 1): after scrolling the box to the top, the
+    # page goes back by the height of whatever stays stuck at the top, plus a gap, and the box's first line must then be the
+    # thing painted there (elementFromPoint), not the bar.
+    UNDER_BAR = r'''(function(id){var el=document.getElementById(id);el.scrollIntoView({block:"start",behavior:"instant"});
+      var bar=0;[].forEach.call(document.querySelectorAll("body *"),function(e){var p=getComputedStyle(e).position;if(p!=="sticky"&&p!=="fixed")return;
+        var r=e.getBoundingClientRect();if(r.top<=1&&r.bottom>0&&r.width>innerWidth/2)bar=Math.max(bar,r.bottom);});
+      if(bar)window.scrollBy(0,-(bar+12));var r=el.getBoundingClientRect(),hit=document.elementFromPoint(r.left+Math.min(40,r.width/2),r.top+6);
+      return JSON.stringify({bar:bar,top:r.top,seen:!!hit&&(el===hit||el.contains(hit))});})(%s)'''
+
+    def look(sid, tag, words, want, never, name, top='vpmeCard'):
+        U = j(S.js(sid, UNDER_BAR % json.dumps(top)))
+        time.sleep(0.3)
+        if top != 'vpmeCard':
+            ok('%s: the first line of #%s is in the shot, below the sticky bar, not under it' % (tag, top), U.get('seen') is True and U.get('top', -1) >= U.get('bar', 0), U)
+        C = j(S.js(sid, CARD))
+        text, btns = C.get('text') or '', C.get('btns') or []
+        ids = [b.get('id') for b in btns]
+        ok('%s: the card says %s' % (tag, ', '.join('"%s"' % x for x in words)), C.get('card') and all(x in text for x in words), text[:500])
+        cb = C.get('c') or {}
+        ok('%s: inside the page, nothing in the card past its edge, and nothing scrolls sideways' % tag,
+           cb and cb['l'] >= 0 and cb['r'] <= C['vw'] + 0.5 and C['sw'] <= C['vw'] and not C.get('wide'), [cb, C.get('vw'), C.get('sw'), C.get('wide')])
+        ok('%s: the buttons are %s (and never %s), every one at least 44 px tall, none overlapping' % (tag, '/'.join(want), '/'.join(never) or 'nothing else'),
+           all(x in ids for x in want) and not [x for x in never if x in ids] and btns and all(b['h'] >= 44 - 0.5 and b['r'] <= cb['r'] + 0.5 for b in btns) and not C.get('over'),
+           [[b.get('id'), round(b['h'], 1)] for b in btns] + [C.get('over')])
+        ta, su = C.get('ta') or {}, C.get('su') or {}
+        ok('%s: the subject box and the textarea fit inside the card, the textarea a usable size' % tag,
+           ta and su and ta['l'] >= cb['l'] and ta['r'] <= cb['r'] + 0.5 and su['r'] <= cb['r'] + 0.5 and ta['w'] >= cb['w'] * 0.7 and ta['h'] >= 120, [cb, su, ta])
+        ok('%s: no script error' % tag, not C.get('errs'), C.get('errs'))
+        shot(S, sid, 'monthly-card-' + name)
+        return C
+
+    STATES = (('switched off, nothing written', {'MONTHLY_EMAIL': ''}, [], [], ['Not written yet', 'Switched off', 'MONTHLY_EMAIL'], ['vpmeSave', 'vpmePreview'], ['vpmeSend', 'vpmeTest', 'vpmeRetry', 'vpmeMaybe'], 'off'),
+              ('a draft, switched on', {'MONTHLY_EMAIL': '1'}, [DRAFT], [], ['Draft saved', 'Goes to'], ['vpmeSave', 'vpmePreview', 'vpmeTest', 'vpmeSend'], ['vpmeRetry', 'vpmeMaybe'], 'draft'),
+              ('sending, one refused, two maybe sent', {'MONTHLY_EMAIL': '1'}, [SENDING], CLAIMS, ['Sending', '1 did not go', "2 maybe sent: check Resend's log for these before the month ends"],
+               ['vpmePreview', 'vpmeRetry', 'vpmeMaybe', 'vpmeSend'], ['vpmeSave'], 'sending'))
+    for w, h, mob in ((390, 844, True), (1280, 1000, False)):
+        wn = 'phone' if mob else 'desktop'
+        for label, env, drafts, claims, words, want, never, name in STATES:
+            S.W.env(**env)
+            S.W.seed('vp_monthly_emails', [dict(x) for x in drafts])
+            S.W.seed('vp_monthly_email_sends', [dict(x) for x in claims])
+            tid, sid = hq_card(w, h, mob)
+            C0 = look(sid, '%s at %d px' % (label, w), words, want, never, '%s-%s' % (name, wn))
+            if name == 'sending':
+                cnt = j(S.js(sid, 'JSON.stringify({n:(document.getElementById("vpmeCount")||{getAttribute:function(){return "";}}).getAttribute("data-vpme-count"),t:(document.getElementById("vpmeCount")||{}).textContent||""})'))
+                m = re.search(r'Goes to (\d+) people \((\d+) not sent yet\)\.', cnt.get('t') or '')
+                ok('sending at %d px: the four claimed are people on the list, so the counts add up (people less not sent yet is 4), and the count ends its sentence' % w,
+                   m and int(m.group(1)) - int(m.group(2)) == len(CLAIMS) and str(m.group(1)) == str(cnt.get('n')) and 'Carry on sending (%s left)' % m.group(2) in (C0.get('text') or ''), [cnt, (C0.get('text') or '')[:400]])
+            if name == 'sending':
+                SENT0 = len(S.W.sent())   # the phone pass sends one again (below): only what this width sends counts here
+                S.js(sid, 'document.getElementById("vpmeMaybe").click();true')
+                S.until(sid, '!!document.getElementById("vpmeMaybeList")', 10)
+                look(sid, 'the maybe sent list opened at %d px' % w, ['maybe1@pub.com.au', 'maybe.two@the-long-name-hotel-and-bowls-club.com.au', "Resend's log", 'gets it twice'],
+                     ['vpmeMaybeSent', 'vpmeMaybeAgain', 'vpmeRetry', 'vpmeSend'], ['vpmeMaybe'], 'maybe-list-%s' % wn, top='vpmeMaybeBox')
+                ok('the maybe sent list at %d px: nothing was changed or sent by showing it' % w,
+                   [x.get('accepted') for x in sorted(S.W.table('vp_monthly_email_sends') or [], key=lambda x: x.get('id'))] == [True, False, None, None]
+                   and not [x for x in S.W.sent()[SENT0:] if 'maybe' in str(x.get('to'))], S.W.table('vp_monthly_email_sends'))
+                # A MIXED LIST (review 28 Dec delta, SHOULD B): a tick for each address, all ticked; untick one, and only the
+                # ticked one is settled.
+                T = j(S.js(sid, '(function(){var c=document.getElementById("vpmeCard").getBoundingClientRect();return JSON.stringify([].map.call(document.querySelectorAll("#vpmeMaybeList li"),function(li){'
+                                'var l=li.querySelector("label"),x=li.querySelector("input.vpmeTick"),r=l.getBoundingClientRect(),b=x.getBoundingClientRect();'
+                                'return {e:x.getAttribute("data-vpme-email"),on:x.checked,h:r.height,l:r.left,r:r.right,bl:b.left,br:b.right,cl:c.left,cr:c.right};}));})()'))
+                T = T if isinstance(T, list) else []
+                ok('the maybe sent list at %d px: a tick for each address, all ticked to start, each row at least 44 px tall and inside the card' % w,
+                   [t.get('e') for t in T] == ['maybe.two@the-long-name-hotel-and-bowls-club.com.au', 'maybe1@pub.com.au'] and all(t['on'] for t in T)
+                   and all(t['h'] >= 44 - 0.5 and t['l'] >= t['cl'] - 0.5 and t['r'] <= t['cr'] + 0.5 and t['bl'] >= t['cl'] for t in T), T)
+                S.js(sid, 'window.confirm=function(){return true;};document.querySelector(\'input.vpmeTick[data-vpme-email="maybe.two@the-long-name-hotel-and-bowls-club.com.au"]\').click();true')
+                one = S.until(sid, '(document.getElementById("vpmeMaybeSent")||{}).textContent||""', 5)
+                again = S.js(sid, '(document.getElementById("vpmeMaybeAgain")||{}).textContent||""')
+                S.js(sid, 'document.getElementById("vpmeMaybeSent").click();true')
+                S.until(sid, '/^(Marked as sent\\.|1 marked as sent\\.)$/.test((document.getElementById("vpmeMsg")||{}).textContent||"") && /^1 maybe sent/.test((document.getElementById("vpmeUnknown")||{}).textContent||"")', 10)
+                after = S.js(sid, '(document.getElementById("vpmeCard")||{}).innerText||""')
+                cl = dict((x.get('email'), x.get('accepted')) for x in (S.W.table('vp_monthly_email_sends') or []))
+                ok('unticking one at %d px: the buttons say 1, and "mark these 1 as sent" marks only the ticked one, sends nothing, and the card shows 1 maybe sent' % w,
+                   one == 'I checked: mark these 1 as sent' and again == 'I checked: send these 1 again' and cl.get('maybe1@pub.com.au') is True
+                   and cl.get('maybe.two@the-long-name-hotel-and-bowls-club.com.au') is None and not [x for x in S.W.sent()[SENT0:] if 'maybe' in str(x.get('to'))]
+                   and isinstance(after, str) and '1 maybe sent' in after, [one, again, cl, (after or '')[:300] if isinstance(after, str) else after])
+            if name == 'sending':
+                # "SEND THESE N AGAIN" POSTS ONLY THE TICKED ONES (review 28 Dec round 3, SHOULD 4): the two maybe sent again,
+                # one unticked, "send these 1 again" pressed: the request body names only the ticked address, and only that
+                # one is sent. The page's own fetch is watched, so a handler posting every address is caught at the source.
+                S.W.seed('vp_monthly_emails', [dict(SENDING)])
+                S.W.seed('vp_monthly_email_sends', [dict(x) for x in CLAIMS])
+                S.close_tab(tid)
+                tid, sid = hq_card(w, h, mob)
+                S.js(sid, 'window.__mePosts=[];(function(f){window.fetch=function(u,o){try{if(/monthly-email/.test(String(u))&&o&&o.body)window.__mePosts.push(JSON.parse(o.body));}catch(e){}return f.apply(this,arguments);};})(window.fetch);'
+                          'window.confirm=function(){return true;};document.getElementById("vpmeMaybe").click();true')
+                S.until(sid, '!!document.querySelector(\'input.vpmeTick[data-vpme-email="maybe.two@the-long-name-hotel-and-bowls-club.com.au"]\')', 10)
+                S.js(sid, 'document.querySelector(\'input.vpmeTick[data-vpme-email="maybe.two@the-long-name-hotel-and-bowls-club.com.au"]\').click();true')
+                again1 = S.until(sid, '(document.getElementById("vpmeMaybeAgain")||{}).textContent||""', 5)
+                n0 = len(S.W.sent())
+                S.js(sid, 'document.getElementById("vpmeMaybeAgain").click();true')
+                S.until(sid, '/Sent again to 1\\./.test((document.getElementById("vpmeMsg")||{}).textContent||"")', 15)
+                posts = S.js(sid, 'JSON.stringify(window.__mePosts.filter(function(b){return b.action==="maybe_again";}))')
+                posts = json.loads(posts) if isinstance(posts, str) else []
+                got = [str((x.get('to') or [''])[0] if isinstance(x.get('to'), list) else x.get('to')) for x in S.W.sent()[n0:]]
+                cl = dict((x.get('email'), x.get('accepted')) for x in (S.W.table('vp_monthly_email_sends') or []))
+                msg = S.js(sid, '(document.getElementById("vpmeMsg")||{}).textContent||""')
+                ok('unticking one at %d px: "send these 1 again" posts ONLY the ticked address (one maybe_again press), only it is sent, and the unticked one stays maybe sent' % w,
+                   again1 == 'I checked: send these 1 again' and len(posts) == 1 and posts[0].get('emails') == ['maybe1@pub.com.au'] and posts[0].get('confirm') is True
+                   and got == ['maybe1@pub.com.au'] and cl.get('maybe.two@the-long-name-hotel-and-bowls-club.com.au') is None and cl.get('maybe1@pub.com.au') is True,
+                   [again1, posts, got, cl, msg])
+            if name == 'draft':
+                # The preview the Worker builds names the logo on venueplay.com.au, which a test browser must never reach: the
+                # same preview is asked for here (as the Preview button asks it), its logo pointed at this checkout, and the
+                # card redrawn with it.
+                PREVIEW = S.js(sid, ('(async function(){var s=(await VP.getClient().auth.getSession()).data.session;'
+                                     'var r=await fetch("/__api/admin/monthly-email",{method:"POST",headers:{"Content-Type":"application/json",Authorization:"Bearer "+s.access_token},'
+                                     'body:JSON.stringify({action:"preview"})});var b=await r.json().catch(function(){return {};});return b.html||"";})()'), wait=True)
+                LOCAL = (PREVIEW if isinstance(PREVIEW, str) else '').replace('https://venueplay.com.au/logos/', S.base + '/logos/')
+                S.js(sid, 'window.VPSubscribers._t.S.mePreview=%s;window.VPSubscribers.load();true' % json.dumps(LOCAL))
+                S.until(sid, '!!document.getElementById("vpmeFrame") && (window.VPSubscribers._t.S.mePreview||"").length > 500', 15)
+                time.sleep(0.8)
+                C = j(S.js(sid, CARD))
+                fr, cb = C.get('fr') or {}, C.get('c') or {}
+                ok('the Preview at %d px: the email shows in its frame inside the card, and nothing scrolls sideways' % w,
+                   fr and fr['l'] >= cb['l'] and fr['r'] <= cb['r'] + 0.5 and fr['h'] >= 300 and C['sw'] <= C['vw'] and not C.get('wide'), [fr, cb, C.get('sw'), C.get('wide')])
+                # THE PREVIEW'S OWN WORDS (review 28 Dec delta, SHOULD C): sandbox="" keeps the frame's document out of reach, so
+                # the same srcdoc is laid out in a plain copy at the frame's inner width and measured there.
+                M = j(S.js(sid, ('(async function(){var f=document.getElementById("vpmeFrame"),wd=f.clientWidth,c=document.createElement("iframe");'
+                                 'c.style.cssText="position:fixed;left:0;top:0;border:0;visibility:hidden;height:600px;width:"+wd+"px";document.body.appendChild(c);'
+                                 'await new Promise(function(r){c.onload=r;c.srcdoc=window.VPSubscribers._t.S.mePreview;});'
+                                 'var d=c.contentDocument;await new Promise(function(r){var n=0;(function w(){if(n++>40||[].every.call(d.images,function(i){return i.complete;}))r();else setTimeout(w,100);})();});'
+                                 'var o={fw:wd,sw:d.documentElement.scrollWidth,text:d.body.innerText,imgs:d.images.length,logo:[].every.call(d.images,function(i){return i.naturalWidth>0;}),'
+                                 'feet:[].map.call(d.querySelectorAll(\'[data-vp-foot="line"],[data-vp-foot="why"]\'),function(x){var r=x.getBoundingClientRect();return {l:r.left,r:r.right};}),'
+                                 'wide:[].filter.call(d.body.querySelectorAll("*"),function(e){var r=e.getBoundingClientRect();return r.width>0&&(r.right>wd+0.5||r.left<-0.5);}).length};'
+                                 'c.remove();return JSON.stringify(o);})()'), wait=True))
+                mt = M.get('text') or ''
+                ok('the Preview at %d px, measured in a plain copy at the frame\'s width (%s px): nothing wider than the frame, every foot line inside, the logo loads, the words and the ABN there' % (w, M.get('fw')),
+                   M.get('fw') and M.get('sw', 9999) <= M['fw'] and not M.get('wide') and M.get('feet') and all(f['l'] >= -0.5 and f['r'] <= M['fw'] + 0.5 for f in M['feet'])
+                   and M.get('imgs') and M.get('logo') and 'Musical bingo now has a Christmas list' in mt and 'See you soon' in mt and 'venueplay, ABN 35 679 383 049' in mt and 'Unsubscribe' in mt,
+                   dict((k, v) for k, v in M.items() if k != 'text'))
+                if mob:
+                    # A sandbox="" frame paints only its top left in a screenshot at device scale 2, so the picture is taken at 1.
+                    S.B.call('Emulation.setDeviceMetricsOverride', {'width': w, 'height': h, 'deviceScaleFactor': 1, 'mobile': True}, session=sid)
+                    time.sleep(0.6)
+                S.js(sid, 'document.getElementById("vpmeFrame").scrollIntoView({block:"start",behavior:"instant"});true')
+                time.sleep(0.4)
+                shot(S, sid, 'monthly-preview-%s' % wn)
+            S.close_tab(tid)
+    # THE EMAIL ITSELF IN A 320 px MAIL-LIKE FRAME (the narrowest phone a mail app shows it on).
+    html = (PREVIEW if isinstance(PREVIEW, str) else '').replace('https://venueplay.com.au/logos/', S.base + '/logos/')
+    etid, esid = S.B.open_tab('about:blank')
+    S.B.call('Page.enable', {}, session=esid)
+    S.B.call('Emulation.setDeviceMetricsOverride', {'width': 320, 'height': 900, 'deviceScaleFactor': 2, 'mobile': True}, session=esid)
+    S.B.call('Page.navigate', {'url': S.base + '/robots.txt'}, session=esid)
+    S.until(esid, 'document.readyState==="complete"', 10)
+    S.js(esid, 'document.open();document.write(%s);document.close();true' % json.dumps(html))
+    S.until(esid, '[].every.call(document.images,function(i){return i.complete;}) && document.images.length>0', 10)
+    time.sleep(0.4)
+    E = j(S.js(esid, 'JSON.stringify({vw:innerWidth,sw:document.documentElement.scrollWidth,text:document.body.innerText,logo:[].every.call(document.images,function(i){return i.naturalWidth>0;}),'
+                     'feet:[].map.call(document.querySelectorAll(\'[data-vp-foot="line"],[data-vp-foot="why"]\'),function(x){var r=x.getBoundingClientRect();return {l:r.left,r:r.right,t:(x.textContent||"").slice(0,50)};})})'))
+    t, feet = E.get('text', ''), E.get('feet') or []
+    ok('the monthly email in a 320 px mail-like frame: nothing scrolls sideways, the logo shows (and nothing in it loads from venueplay.com.au)',
+       not re.search(r'(src|srcset)="https://(www\.)?venueplay\.com\.au', html) and html and E.get('sw', 9999) <= E.get('vw', 0) == 320 and E.get('logo'), [E.get('sw'), E.get('vw'), E.get('logo')])
+    ok('at 320 px every foot line wraps inside the frame (none runs off it), and the ABN, the site and hello@ lines are there',
+       feet and all(f['l'] >= 0 and f['r'] <= 320 + 0.5 for f in feet) and 'venueplay, ABN 35 679 383 049' in t and 'Questions? Reply to this email' in t and 'or write to hello@venueplay.com.au' in t
+       and 'Unsubscribe' in t, feet)
+    ok('it reads: the words as written, signed for an address the HQ login owns, no long dash, no Gflam',
+       'Musical bingo now has a Christmas list' in t and 'See you soon' in t and '\u2014' not in t and 'gflam' not in t.lower(), t[:600])
+    shot(S, esid, 'monthly-email-320', full=True)
+    S.close_tab(etid)
+    S.W._send({'ask': 'now', 'ms': None})
+    S.W.env(MONTHLY_EMAIL='')
 finally:
     S.close()
 
 total = PASS[0] + FAIL[0]
 print('')
-EXPECTED = 122
+EXPECTED = 122 + 59   # round 3: +4 (the maybe box look and the send again post, at 2 widths each); the ledger says 181
 if total != EXPECTED:
     print('EXPECTED %d checks and ran %d.' % (EXPECTED, total))
     sys.exit(1)

@@ -10,6 +10,7 @@ login, no POST, nothing written. Exit 0 = every switch as planned, 1 = a FAIL li
 
 WHAT /health SAYS (true/false only, never a value; the sms caps mode is the word the hook acts on; video slides one word):
   venueplay-api   switches: { offer_start, sms_hook_binding, turnstile_secret, closed_dates, whats_new, cancel_confirm_email,
+                              monthly_email (28 Dec 2026),
                               video_slides: 'no_bucket' | 'off' | 'pilot' | 'on' }   (15 Dec 2026; never the venue ids)
   venueplay-sms   caps: 'on' | 'watch' | 'off',  caps_store: true | false
   venueplay-game  switches: { lapsed_screens }
@@ -52,7 +53,7 @@ VIDEO_WORDS = ('no_bucket', 'off', 'pilot', 'on')
 # against this, so a new switch on /health is red here until it is named here AND given an expectation.
 KNOWN = {
     'venueplay-api': {'offer_start': 'bool', 'sms_hook_binding': 'bool', 'turnstile_secret': 'bool', 'closed_dates': 'bool',
-                      'whats_new': 'bool', 'cancel_confirm_email': 'bool', 'video_slides': 'video'},
+                      'whats_new': 'bool', 'cancel_confirm_email': 'bool', 'monthly_email': 'bool', 'video_slides': 'video'},
     'venueplay-sms': {'caps': 'mode', 'caps_store': 'bool'},
     'venueplay-game': {'lapsed_screens': 'bool'},
 }

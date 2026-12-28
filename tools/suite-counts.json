@@ -292,7 +292,7 @@
   "counted_by": "lines"
  },
  "tools/email-footer-in-chrome.test.py": {
-  "checks": 407,
+  "checks": 431,
   "counted_by": "lines"
  },
  "tools/feedback-followup-in-chrome.test.py": {
@@ -340,7 +340,7 @@
   "counted_by": "lines"
  },
  "tools/health-switches.test.py": {
-  "checks": 83,
+  "checks": 84,
   "counted_by": "lines"
  },
  "tools/help-alerts-in-chrome.test.py": {
@@ -872,7 +872,7 @@
   "counted_by": "lines"
  },
  "tools/subscribe-in-chrome.test.py": {
-  "checks": 122,
+  "checks": 181,
   "counted_by": "lines"
  },
  "tools/suite-queue.test.py": {
@@ -2384,7 +2384,7 @@
   "counted_by": "lines"
  },
  "tools/test-vp-subscribers.js": {
-  "checks": 117,
+  "checks": 239,
   "counted_by": "lines"
  },
  "tools/test-vp-tonight.js": {
@@ -2856,7 +2856,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/health-switches.test.js": {
-  "checks": 31,
+  "checks": 33,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/health.test.js": {
