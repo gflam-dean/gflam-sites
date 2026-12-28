@@ -710,6 +710,7 @@
   "tickets from every form, rate limits, HQ-only reads, the report, email in, phone alerts",
   "token-refusal.test.js",
   "touring-api.test.js",
+  "tap-sizes-in-chrome.test.py",
   "touring-cards.test.py",
   "touring-lock.test.py",
   "touring-manage.test.py",

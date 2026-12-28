@@ -69,9 +69,9 @@
   .cerr{color:var(--roll);font-size:12.5px;min-height:18px;margin-top:8px}
 
   select,input[type=text],input[type=number]{width:100%;background:var(--ink-3);border:1px solid var(--line);color:var(--text);border-radius:10px;
-    padding:10px 12px;font-family:'Manrope',sans-serif;font-size:14px;outline:none;transition:.15s}
+    padding:10px 12px;font-family:'Manrope',sans-serif;font-size:14px;outline:none;transition:.15s;min-height:44px}   /* every box and drop-down is a 44 px tap target (touch run 27 Dec 2026, Jobs row 886; tools/tap-sizes-in-chrome.test.py) */
   select:focus,input:focus{border-color:var(--pink);box-shadow:0 0 0 3px rgba(255,31,142,.15)}
-  select{cursor:pointer;-webkit-appearance:none;appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 18px) 17px,calc(100% - 13px) 17px;background-size:5px 5px;background-repeat:no-repeat}
+  select{cursor:pointer;-webkit-appearance:none;appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);background-position:calc(100% - 18px) 18px,calc(100% - 13px) 18px;background-size:5px 5px;background-repeat:no-repeat}
 
   .btn{border:none;border-radius:10px;min-height:44px;padding:11px 15px;font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:13.5px;cursor:pointer;transition:.15s;letter-spacing:.01em}
   .btn.pink{background:var(--pink);color:#0A0A0B;box-shadow:0 8px 20px rgba(255,31,142,.3)}
@@ -97,7 +97,8 @@
   .seg button{flex:1;min-height:44px;padding:8px 4px;border:none;background:transparent;color:var(--muted);border-radius:8px;font-family:'Hanken Grotesk',sans-serif;font-weight:700;font-size:13px;cursor:pointer;transition:.15s}
   .seg button.on{background:var(--pink);color:#0A0A0B}
   .seg.mini{display:inline-flex;padding:3px;gap:3px;border-radius:9px}
-  .seg.mini button{flex:none;min-height:30px;padding:4px 12px;font-size:12.5px;border-radius:7px}
+  .seg.mini button{flex:none;min-height:30px;min-width:44px;padding:4px 12px;font-size:12.5px;border-radius:7px}   /* 44 px wide each way: the tap target is the button, 44 tall by the ::after below (Jobs row 886) */
+  @media (max-width:900px){ #doubleField .two{grid-template-columns:minmax(0,1fr)} #doubleField .two .seg{width:calc(50% - 6px)} }   /* the round drop-down gets the whole row, so "The last round" and "The last 20 questions" read in full on a phone; the switch stays the same half-size as the rows above it (Jobs row 886) */
   .seg.mini button{position:relative}.seg.mini button::after{content:"";position:absolute;left:0;right:0;top:-7px;bottom:-7px}   /* a 44 px tall tap target on the 30 px switch, the row stays compact (touch run 27 Dec 2026, item 5) */
 
   .stat{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}
