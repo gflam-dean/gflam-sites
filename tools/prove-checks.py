@@ -14049,7 +14049,9 @@ MUTATIONS = [
     ('test-caller-mode.js', 'venueplay/app/index.html', '    G.callerWin={ pattern:G.pattern||"one",', '    G.callerWin={ pattern:"one",', 'WINNER names One line whatever pattern the room is playing for'),
     ('test-caller-mode.js', 'venueplay/app/index.html', '    #bingoView.callermode .callergrid{gap:2px;margin:0 -10px}', '    #bingoView.callermode .callergrid{gap:4px;margin:0 -10px}', 'the numbers shrink under 34px on a 375px phone'),
     ('test-caller-mode.js', 'venueplay/app/index.html', '    var pp=$("playersPanel"); if(pp) pp.style.display = on ? "none" : "";', '    var pp=$("playersPanel");', 'the players panel tells a paper-book room to scan the QR'),
-    ('test-caller-mode.js', 'venueplay/app/index.html', '    #bingoView.callermode .callergrid .cg{min-height:34px;', '    #bingoView.callermode .callergrid .cg{min-height:30px;', 'a number on a phone can be shorter than a thumb'),
+    ('test-caller-mode.js', 'venueplay/app/index.html', '    #bingoView.callermode .callergrid .cg{min-height:44px;', '    #bingoView.callermode .callergrid .cg{min-height:30px;', 'a number on a phone can be shorter than a thumb'),
+    ('test-caller-mode.js', 'venueplay/app/index.html', 'width:100%;min-width:0;min-height:44px;display:flex;', 'width:100%;min-width:0;min-height:30px;display:flex;', 'row 891: a caller number is under the 44px tap height'),
+    ('test-caller-mode.js', 'venueplay/app/index.html', 'width:100%;min-width:0;min-height:44px;display:flex;', 'min-height:44px;display:flex;', 'row 891: the 44px height widens the cells and ten across runs off the phone'),
     # 21 Oct 2026, Dean's play test: WINNER names the pattern, the TV waits on BINGO? while the book is
     # checked, Confirm celebrates, and the host CHOOSES what next (tools/caller-winner-in-chrome.test.py).
     ('test-caller-mode.js', 'venueplay/app/index.html', '    callerSendWin();   // every TV: BINGO? One line, checking the book', '    send(callerWinMsg());', 'WINNER celebrates on the TV before anybody has checked the book'),
@@ -61907,6 +61909,9 @@ MUTATIONS = [
      'quiet:["vpAsk","vpTakeover"], follow:["playNextBtn","cancelLobbyBtn"] });',
      'quiet:["vpAsk","vpTakeover"], follow:["playNextBtn"] });',
      'musical: Close lobby is not guarded (double tap on Open the lobby here closes the lobby)'),
+    ('test-tapguard-bingo-musical.js', 'venueplay/app/index.html', '    if(G._endAsked && !G._endWait && !G.claims.length && typeof endArmReset==="function"){ G._endAsked=0; endArmReset(); }\n', '', 'row 892: the claim leaves with no tap and the button stays armed, so the next claim is dropped by one tap'),
+    ('test-tapguard-bingo-musical.js', 'venueplay/app/index.html', 'if(G._endAsked && !G._endWait && !G.claims.length &&', 'if(G._endAsked && !G.claims.length &&', 'row 892: a second tap already waiting for the server is relabelled under the host'),
+    ('test-tapguard-bingo-musical.js', 'venueplay/app/index.html', 'if(G._endAsked && !G._endWait && !G.claims.length &&', 'if(G._endAsked && !G._endWait &&', 'row 892: any redraw of the queue disarms, even with the claim still waiting'),
     ('test-tapguard-bingo-musical.js', 'venueplay/app/index.html',
      '  if(window.VPTapGuard) G.tapGuard=VPTapGuard.install(document, ["startBar","claimQueue","callerWinBar","callerWinBtn"], { moment:tapStep, quiet:["nextBtn","vpAsk","vpTakeover"], follow:["callerGrid","callerUndoBtn","cancelLobbyBtn","downloadRecordBtn"] });',
      '  if(false) G.tapGuard=VPTapGuard.install(document, ["startBar","claimQueue","callerWinBar","callerWinBtn"], { moment:tapStep, quiet:["nextBtn","vpAsk","vpTakeover"], follow:["callerGrid","callerUndoBtn","cancelLobbyBtn","downloadRecordBtn"] });',

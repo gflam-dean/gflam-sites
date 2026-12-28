@@ -244,7 +244,7 @@
   .callerhead .btn{flex:none;min-height:46px;white-space:nowrap}
   .callergrid{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:4px;touch-action:manipulation;
     user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
-  .callergrid .cg{aspect-ratio:1/1;min-height:30px;display:flex;align-items:center;justify-content:center;padding:0;
+  .callergrid .cg{aspect-ratio:1/1;width:100%;min-width:0;min-height:44px;display:flex;align-items:center;justify-content:center;padding:0;
     font-family:'JetBrains Mono',monospace;font-weight:700;font-size:clamp(13px,3.4vw,19px);color:#fff;
     background:var(--ink-3);border:1px solid var(--line);border-radius:8px;cursor:pointer;
     -webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
@@ -287,14 +287,14 @@
     .callergrid{gap:3px}
     .callerhead .cl{font-size:36px}
   }
-  /* A PHONE (about 375px). Ten across has to fit a thumb: every number at least 34px square with
-     no sideways scroll. The page gutter shrinks and the grid runs to the panel's edges, which is
+  /* A PHONE (about 375px). Ten across has to fit a thumb: every number at least 34px wide and 44px
+     tall (ten 44px columns do not fit; Jobs row 891) with no sideways scroll. The page gutter shrinks and the grid runs to the panel's edges, which is
      what buys the room (Drag Bingo, 24 Oct 2026, may be run off the lights operator's phone). */
   @media (max-width:420px){
     .wrap:has(#bingoView.callermode:not(.hidden)){padding:10px 6px}
     #bingoView.callermode .panel{padding:12px 10px}
     #bingoView.callermode .callergrid{gap:2px;margin:0 -10px}
-    #bingoView.callermode .callergrid .cg{min-height:34px;border-radius:6px;font-size:14px}
+    #bingoView.callermode .callergrid .cg{min-height:44px;border-radius:6px;font-size:14px}
     .callerhead{gap:8px}
   }
 
@@ -3919,6 +3919,9 @@
     var _wait=G._resolveAt ? 700-(Date.now()-G._resolveAt) : 0, _hold="";
     if(_wait>0){ _hold=" disabled"; clearTimeout(G._resolveT); G._resolveT=setTimeout(function(){ G._resolveAt=0; renderClaimQueue(); }, _wait+20); }
     syncNextBtn();
+    /* THE CLAIM LEFT WITH NO TAP HERE (Jobs row 892): the player tapped Leave, or it was taken off the queue. endArmOther only hears taps,
+       so the button stayed "Tap again to end without checking" for 15 s, and a claim arriving in that time was dropped by ONE tap. */
+    if(G._endAsked && !G._endWait && !G.claims.length && typeof endArmReset==="function"){ G._endAsked=0; endArmReset(); }
     var q=$("claimQueue"), i, p;
     // Resolved: one or more confirmed winners, nothing left waiting on the host.
     if(G.lastWins.length && !G.claims.length && !G.won){

@@ -1040,7 +1040,7 @@
   "counted_by": "lines"
  },
  "tools/test-caller-mode.js": {
-  "checks": 126,
+  "checks": 128,
   "counted_by": "lines"
  },
  "tools/test-cancel-confirm-450.js": {
@@ -1192,7 +1192,7 @@
   "counted_by": "lines"
  },
  "tools/test-tapguard-bingo-musical.js": {
-  "checks": 125,
+   "checks": 130,
   "counted_by": "lines"
  },
  "tools/test-unsub-plain-note-494.js": {
