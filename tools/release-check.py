@@ -4878,6 +4878,11 @@ def local_checks(which):
              "a machine-sorted junk email (auto-reply, bounce, report, bulk, server-flagged spam) is kept as a closed ticket under HQ's Junk tab and never thanked, and nobody is alerted (no staff email, no phone push); a person's lookalike subject, a venue account (any of its addresses) or its domain, a group's billing address, a marketing login, a members list, a player, a PartyPlay buyer, a prospect, an earlier ticket that was not junk, our own domains and any failed or thrown lookup are never junk; before migration 244 it is an ordinary ticket; Not junk brings it back to Needs reply, HQ only; an HQ search finds junk from any view", 135,
              'Out-of-office and bounce tickets burying a real venue in Needs reply, or worse, a real customer sorted away '
              'as junk with no thank-you and no alert because their subject started with Out of office'),
+            # D1215: a customer's reply on an old ticket is seen (audit 28 Dec 2026 A14-15 F1, the 1062 class), branch r16/helpdesk-reply-seen-28dec.
+            ('D1215. A customer reply on an old help desk ticket counts on the badge, buzzes the phone and sorts first',
+             'test-help-reply-seen-28dec.js',
+             "a reply on a 3-week-old ticket counts on HQ's badge, sends the same phone push a new ticket does and the peek names it, and Needs reply sorts it first by the customer's newest message with replied and its time on the row; an HQ reply or staff note clears it and a later reply brings it back; a machine note clears nothing; a junk ticket's reply never pushes or counts; the badge keeps its HQ-only checks", 35,
+             'Mick asks for a demo on an old ticket and nobody sees it for 2 days: no badge, no buzz, bottom of Needs reply saying 3 weeks ago'),
             ('D53. The help desk: anyone can ask, only HQ can read',
              'test-help-desk.js',
              'tickets from every form, rate limits, HQ-only reads, the report, email in, phone alerts', 140,

@@ -405,9 +405,14 @@
   function badge() {
     post("/admin/help/count", {}).then(function (j) {
       var b = $("hdBadge"); if (!b || j.error) return;
-      b.hidden = !j.new; b.textContent = j.new + (j.urgent ? " (" + j.urgent + " urgent)" : "");
-      b.classList.toggle("urgent", !!j.urgent);
-      try { if (root.navigator.setAppBadge) { if (j.new) root.navigator.setAppBadge(j.new); else root.navigator.clearAppBadge(); } } catch (e) {}
+      /* new + replied (audit 28 Dec 2026 F1): a customer's reply on an old ticket counts until HQ writes back. */
+      var nw = j.new || 0, rp = j.replied || 0, ur = (j.urgent || 0) + (j.replied_urgent || 0), tot = nw + rp;
+      b.hidden = !tot;
+      /* The text stays "N" or "N (M urgent)": HQ home's To do reads it (vp-hq-home.js readCount). The split is in the title. */
+      b.textContent = tot + (ur ? " (" + ur + " urgent)" : "");
+      b.title = rp ? nw + " new, " + rp + (rp === 1 ? " customer reply" : " customer replies") + " waiting on us" : "";
+      b.classList.toggle("urgent", !!ur);
+      try { if (root.navigator.setAppBadge) { if (tot) root.navigator.setAppBadge(tot); else root.navigator.clearAppBadge(); } } catch (e) {}
     });
   }
 
@@ -643,6 +648,8 @@
     badge();
     repliesLoad(false);
   }
+  /* When the customer last wrote: their newest reply, else when the ticket came in (ISO strings sort as times). */
+  function lastIn(t) { return t.last_in_at && String(t.last_in_at) > String(t.created_at) ? t.last_in_at : t.created_at; }
   function inView(t, v) { if (v === "junk" || t.junk) return v === "junk" && !!t.junk; var def = VIEWS.filter(function (x) { return x[0] === v; })[0]; return !def || !def[2] || def[2].indexOf(t.status) !== -1; }
   /* A search finds a junk ticket from any view (review, 27 Nov 2026); it is tagged "In Junk" there. The chip counts stay inView. */
   function shown(t, v, q) { return inView(t, v) || (!!q && !!t.junk && v !== "junk"); }
@@ -660,9 +667,10 @@
     });
     Array.prototype.forEach.call($("hdViews").querySelectorAll("button"), function (b) { b.classList.toggle("on", b.getAttribute("data-view") === S.view); });
     var list = S.all.filter(function (t) { return shown(t, S.view, S.q) && matches(t, S.q); });
-    /* Needs reply: urgent first, then the newest. Everything else: the most recently touched first. */
+    /* Needs reply: urgent first, then the newest CUSTOMER MESSAGE (audit 28 Dec 2026 F1: a reply today on a 3-week-old ticket
+       goes to the top, not the bottom). Everything else: the most recently touched first. */
     list.sort(function (a, b) {
-      if (S.view === "needs") { var u = (b.priority === "urgent") - (a.priority === "urgent"); if (u) return u; return String(b.created_at).localeCompare(String(a.created_at)); }
+      if (S.view === "needs") { var u = (b.priority === "urgent") - (a.priority === "urgent"); if (u) return u; return String(lastIn(b)).localeCompare(String(lastIn(a))); }
       return String(b.updated_at || b.created_at).localeCompare(String(a.updated_at || a.created_at));
     });
     var none = { needs: "Nothing needs a reply. Nice work.", waiting: "Nobody owes us a reply.", closed: "No closed tickets in these filters.", all: "No tickets match.", junk: "No junk. Automatic replies and bounces land here." }[S.view];
@@ -679,7 +687,8 @@
           (t.lead ? '<span class="badge lead">Interested lead</span>' : "") +
           (t.priority === "urgent" ? '<span class="badge urgent">Urgent</span>' : "") +
           (t.junk && S.view !== "junk" ? '<span class="badge idle">In Junk</span>' : "") + "</div></div>" +
-        '<div class="side"><span class="badge ' + st + '">' + hdEsc(t.status === "new" ? "New" : ST[t.status] || t.status) + '</span><span title="' + hdEsc(when(t.created_at)) + '">' + hdEsc(ago(t.created_at)) + "</span></div></div>";
+        '<div class="side"><span class="badge ' + st + '">' + hdEsc(t.status === "new" ? "New" : ST[t.status] || t.status) + '</span>' + (t.awaiting_us && t.last_in_at ? '<span class="hdreplied" title="' + hdEsc(when(t.last_in_at)) + '">' + hdEsc("replied " + ago(t.last_in_at)) + "</span>"
+          : '<span title="' + hdEsc(when(t.created_at)) + '">' + hdEsc(ago(t.created_at)) + "</span>") + "</div></div>";
     }).join("") : '<div class="hdempty">' + hdEsc(S.q ? "No tickets match that search." : none) + "</div>";
   }
   function done(msg) { var d = $("hdDone"); if (!d) return; d.textContent = msg; d.classList.toggle("hidden", !msg); }
@@ -1278,7 +1287,8 @@
      every list load closes the alerts for tickets past "new" or assigned (a reply, a close or an
      assign all reload the list). Through the alert worker's own registration; nothing if there is none. */
   function handledNos(list) {
-    return (list || []).filter(function (t) { return t && (t.status !== "new" || t.assigned_to); }).map(function (t) { return String(t.ticket_no); });
+    /* A ticket whose customer wrote after us (awaiting_us, F1) keeps its "Customer replied" banner until HQ writes back. */
+    return (list || []).filter(function (t) { return t && ((t.status !== "new" && !t.awaiting_us) || t.assigned_to); }).map(function (t) { return String(t.ticket_no); });
   }
   function clearAlerts(nos) {
     if (!nos || !nos.length) return;

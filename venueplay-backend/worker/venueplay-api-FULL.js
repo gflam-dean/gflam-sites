@@ -34465,6 +34465,10 @@ async function helpAdminList(request, env, json) {
       .forEach((n) => { leadIds[n.ticket_id] = true; });
   }
   rows.forEach((r) => { r.lead = !!leadIds[r.id]; });
+  /* F1 (28 Dec 2026): when the customer last wrote, and whether they wrote after us, so Needs reply sorts by it. */
+  let io = {};
+  try { io = await helpLastInOut(env, rows.map((r) => r.id)); } catch (e) { io = {}; }
+  rows.forEach((r) => { const o = io[r.id]; r.last_in_at = (o && o.inAt) || null; r.awaiting_us = r.status !== 'closed' && helpAwaitsUs(o); });
   const venues = await helpVenueNames(env, rows.map((r) => r.venue_id));
   const admins = await vpaSelect(env, 'vp_platform_admins', 'select=label&order=label.asc');
   // The venue picker for "Log a call". HQ only, like everything else here; paged and ordered.
@@ -34473,11 +34477,43 @@ async function helpAdminList(request, env, json) {
   return json({ tickets: rows, venues: venues, assignees: (admins || []).map((x) => x.label).filter(Boolean), all_venues: all });
 }
 
-/* The HQ badge: how many are new (nobody has opened them), and how many of those are urgent. */
+/* WAITING ON US (audit 28 Dec 2026 A14-15 F1, the 1062 class: Mick's reply on a 3-week-old ticket sat unseen for 2 days).
+   A customer's reply on a ticket is an email_in note; the ticket was never 'new' again, so the badge, the phone and the
+   Needs reply order all missed it. A ticket is waiting on us when its newest customer note (email_in) is newer than the
+   newest thing HQ wrote on it: a reply, or a note a staff login wrote (author_id set). A machine note (Player feedback,
+   receipt survey, a status change) is neither, so it never clears one and never makes one. There is no stored marker
+   for this (no unread column): it is worked out from the notes each time, so nothing can drift. */
+function helpStaffWroteNote(n) { return !!n && (n.kind === 'reply' || (n.kind === 'note' && !!n.author_id)); }
+async function helpLastInOut(env, ids) {
+  const out = {};
+  const ok = (ids || []).filter((x) => HELP_UUID.test(String(x)));
+  for (let i = 0; i < ok.length; i += 100) {
+    const chunk = ok.slice(i, i + 100).map(encodeURIComponent).join(',');
+    (await vpaSelectAll(env, 'vp_help_ticket_notes', 'ticket_id=in.(' + chunk + ')&kind=in.(email_in,reply,note)&select=ticket_id,kind,author_id,created_at&order=ticket_id.asc,created_at.asc,id.asc'))
+      .forEach((n) => {
+        const at = Date.parse(n.created_at) || 0, o = out[n.ticket_id] || (out[n.ticket_id] = { in: 0, inAt: null, us: 0 });
+        if (n.kind === 'email_in') { if (at >= o.in) { o.in = at; o.inAt = n.created_at; } }
+        else if (helpStaffWroteNote(n)) o.us = Math.max(o.us, at);
+      });
+  }
+  return out;
+}
+function helpAwaitsUs(o) { return !!(o && o.in && o.in > o.us); }
+
+/* The HQ badge: how many are new (nobody has opened them), and how many of those are urgent. Since 28 Dec 2026 (F1) also
+   replied: open tickets, not junk, whose customer wrote after our last word (helpAwaitsUs). A failed notes read shows
+   the new count alone, never an error on the badge. */
 async function helpAdminCount(request, env, json) {
   const g = await helpAdmin(request, env, json); if (g.res) return g.res;
   const rows = await vpaSelectAll(env, 'vp_help_tickets', 'status=eq.new&select=id,priority,brand&order=id.asc');
-  return json({ new: rows.length, urgent: rows.filter((r) => r.priority === 'urgent').length });
+  let replied = 0, repliedUrgent = 0;
+  try {
+    /* select=* on purpose (as the peek): naming junk before migration 244 would 400. */
+    const open = (await vpaSelectAll(env, 'vp_help_tickets', 'status=eq.open&select=*&order=id.asc')).filter((t) => !helpJunkIsSilent(t));
+    const io = await helpLastInOut(env, open.map((t) => t.id));
+    open.forEach((t) => { if (helpAwaitsUs(io[t.id])) { replied++; if (t.priority === 'urgent') repliedUrgent++; } });
+  } catch (e) { replied = 0; repliedUrgent = 0; }
+  return json({ new: rows.length, urgent: rows.filter((r) => r.priority === 'urgent').length, replied: replied, replied_urgent: repliedUrgent });
 }
 
 async function helpAdminGet(request, env, json) {
@@ -35613,9 +35649,29 @@ async function helpPushPeek(request, env, json) {
      bounce, report, bulk, spam_flag) is never pushed or counted (8 Dec 2026). Only the fields below are answered. */
   const mine = (rows || []).filter((t) => !helpJunkIsSilent(t) && helpPushWants(sub, t))
     .sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)));
-  const seen = (rows || []).reduce((m, x) => (String(x.created_at) > m ? String(x.created_at) : m), String(since));
+  let seen = (rows || []).reduce((m, x) => (String(x.created_at) > m ? String(x.created_at) : m), String(since));
+  /* A CUSTOMER'S REPLY (audit 28 Dec 2026 F1): an email_in note since the cursor, on an open ticket that is not junk and
+     that this device's ticks want. A new ticket is still named first; the same cursor moves past both. A failed read is
+     "no reply seen" (the push still shows "Something new has come in"). */
+  let replied = [];
+  try {
+    const ns = await vpaSelect(env, 'vp_help_ticket_notes', 'kind=eq.email_in&created_at=gt.' + encodeURIComponent(since) +
+      '&select=ticket_id,created_at&order=created_at.desc&limit=50') || [];
+    seen = ns.reduce((m, x) => (String(x.created_at) > m ? String(x.created_at) : m), seen);
+    const ids = ns.map((n) => n.ticket_id).filter((x, i, a) => HELP_UUID.test(String(x)) && a.indexOf(x) === i);
+    if (ids.length) {
+      const ts = await vpaSelect(env, 'vp_help_tickets', 'id=in.(' + ids.map(encodeURIComponent).join(',') + ')&channel=in.(patron_form,venue_form,web_form,email)&select=*&limit=50') || [];
+      const by = {}; ts.forEach((x) => { by[x.id] = x; });
+      replied = ids.map((id) => by[id]).filter((x) => x && x.status === 'open' && !helpJunkIsSilent(x) && helpPushWants(sub, x));
+    }
+  } catch (e) { replied = []; }
   if (seen !== String(since)) await vpaPatch(env, 'vp_help_push_subs', 'id=eq.' + encodeURIComponent(sub.id), { last_peek_at: seen });
   const t = mine[0];
+  if (!t && replied.length) {
+    const rt = replied[0];
+    return json({ count: replied.length, ticket_no: rt.ticket_no, brand: rt.brand, category: rt.category,
+                  urgent: rt.priority === 'urgent', label: 'Customer replied', handled: handled });
+  }
   if (!t) {
     /* A NEW COASTER LEAD (Dean, 11 Dec 2026: coasters go to Sales > Coaster, not Support): no ticket, so the phone is told
        "coaster" and opens HQ's Coaster tab. The sweep writes 'coaster_play_push' before it pushes; the same cursor (the
@@ -35654,6 +35710,14 @@ async function helpPushHandled(env, showing) {
   const still = {};
   /* A junk ticket is closed on arrival, so a banner an older build put up for one clears at the next push (8 Dec 2026). */
   rows.forEach((r) => { if (r.status === 'new' && !r.assigned_to) still[r.ticket_no] = true; });
+  /* F1 (28 Dec 2026): a "Customer replied" banner stays up until HQ writes back (or assigns it), not just until it is opened.
+     A failed notes read keeps it up too. */
+  const open = rows.filter((r) => r.status === 'open' && !r.assigned_to && !still[r.ticket_no]);
+  if (open.length) {
+    let io = null;
+    try { io = await helpLastInOut(env, open.map((r) => r.id)); } catch (e) { io = null; }
+    open.forEach((r) => { if (!io || helpAwaitsUs(io[r.id])) still[r.ticket_no] = true; });
+  }
   return nos.filter((n) => !still[n]);
 }
 
@@ -36288,7 +36352,11 @@ async function helpTicketFromEmail(env, to, mail) {
       const wants = askedElsewhere || (known ? null : contact.email);
       if (wants && wants !== String(t.contact_email || '').toLowerCase()) patch.contact_email_pending = wants;
       await vpaPatch(env, 'vp_help_tickets', 'id=eq.' + encodeURIComponent(t.id), patch);
-      await helpNotifyStaff(env, Object.assign({}, t, patch), await helpVenueName(env, t.venue_id), 'Reply on #' + t.ticket_no + ': ' + body.slice(0, 400));
+      const tk = Object.assign({}, t, patch);
+      await helpNotifyStaff(env, tk, await helpVenueName(env, t.venue_id), 'Reply on #' + t.ticket_no + ': ' + body.slice(0, 400));
+      /* A REPLY BUZZES THE PHONE (audit 28 Dec 2026 F1): the same push a new ticket sends (helpPushNew: each device's own
+         ticks, the same push hosts), never for a junk ticket (helpAnnounce's rule). The peek names it "Customer replied". */
+      if (!helpJunkIsSilent(tk)) { try { await helpPushNew(env, tk); } catch (e) {} }
       return { action: 'note', ticket_no: t.ticket_no };
     }
   }
