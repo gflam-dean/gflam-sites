@@ -28,7 +28,7 @@
   "use strict";
   var doc = root.document;
   var API = root.VP_SUBSCRIBERS_API || "https://api.venueplay.com.au";
-  var S = { data: null, loading: false, filter: "all", me: null, meMsg: "", mePreview: "", meBusy: false };
+  var S = { data: null, loading: false, filter: "all", me: null, meMsg: "", mePreview: "", meBusy: false, meMaybe: null };
   var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   var SOURCE = { home: "Home page", offer: "Offer page", "see-a-night": "See a night", site: "Other" };
   var STATE = { active: "On the list", resubscribed: "Re-subscribed", held: "Held", unsubscribed: "Unsubscribed" };
@@ -135,7 +135,7 @@
       + (dr.saved_at ? " Saved by " + esc(dr.saved_by || "") + " " + esc(when(dr.saved_at, true)) + "." : "")
       + (dr.approved_at ? " Approved and sent by " + esc(dr.approved_by || "") + " " + esc(when(dr.approved_at, true)) + ", " + (d.sent != null ? d.sent : (dr.sent_count || 0)) + " sent." : "")
       + (d.failed ? ' <b id="vpmeFailed">' + d.failed + " did not go</b> (the email service refused them)." : "")
-      + (d.unknown ? ' <b id="vpmeUnknown">' + d.unknown + " maybe sent</b> (the email service did not answer, so they are never sent it again this month)." : "") + "</div>";
+      + (d.unknown ? ' <b id="vpmeUnknown">' + d.unknown + " maybe sent</b>: check Resend's log for these before the month ends (the email service did not answer, so they are never sent it again on their own)." : "") + "</div>";
     var canSend = d.on && d.can_send && d.draft && st !== "sent" && d.recipients != null && (d.left || 0) > 0;
     var btns = '<div class="rowbetween" style="gap:8px;flex-wrap:wrap">'
       + (locked ? "" : '<button class="btn ghost" id="vpmeSave">Save draft</button>')
@@ -143,35 +143,65 @@
       + (d.on && d.can_send && d.draft && st !== "sent" ? '<button class="btn ghost" id="vpmeTest">Send a test to me</button>' : "")
       + (d.on && d.can_send && d.failed && d.recipients != null ? '<button class="btn ghost" id="vpmeRetry">Retry the ' + d.failed + " that did not go</button>" : "")
       + (canSend ? '<button class="btn" id="vpmeSend">' + (st === "sending" ? "Carry on sending (" + d.left + " left)" : "Send to " + d.left + " " + (d.left === 1 ? "person" : "people")) + "</button>" : "")
+      + (d.can_send && d.unknown && d.recipients != null && !S.meMaybe ? '<button class="btn ghost" id="vpmeMaybe">Show the ' + d.unknown + " maybe sent</button>" : "")
       + (d.draft && d.on && !d.can_send && st !== "sent" ? '<span class="note" style="margin:0">Only an owner login can send the test or press Send.</span>' : "")
-      + "</div>";
+      + "</div>" + meMaybeHtml(d);
     return '<div class="panel pad" id="vpmeCard" style="margin-bottom:14px">' + head + sw + who + fields + info + btns
       + '<div class="note" id="vpmeMsg" role="status" style="margin:8px 0 0">' + esc(S.meMsg || "") + "</div>"
       + (S.mePreview ? '<iframe id="vpmeFrame" title="Preview of the monthly email" sandbox="" style="width:100%;height:520px;border:1px solid rgba(255,255,255,.18);border-radius:10px;margin-top:10px;background:#fff"></iframe>' : "")
       + "</div>";
   }
+  /* THE MAYBE SENT LIST (review 28 Dec, SHOULD 1): owner only, shown on a tap, never sent again on its own. After checking
+     Resend's log, one asked tap settles the whole list shown: mark them as sent, or send them again. */
+  function meMaybeHtml(d) {
+    var mb = S.meMaybe;
+    if (!mb || !d.can_send || mb.month !== d.month) return "";
+    var n = mb.emails.length;
+    if (!n) return '<div class="note" id="vpmeMaybeBox" style="margin:10px 0 0">None are maybe sent now.</div>';
+    return '<div class="note" id="vpmeMaybeBox" style="margin:10px 0 0">The email service did not answer for these ' + n + ". Look each one up in Resend's log before you choose: "
+      + "if it shows delivered, mark them as sent; if it is not there, send them again. Anyone Resend did take gets it twice if sent again.</div>"
+      + '<ul id="vpmeMaybeList" style="margin:6px 0 8px;padding-left:20px;overflow-wrap:anywhere">' + mb.emails.map(function (e) { return "<li>" + esc(e) + "</li>"; }).join("") + "</ul>"
+      + (mb.settle ? "" : '<div class="note" style="margin:0 0 8px">One was claimed in the last 10 minutes and may still be going. Check again in 10 minutes.</div>')
+      + '<div class="rowbetween" style="gap:8px;flex-wrap:wrap">'
+      + (mb.settle ? '<button class="btn ghost" id="vpmeMaybeSent">I checked: mark these ' + n + " as sent</button>" : "")
+      + (mb.settle && d.on ? '<button class="btn ghost" id="vpmeMaybeAgain">I checked: send these ' + n + " again</button>" : "")
+      + "</div>";
+  }
+  /* What the message line says after a press. It never says "All sent" while people are left (review 28 Dec, SHOULD 3),
+     and it shows the Worker's note when there is one. */
+  function meResult(r) {
+    if (r.cancelled) return "Not sent.";
+    if (r.error) return r.error + " (" + r.sent + " sent before it stopped.)";
+    if (r.failed) return r.sent + " sent, then it stopped. " + (r.note || "Try again in a few minutes.");
+    if (r.done && !(r.left > 0)) return "All sent: " + r.sent + " this time." + (r.note ? " " + r.note : "");
+    return (r.note ? r.note + " " : "") + r.sent + " sent this time. "
+      + (r.left > 0 ? r.left + " still to go: press Carry on sending." : r.note ? "" : "Some could not go just now: press Carry on sending.");
+  }
   /* SEND, ASKED FIRST, THEN BATCH AFTER BATCH until the Worker says none are left. Every press carries the month of the
      email on screen. Stops on any error, when a press sends nobody (so a claim that cannot be written never spins), and
      as soon as a press has an email the service refused (review MUST: never press on into an outage or a rate limit).
      kind 'retry': the first press asks the Worker to send again the ones that did not go. ask: confirm(); post: the Worker. */
-  function sendAll(d, ask, postFn, onStep, kind) {
+  function sendAll(d, ask, postFn, onStep, kind, emails) {
     var dr = (d && d.draft) || {};
-    var retry = kind === "retry";
-    var n = retry ? (d && d.failed) : (d && d.left);
+    var retry = kind === "retry", again = kind === "maybe_again";
+    var n = retry ? (d && d.failed) : again ? (emails || []).length : (d && d.left);
     var q = retry ? "Send \"" + dr.subject + "\" again to the " + n + " it did not go to?\n\nNobody who got it gets it twice."
+      : again ? "Send \"" + dr.subject + "\" again to the " + n + " maybe sent?\n\nOnly if Resend's log shows they did not go: anyone Resend did take gets it twice."
       : "Send \"" + dr.subject + "\" to " + n + " " + (n === 1 ? "person" : "people") + " now?\n\nThis cannot be undone. Each person gets it once this month.";
+    if (again && !n) return Promise.resolve({ cancelled: true, sent: 0 });
     if (!ask(q)) return Promise.resolve({ cancelled: true, sent: 0 });
     var total = 0, rounds = 0;
     function step() {
       var body = { action: rounds === 0 && retry ? "retry" : "send", confirm: true, subject: dr.subject, body: dr.body, month: d.month };
+      if (rounds === 0 && again) { body.action = "maybe_again"; body.emails = emails.slice(); }
       return postFn("/admin/monthly-email", body).then(function (r) {
         rounds++;
         if (!r || r.error) return { error: (r && r.error) || "That did not go through.", sent: total };
         total += r.sent || 0;
         if (onStep) onStep(total, r.left);
         if (r.failed || r.unknown) return { stopped: true, failed: true, sent: total, left: r.left, note: r.error_note || "" };
-        if (r.done) return { done: true, sent: total };
-        if (!r.sent || rounds >= 200) return { stopped: true, sent: total, left: r.left };
+        if (r.done) return { done: true, sent: total, left: r.left, note: r.note || "" };
+        if (!r.sent || rounds >= 200) return { stopped: true, sent: total, left: r.left, note: r.note || "" };
         return step();
       });
     }
@@ -215,14 +245,35 @@
         S.meBusy = false; meSay(r.error ? r.error : "Test sent to " + r.to + ". It is the saved version."); return r;
       });
     }
-    if (t.id === "vpmeSend" || t.id === "vpmeRetry") {
+    if (t.id === "vpmeMaybe") {
+      var dm = S.me;
+      if (!dm) return;
+      S.meBusy = true; meSay("Getting the maybe sent list...");
+      return post("/admin/monthly-email", { action: "maybe", month: dm.month }).then(function (r) {
+        S.meBusy = false;
+        if (r.error) { S.meMaybe = null; meSay(r.error); return r; }
+        S.meMaybe = { month: r.month, emails: r.emails || [], settle: !!r.settle }; S.meMsg = ""; meDraw(); return r;
+      });
+    }
+    if (t.id === "vpmeMaybeSent") {
+      var dk = S.me, mk = S.meMaybe;
+      if (!dk || !mk || !mk.emails.length) return;
+      if (!root.confirm("Mark these " + mk.emails.length + " as sent?\n\nOnly if Resend's log shows each one went. They are not sent it again this month.")) { meSay("Nothing changed."); return; }
+      S.meBusy = true; meSay("Marking them as sent...");
+      return post("/admin/monthly-email", { action: "maybe_sent", month: dk.month, confirm: true, emails: mk.emails.slice() }).then(function (r) {
+        S.meBusy = false; S.meMaybe = null; S.meMsg = r.error ? r.error : r.marked + " marked as sent."; return meLoad();
+      });
+    }
+    if (t.id === "vpmeSend" || t.id === "vpmeRetry" || t.id === "vpmeMaybeAgain") {
       var d = S.me;
       if (!d || !d.draft) return;
       if (f.subject !== d.draft.subject || f.body !== d.draft.body) { meSay("Save your changes and check the preview before you send."); return; }
+      var kind = t.id === "vpmeRetry" ? "retry" : t.id === "vpmeMaybeAgain" ? "maybe_again" : "send";
+      if (kind === "maybe_again" && !(S.meMaybe && S.meMaybe.emails.length)) return;
       S.meBusy = true;
-      return sendAll(d, function (q) { return root.confirm(q); }, post, function (n, left) { meSay(n + " sent so far" + (left ? ", " + left + " to go..." : ".")); }, t.id === "vpmeRetry" ? "retry" : "send").then(function (r) {
-        S.meBusy = false;
-        S.meMsg = r.cancelled ? "Not sent." : r.error ? r.error + " (" + r.sent + " sent before it stopped.)" : r.failed ? r.sent + " sent, then it stopped. " + (r.note || "Try again in a few minutes.") : r.done ? "All sent: " + r.sent + " this time." : r.sent + " sent. Some could not go just now: press Carry on sending.";
+      return sendAll(d, function (q) { return root.confirm(q); }, post, function (n, left) { meSay(n + " sent so far" + (left ? ", " + left + " to go..." : ".")); }, kind, kind === "maybe_again" ? S.meMaybe.emails : null).then(function (r) {
+        S.meBusy = false; S.meMaybe = null;
+        S.meMsg = meResult(r);
         return meLoad();
       });
     }
@@ -271,6 +322,7 @@
       + ".vpstable td,.vpsweeks td{vertical-align:top;overflow-wrap:anywhere}"
       + "#paneSubscribers .stats{grid-template-columns:repeat(4,minmax(0,1fr))}"
       + "@media (max-width:640px){#paneSubscribers .stats{grid-template-columns:repeat(2,minmax(0,1fr))}}"
+      + "#vpmeCard .btn{min-height:44px}"   /* review 28 Dec SHOULD 2: a thumb-sized button on a phone */
       + "</style><div id=\"vpmeBox\"></div><div id=\"vpsBody\"><div class=\"note\">Loading website sign-ups...</div></div>";
     host.insertBefore(p, $("paneLive") || null);
     p.addEventListener("click", onClick);
@@ -328,6 +380,6 @@
     })();
   }
 
-  root.VPSubscribers = { load: load, _t: { S: S, listHtml: listHtml, matchHtml: matchHtml, meHtml: meHtml, sendAll: sendAll } };
+  root.VPSubscribers = { load: load, _t: { S: S, listHtml: listHtml, matchHtml: matchHtml, meHtml: meHtml, sendAll: sendAll, meResult: meResult } };
   if (doc && doc.readyState === "loading") doc.addEventListener("DOMContentLoaded", start); else if (doc) start();
 })(typeof window !== "undefined" ? window : this);

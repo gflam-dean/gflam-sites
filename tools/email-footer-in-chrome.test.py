@@ -99,6 +99,8 @@ async function main() {
   await one('payment failed', function () { return vpaFirePaymentFailedEmail(ENV, clone(INV, { amount_paid: 0, attempt_count: 1, billing_reason: 'subscription_cycle' }), null, true); });
   await one('cancel confirmed (leaving)', function () { return vpaLeavingHtml(ENV, { heading: 'Your cancellation is confirmed', lead: 'Bodalla Pub stays on until Friday 4 December.', rows: [['Last day', 'Friday 4 December']] }); });
   await one('subscriber confirmation (monthly email)', function () { return vpsConfirmationEmail(ENV, 'player@example.com', 'Bodalla Pub', Date.parse('2026-11-12T00:00:00Z')); });
+  /* THE MONTHLY EMAIL (Jobs row 677, review 28 Dec SHOULD 2): the real vpmeEmail, with its extra hello@ foot line. */
+  await one('monthly email', function () { return vpmeEmail(ENV, 'What is new at venueplay this month', 'Hi there,\n\nMusical bingo now has a Christmas list & more.\nTry it this week.\n\nSee you soon', 'player@example.com'); });
   await one('invite back (winback foot)', function () { return vpUnsubFooterHtml(ENV, 'owner@pub.com', 'winback').then(function (f) { return vpaVenueEmailCard('p', '<p>Keep Bodalla Pub on venueplay?</p>' + f, 'Keep'); }); });
   await one('monthly report foot', function () { return vpUnsubFooterHtml(ENV, 'owner@pub.com', 'monthly-report').then(function (f) { return vpaVenueEmailCard('p', '<p>Your October at Bodalla Pub</p>' + f, 'Report'); }); });
   await one('help desk acknowledgement (signature carries the logo)', function () { return helpAckHtml ? helpAckHtml({ brand: 'venueplay', ticket_no: 1001, contact_name: 'Jo', category: 'sales' }) : null; });
@@ -124,14 +126,17 @@ for f in ('upcoming-payment.html', 'upcoming-payment-group.html'):
 HELP = {k for k in pages if k.startswith('help desk')}
 # A player who signed up for the monthly email is not a venue: the support line is for venues only (VP_SUPPORT_PHONE's
 # note: never on a player's screen). The two upcoming-payment templates point at the accounts mailbox, as they always have.
-NOPHONE = {'subscriber confirmation (monthly email)', 'template upcoming-payment.html', 'template upcoming-payment-group.html'}
+NOPHONE = {'subscriber confirmation (monthly email)', 'monthly email', 'template upcoming-payment.html', 'template upcoming-payment-group.html'}
 EXPECT = ['welcome (one venue)', 'welcome (group)', 'welcome (HQ set up)', 'host onboarding (a new venue, to the owner)', 'welcome (prospect, set up for them)',
           'welcome (self sign-up)', 'free month reminder (day 3)', 'free month reminder (one week left)', 'free month reminder (last day, the card reminder)',
           'free month end (after a cancel)', 'members list reminder', 'sign-in link', 'payment reminder (before a charge)', 'receipt (tax invoice link)',
           'payment failed', 'cancel confirmed (leaving)', 'subscriber confirmation (monthly email)', 'invite back (winback foot)', 'monthly report foot',
-          'help desk reply (typed in HQ: the signature P line)']
+          'help desk reply (typed in HQ: the signature P line)', 'monthly email']
 WHY = {'free month end (after a cancel)', 'welcome (prospect, set up for them)', 'welcome (self sign-up)', 'free month reminder (day 3)', 'free month reminder (one week left)',
-       'free month reminder (last day, the card reminder)', 'subscriber confirmation (monthly email)', 'invite back (winback foot)', 'monthly report foot'}
+       'free month reminder (last day, the card reminder)', 'subscriber confirmation (monthly email)', 'invite back (winback foot)', 'monthly report foot', 'monthly email'}
+# The ones whose foot must say who sent it, by name and ABN, and (the monthly email) how to reach us (Spam Act).
+ABN = {'subscriber confirmation (monthly email)', 'monthly email'}
+REACH = {'monthly email': ['Questions? Reply to this email', 'or write to hello@venueplay.com.au']}   # its two foot lines
 print('Every email we send a venue: rendered by the real Worker (%d) + 2 site templates\n' % len(EXPECT))
 for n in EXPECT:
     check('%s: the real sender built it' % n, n in pages, errs.get(n))
@@ -141,7 +146,7 @@ setTimeout(function(){var d=document.getElementById("f").contentDocument,w=d.def
 function lines(x){var cs=w.getComputedStyle(x),lh=parseFloat(cs.lineHeight)||parseFloat(cs.fontSize)*1.5,r=x.getBoundingClientRect();return {h:r.height,lh:lh,fs:parseFloat(cs.fontSize),n:Math.round(r.height/lh),right:r.right,t:(x.textContent||"").replace(/\s+/g," ").trim().slice(0,70)};}
 var b=d.querySelector('[data-vp-foot="block"]');o.block=!!b;
 if(b){var first=b.querySelector("img,p");o.firstImg=first&&first.tagName==="IMG"?{src:first.getAttribute("src"),alt:first.getAttribute("alt"),top:first.getBoundingClientRect().top,w:first.getBoundingClientRect().width}:null;
-o.lines=[].map.call(b.querySelectorAll('[data-vp-foot="line"]'),lines);}
+o.lines=[].map.call(b.querySelectorAll('[data-vp-foot="line"]'),lines);o.foot=(b.textContent||"").replace(/\s+/g," ");}
 var y=d.querySelector('[data-vp-foot="why"]');o.why=y?{bottom:y.getBoundingClientRect().bottom,t:(y.textContent||"").slice(0,60)}:null;
 o.tels=[].map.call(d.querySelectorAll('a[href^="tel:"]'),function(a){var rs=a.getClientRects(),cs=w.getComputedStyle(a),lh=parseFloat(w.getComputedStyle(a.parentElement).lineHeight)||parseFloat(cs.fontSize)*1.5;
  var sp=a.parentElement,unit=(sp&&w.getComputedStyle(sp).whiteSpace==="nowrap")?Math.round(sp.getBoundingClientRect().height/lh):0;return {rects:rs.length,h:a.getBoundingClientRect().height,lh:lh,t:a.textContent,unit:unit,after:sp?(sp.textContent||"").slice(0,40):""};});
@@ -181,6 +186,10 @@ for name in sorted(pages):
         if wpx in (375, 390):
             bad = [l for l in ls if l['n'] != 1]
             check(tag + ': EVERY foot line is ONE line (%d lines)' % len(ls), bool(ls) and not bad, bad)
+        if name in ABN:
+            ft = (o or {}).get('foot') or ''
+            check(tag + ': the foot names the sender, "venueplay, ABN 35 679 383 049"' + (' and says how to reach us (hello@)' if name in REACH else ''),
+                  'venueplay, ABN 35 679 383 049' in ft and all(x in ft for x in REACH.get(name, [])), ft[:300])
         if name in WHY:
             y = o.get('why')
             check(tag + ': the "why you are getting this" line sits ABOVE the logo with a clear gap (24px or more)',

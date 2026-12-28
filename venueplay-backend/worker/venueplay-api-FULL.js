@@ -37521,7 +37521,7 @@ function vpmeEmail(env, subject, body, email) {
   const paras = String(body || '').split(/\n\n/).map(function (p) {
     return '<p style="font-size:15px;line-height:1.55;color:#3a3a44;margin:0 0 14px">' + p.split('\n').map(vpaEsc).join('<br>') + '</p>';
   }).join('');
-  const inner = paras + vpaVenueSignoffHtml('') + vpsFooterHtml(env, email, ['Questions? Reply to this email or write to hello@venueplay.com.au']);
+  const inner = paras + vpaVenueSignoffHtml('') + vpsFooterHtml(env, email, ['Questions? Reply to this email', 'or write to hello@venueplay.com.au']);   // two foot lines: each one line on a phone
   const pre = String(body || '').split('\n')[0].slice(0, 120);
   return { subject: subject, html: vpaVenueEmailCard(pre, inner, subject) };
 }
@@ -37534,10 +37534,18 @@ async function vpmeDraft(env, month) {
 /* Who has already been sent (claimed) this month: {email: true}. THROWS (404 before migration 276). */
 async function vpmeClaimed(env, month) {
   await vpaReadPage(env, 'vp_monthly_email_sends', 'select=id&limit=1');   // throws with .status 404 before migration 276
-  const rows = await vpaSelectAll(env, 'vp_monthly_email_sends', 'month=eq.' + encodeURIComponent(month) + '&select=email,accepted&order=email.asc');
+  const rows = await vpaSelectAll(env, 'vp_monthly_email_sends', 'month=eq.' + encodeURIComponent(month) + '&select=email,accepted,created_at&order=email.asc');
   const out = Object.create(null);
-  rows.forEach(function (r) { const e = String((r && r.email) || '').trim().toLowerCase(); if (e) out[e] = { accepted: r.accepted === true ? true : r.accepted === false ? false : null }; });
+  rows.forEach(function (r) { const e = String((r && r.email) || '').trim().toLowerCase(); if (e) out[e] = { accepted: r.accepted === true ? true : r.accepted === false ? false : null, created_at: (r && r.created_at) || null }; });
   return out;
+}
+/* The maybe sent ones of a month's claims (no answer came back), sorted, and whether every one is old enough to settle
+   (claimed more than VPME_RETRY_AFTER_MS ago, so none is a send still going in another tab). */
+function vpmeMaybe(claims, nowMs) {
+  const emails = Object.keys(claims || {}).filter(function (e) { return claims[e] && claims[e].accepted === null; }).sort();
+  const cut = (nowMs || Date.now()) - VPME_RETRY_AFTER_MS;
+  const old = emails.every(function (e) { const t = Date.parse(claims[e].created_at || ''); return t > 0 && t < cut; });
+  return { emails: emails, old: old };
 }
 /* Of a month's claims: how many Resend accepted (sent), how many it refused (failed: Retry may send those again) and how
    many have no answer (unknown: a send that threw or a 5xx, or one still going; never sent again this month). */
@@ -37619,12 +37627,12 @@ async function vpmeHandle(request, env, json) {
   if (!_b.ok) return _b.res;
   const b = _b.body || {};
   const action = String(b.action || 'get');
-  if (['get', 'save', 'preview', 'test', 'send', 'retry'].indexOf(action) === -1) return json({ error: 'Unknown action.' }, 400);
+  if (['get', 'save', 'preview', 'test', 'send', 'retry', 'maybe', 'maybe_sent', 'maybe_again'].indexOf(action) === -1) return json({ error: 'Unknown action.' }, 400);
   const thisMonth = vpmeMonth(Date.now());
   /* A PRESS CARRIES THE MONTH OF THE EMAIL IT WAS SHOWN (review SHOULD 3): a send that runs past midnight on the last day
      of a month carries on with that month's email and that month's claims; a month already over can only carry on a send
      that had started. Everything else works on this month. */
-  const pressing = action === 'send' || action === 'retry';
+  const pressing = action === 'send' || action === 'retry' || action === 'maybe' || action === 'maybe_sent' || action === 'maybe_again';
   let month = thisMonth;
   if (pressing) {
     month = String(b.month || '');
@@ -37699,6 +37707,44 @@ async function vpmeHandle(request, env, json) {
     return json({ ok: true, subject: m.subject, html: m.html });
   }
 
+  /* MAYBE SENT (review 28 Dec, SHOULD 1). A claim with no answer (a throw, a 5xx, a press cut off) is never sent again on
+     its own: Resend may have taken it, and nothing here can show that Resend honours the Idempotency-Key after a 5xx. So HQ
+     says "N maybe sent: check Resend's log for these before the month ends", and an OWNER can list those addresses
+     ('maybe'), then, having checked Resend's log, settle that exact list with one asked press: mark them as sent
+     ('maybe_sent', which sends nothing) or send them again ('maybe_again', below, through the normal send). A list that
+     changed since it was shown, or one claimed in the last 10 minutes (maybe still going), settles nothing. */
+  let maybeAsked = null;
+  if (action === 'maybe' || action === 'maybe_sent' || action === 'maybe_again') {
+    if (actor.role !== 'owner') return json({ error: 'Only an owner login can see or settle the maybe sent ones.' }, 403);
+    let mb;
+    try { mb = vpmeMaybe(await vpmeClaimed(env, month)); }
+    catch (e) { return json({ error: 'Could not read who was sent it just now. Nothing was changed or sent.' }, 503); }
+    if (action === 'maybe') return json({ ok: true, month: month, emails: mb.emails, settle: mb.old });
+    if (b.confirm !== true) return json({ error: 'Not confirmed. Nothing was changed or sent.' }, 400);
+    maybeAsked = (Array.isArray(b.emails) ? b.emails : []).map(function (e) { return String(e || '').trim().toLowerCase(); }).sort();
+    if (!maybeAsked.length || maybeAsked.join('\n') !== mb.emails.join('\n')) {
+      return json({ error: 'The maybe sent list has changed since you looked. Show it again and check it in Resend\'s log. Nothing was changed or sent.' }, 409);
+    }
+    if (!mb.old) return json({ error: 'One of these was claimed in the last 10 minutes and may still be going. Try again in 10 minutes. Nothing was changed or sent.' }, 409);
+  }
+  if (action === 'maybe_sent') {
+    const inList = 'in.(' + maybeAsked.map(function (e) { return '"' + encodeURIComponent(e) + '"'; }).join(',') + ')';
+    try { await vpaPatch(env, 'vp_monthly_email_sends', 'month=eq.' + encodeURIComponent(month) + '&accepted=is.null&email=' + inList, { accepted: true }); }
+    catch (e) { return json({ error: 'Not changed: the database did not answer. Please try again.' }, 503); }
+    await vpaAudit(env, actor, 'monthly_email_maybe_marked_sent', target, { month: month, emails: maybeAsked, count: maybeAsked.length });
+    /* Nobody left, nothing refused, nothing maybe sent: the month is finished. */
+    let counts = null, leftNow = null;
+    try {
+      const r0 = await vpmeRecipients(env), d0 = await vpmeClaimed(env, month);
+      counts = vpmeCounts(d0); leftNow = r0.list.filter(function (s) { return !d0[s.email]; }).length;
+    } catch (e) { /* the card reloads the counts */ }
+    if (draft && draft.status === 'sending' && counts && leftNow === 0 && counts.failed === 0 && counts.unknown === 0) {
+      const nowF = new Date().toISOString();
+      await vpaPatch(env, 'vp_monthly_emails', 'id=eq.' + encodeURIComponent(draft.id) + '&status=eq.sending', { sent_count: counts.sent, status: 'sent', finished_at: nowF, updated_at: nowF }).catch(function () {});
+    }
+    return json({ ok: true, marked: maybeAsked.length, left: leftNow });
+  }
+
   if (!vpmeOn(env)) return json({ error: 'The monthly email is switched off (MONTHLY_EMAIL), so nothing can be sent, not even a test.', off: true }, 409);
   if (!env.VP_UNSUB_SECRET) return json({ error: 'Nothing was sent: the unsubscribe link cannot be made (VP_UNSUB_SECRET is not set).' }, 503);
   if (!env.RESEND_API_KEY) return json({ error: 'Nothing was sent: the email service is not set up (RESEND_API_KEY).' }, 503);   // else every claim would be used up on an email that never goes
@@ -37726,22 +37772,36 @@ async function vpmeHandle(request, env, json) {
     return json({ error: 'The email on your screen is not the one saved. Reload, check the preview, and press Send again. Nothing was sent.' }, 409);
   }
   const notes = [];
-  if (action === 'retry') {
+  if (action === 'retry' || action === 'maybe_again') {
     /* THE ONES THAT DID NOT GO (review SHOULD 2): only claims Resend REFUSED (accepted = false), at least 10 minutes old, are
        taken off, so those people are sent again. A claim that was accepted, or whose answer never came back (null: it may
-       have gone), is never taken off: nobody who got it gets it twice. */
+       have gone), is never taken off by Retry: nobody who got it gets it twice. 'maybe_again' takes off ONLY the maybe sent
+       list the owner was shown and checked in Resend's log (above), never on its own. */
     if (draft.status !== 'sending' && draft.status !== 'sent') return json({ error: 'This month\'s email has not been sent yet. Press Send.' }, 409);
     let gone;
+    const cutoff = encodeURIComponent(new Date(Date.now() - VPME_RETRY_AFTER_MS).toISOString());
     try {
-      gone = await vpaDelete(env, 'vp_monthly_email_sends', 'month=eq.' + encodeURIComponent(month) + '&accepted=eq.false&created_at=lt.'
-        + encodeURIComponent(new Date(Date.now() - VPME_RETRY_AFTER_MS).toISOString()));
+      if (action === 'retry') {
+        gone = await vpaDelete(env, 'vp_monthly_email_sends', 'month=eq.' + encodeURIComponent(month) + '&accepted=eq.false&created_at=lt.' + cutoff);
+      } else {
+        gone = await vpaDelete(env, 'vp_monthly_email_sends', 'month=eq.' + encodeURIComponent(month) + '&accepted=is.null&created_at=lt.' + cutoff
+          + '&email=in.(' + maybeAsked.map(function (e) { return '"' + encodeURIComponent(e) + '"'; }).join(',') + ')');
+      }
     } catch (e) { return json({ error: 'Nothing was sent: the database did not answer. Please try again.' }, 503); }
-    if (!gone.length) return json({ ok: true, done: true, sent: 0, failed: 0, left: 0, retried: 0, note: 'Nothing to send again: no email failed more than 10 minutes ago.' });
+    if (!gone.length) {
+      /* NOTHING TAKEN OFF IS NOT "ALL SENT" (review 28 Dec, SHOULD 3): done stays false and left is the real number still to go. */
+      let leftNow = null;
+      try { const r0 = await vpmeRecipients(env), d0 = await vpmeClaimed(env, month); leftNow = r0.list.filter(function (s) { return !d0[s.email]; }).length; }
+      catch (e) { leftNow = null; }
+      return json({ ok: true, done: false, sent: 0, failed: 0, unknown: 0, left: leftNow, retried: 0,
+        note: action === 'retry' ? 'Nothing to send again: no email failed more than 10 minutes ago.' : 'Nothing to send again: none of those is still maybe sent.' });
+    }
     if (draft.status === 'sent') {
       await vpaPatch(env, 'vp_monthly_emails', 'id=eq.' + encodeURIComponent(draft.id) + '&status=eq.sent', { status: 'sending', finished_at: null, updated_at: new Date().toISOString() }).catch(function () {});
       draft = Object.assign({}, draft, { status: 'sending' });
     }
-    if (!(await vpaAudit(env, actor, 'monthly_email_retry', target, { month: month, retried: gone.length }))) notes.push('The retry could not be written to the audit.');
+    if (!(await vpaAudit(env, actor, action === 'retry' ? 'monthly_email_retry' : 'monthly_email_maybe_sent_again', target,
+      action === 'retry' ? { month: month, retried: gone.length } : { month: month, retried: gone.length, emails: maybeAsked }))) notes.push('The retry could not be written to the audit.');
   }
   if (draft.status === 'sent') return json({ ok: true, done: true, sent: 0, failed: 0, left: 0, sent_count: draft.sent_count || 0 });
   if (draft.status !== 'sending') {
@@ -37771,18 +37831,21 @@ async function vpmeHandle(request, env, json) {
   const batch = todo.slice(0, vpmeBatch(env));
   let sent = 0, failed = 0, unknown = 0, held = 0, tried = 0;
   for (const s of batch) {
+    /* PACED (review MUST): Resend limits how many a second it takes, so one email at a time with a gap between. The gap is
+       BEFORE the claim (review 28 Dec, SHOULD 1): between a claim and its send there is nothing but the send itself, so a
+       closed tab or a cut-off Worker cannot leave someone claimed, never tried, and maybe sent for the month. */
+    if (tried) await vpmePause(VPME_GAP_MS);
     const headers = await vpUnsubHeaders(env, s.email, 'monthly-email');   // before the claim: nothing after the claim but the send
-    let claim = null;
-    try { claim = await vpaInsert(env, 'vp_monthly_email_sends', { month: month, email: s.email, subscriber_id: s.id, claimed_by: actor.label }); }
-    catch (e) { if (!vpaIsUniqueViolation(e)) held++; continue; }   // already claimed (sent): skip; not written: send nothing to them now
-    if (!claim) { held++; continue; }
-    /* PACED (review MUST): Resend limits how many a second it takes, so one email at a time with a gap between. */
-    if (tried++) await vpmePause(VPME_GAP_MS);
     const m = vpmeEmail(env, draft.subject, draft.body, s.email);
     /* A SEND THAT THROWS IS UNKNOWN, NOT REFUSED (review R2-1): a network error or a timeout may come after Resend took it, so
        it is written accepted = null, which Retry never takes off. And Resend's Idempotency-Key monthly-<month>-<email> makes
        the same email asked twice go once. */
     const sendInfo = { idempotencyKey: vpmeIdemKey(month, s.email) };
+    let claim = null;
+    try { claim = await vpaInsert(env, 'vp_monthly_email_sends', { month: month, email: s.email, subscriber_id: s.id, claimed_by: actor.label }); }
+    catch (e) { if (!vpaIsUniqueViolation(e)) held++; continue; }   // already claimed (sent): skip; not written: send nothing to them now
+    if (!claim) { held++; continue; }
+    tried++;
     let ok = await vpaSendEmail(env, s.email, m.subject, m.html, undefined, headers, null, sendInfo)
       .catch(function () { return null; });
     /* ONLY A 4xx IS A REFUSAL (28 Dec 2026). Resend answering 429 or another 4xx has not taken the email, so Retry may send it
@@ -37810,7 +37873,7 @@ async function vpmeHandle(request, env, json) {
   }
   const out = { ok: true, done: fin, sent: sent, failed: failed, unknown: unknown, held: held, left: left, sent_count: counts.sent, failed_count: counts.failed, unknown_count: counts.unknown || 0, month: month };
   if (failed) out.error_note = 'The email service refused one, so this press stopped. Try again in a few minutes; the ones that did not go can be sent again with Retry after 10 minutes.';
-  if (unknown) out.error_note = 'The email service did not answer for one, so this press stopped. That person is counted as maybe sent and is never sent it again this month. Try again in a few minutes.';
+  if (unknown) out.error_note = 'The email service did not answer for one, so this press stopped. That person is counted as maybe sent and is never sent it again on its own: check Resend\'s log for them before the month ends. Try again in a few minutes.';
   if (notes.length) { out.audit_failed = true; out.note = notes.join(' '); }
   return json(out);
 }
