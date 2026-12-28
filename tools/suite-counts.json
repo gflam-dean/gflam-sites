@@ -3331,6 +3331,10 @@
   "checks": 209,
   "counted_by": "lines"
  },
+ "tools/test-canary-access-token-26dec.py": {
+  "checks": 130,
+  "counted_by": "lines"
+ },
  "tools/staging/db-functions-on-test.test.py": {
   "checks": 130,
   "counted_by": "lines"

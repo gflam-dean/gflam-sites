@@ -409,7 +409,7 @@ for role in ('owner', 'manager', 'marketing'):
 rc, w, out = play(argv=LIVE, target='live', extra_staff=[{'venue_id': 'ALPHA', 'role': 'manager'}])
 never_signed_in('live: a host row AND a manager row', rc, w, out, 'not only a host')
 rc, w, out = play(argv=LIVE, target='live', user={'phone': '61491570051'})
-never_signed_in('live: no login at Test Alpha has the canary mobile', rc, w, out, 'Add a host')
+never_signed_in('live: no login at Test Alpha has the canary mobile', rc, w, out, 'Add someone')
 rc, w, out = play(argv=LIVE, target='live', user={'email': 'dean@gflam.com.au'})
 never_signed_in('live: the host login carries a real email', rc, w, out, 'real email')
 rc, w, out = play(argv=('--target', 'staging'), user={'email': None})
