@@ -7,6 +7,7 @@
 
      A. lost before, recordable now: only a period the daily check told HQ about, once, with a reason, HQ owner/accounts only
      B. AT THAT PERIOD'S COUNTS (Terms 12.4: no change is billed backwards): a later raise or decrease, a venue taken off or added
+     C2. never a period the host was paused in, wholly or partly (Terms 12.10)
      C. no venue-day is ever billed twice, whatever is recorded first; the next bills are unchanged; waiting decreases
      D. a trail that does not add up: the lower count, and only with HQ's yes
      E. the words and the button in HQ
@@ -118,6 +119,36 @@ function eBills() { return w.live(HE).sort(function (a, b) { return a.period_sta
   check('MB29 voided with a reason, it can be recorded late again: one live bill', vb.status === 200 && re.status === 200 && eBills().length === 1, [vb.status, re]);
   var again = await daily('2027-01-20');
   check('MB30 the daily check never tells HQ about that period a second time', again.missed.length === 0 && w.ev('host_bill_missed', HE).length === 1, [again, w.ev('host_bill_missed', HE).length]);
+
+  /* Review of 28 Dec (builds/review-host-billing-a11-28dec.md) MUST 1: February's bill had already charged part of January. */
+  w.world(null); await daily('2027-01-17'); await late(); addLate('2027-01-24', 8); w.at(w.bne('2027-01-26', 10));
+  var h1 = await onTime('2027-02-14', '2027-03-14'), jb = eBills()[0], fb = eBills()[1];
+  await w.call('/admin/host-plan/bill-status', { bill_id: jb.id, status: 'void', reason: 'typo' }, ADMIN);
+  var h2 = await w.call(PV, m(), ADMIN), h3 = await w.call(RC, m(null, null, { amount_cents: 3855, reason: 'x' }), ADMIN), h4 = await w.call(RC, m(null, null, { amount_cents: 2500, reason: 'x' }), ADMIN);
+  check('MB43 January voided after February charged 24 January to 13 February for a venue: refused in plain words, no day twice', h1.status === 200 && h2.status === 409 && h3.status === 409 && h4.status === 409 && /already charges .*24 January/.test(h2.body.error) && eBills().length === 1 && w.twice(HE).length === 0, [h1.status, h2, h3.body, eBills().length]);
+  await w.call('/admin/host-plan/bill-status', { bill_id: fb.id, status: 'void', reason: 'redo' }, ADMIN);
+  var h5 = await late();
+  check('MB44 that February bill voided too: January can be recorded', h5.status === 200 && eBills().length === 1, h5);
+
+  section('C2. Never a period the host was paused in (Terms 12.10, review MUST 2)');
+  function paused(id) { return w.call('/admin/host-plan/host-save', { id: HE, status: id }, ADMIN); }
+  async function listed() { var l = await w.call('/admin/host-plan/list', {}, ADMIN); return (l.body.hosts.filter(function (h) { return h.id === HE; })[0].missed_bills || []).map(function (x) { return x.period_start; }); }
+  w.world(null); w.at(w.bne('2027-01-14', 10)); await onTime('2027-01-14', '2027-02-14');
+  w.at(w.bne('2027-02-10', 10)); await paused('paused'); w.at(w.bne('2027-04-20', 9)); await paused('active'); await daily('2027-04-20');
+  var ls = await listed(), k1 = await w.call(PV, m('2027-02-14', '2027-03-14'), ADMIN), k2 = await w.call(RC, m('2027-03-14', '2027-04-14', { amount_cents: 2500, reason: 'x' }), ADMIN), k3 = await w.call(PV, m('2027-04-14', '2027-05-14'), ADMIN);
+  check('MB45 paused by HQ 10 February to 20 April: the two whole months and the part month are not listed, previewed or recorded', ls.length === 0 && k1.status === 409 && k2.status === 409 && k3.status === 409 && /was paused/.test(k1.body.error) && /was paused/.test(k3.body.error) && eBills().length === 1, [ls, k1, k2.body, k3]);
+  var tl = w.ev('host_bill_missed', HE).map(function (e) { return e.detail.words; });
+  check('MB46 ...the trail does not say HQ can record those', tl.length > 0 && tl.every(function (t) { return /was paused/.test(t) && !/can still record/.test(t); }), tl);
+  /* the automatic pauses, by their own rows */
+  async function auto(rows) { w.world(null); rows.forEach(function (r) { trail(r[0], r[1], null, r[2] || {}, r[3]); }); await daily('2027-02-17'); var p = await w.call(PV, m(), ADMIN); return [p.status, (await listed()).indexOf('2027-01-14') >= 0]; }
+  var q1 = await auto([['host_card_failed', '2027-01-20', { paused: true }], ['host_card_unpaused', '2027-01-22']]);
+  var q2 = await auto([['host_free_month_paused', '2027-01-20'], ['host_free_month_unpaused', '2027-01-22']]);
+  check('MB47 a card-failure pause, or the first-month pause, for two days of it: refused and not listed', q1[0] === 409 && !q1[1] && q2[0] === 409 && !q2[1], [q1, q2]);
+  var q3 = await auto([['host_card_failed', '2027-01-20', { paused: false }]]), q4 = await auto([['host_free_month_paused', '2027-01-20'], ['host_free_month_pause_void', '2027-01-20', {}, 13]]);
+  var q5 = await auto([['host_saved', '2027-01-02', { before: { status: 'active' }, change: { status: 'paused' } }], ['host_saved', '2027-01-05', { before: { status: 'paused' }, change: { status: 'active' } }]]);
+  check('MB48 a failed card with no pause, a pause that never landed, or a pause over before the period: still recordable and listed', [q3, q4, q5].every(function (q) { return q[0] === 200 && q[1]; }), [q3, q4, q5]);
+  var q6 = await auto([['host_saved', '2027-01-20', { before: { status: 'paused' }, change: { status: 'active' } }]]);
+  check('MB49 set Live from paused with no row for when the pause began: not guessed, refused', q6[0] === 409 && !q6[1], q6);
 
   section('D. A trail that does not add up');
   w.world(null); await daily('2027-01-17'); link(w.U(321)).team_count = 15;   // a change whose trail row was lost

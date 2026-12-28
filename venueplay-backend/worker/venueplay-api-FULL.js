@@ -40018,7 +40018,12 @@ async function vphAdminList(request, env, json) {
       const m = missedBy[e.host_id] = missedBy[e.host_id] || [];
       if (!m.some((y) => y.period_start === ps)) m.push({ period_start: ps, period_end: pe, words: vphPeriodWords(ps, pe) });
     });
-  } catch (e) { /* left out */ }
+    for (const hid of Object.keys(missedBy)) {   // never one the host was paused in (vphPausedSpans)
+      const m = missedBy[hid]; delete missedBy[hid];
+      const sp = await vphPausedSpansOf(env, hid), left = m.filter((y) => !vphPausedIn(sp, y.period_start, y.period_end));
+      if (left.length) missedBy[hid] = left;
+    }
+  } catch (e) { Object.keys(missedBy).forEach((k) => { delete missedBy[k]; }); }
   const todayBne = vphStartDay(new Date().toISOString());
   if (cardBy) { const m = {}; (await vpaSelectAll(env, 'vp_host_bills', 'method=eq.card&select=id&order=id.asc')).forEach((r) => { m[r.id] = 1; });
     bills.forEach((bl) => { bl.method = m[bl.id] ? 'card' : 'manual'; }); }   // HQ shows a card bill without the hand buttons (review N-3)
@@ -42015,6 +42020,29 @@ function vphCountAt(link, evs, d) {
   const ok = !!cur && cur.team_count === link.team_count && (link.status !== 'active' || (cur.pending_team_count == null ? null : cur.pending_team_count) === (link.pending_team_count == null ? null : link.pending_team_count));
   return { then: then, ok: ok };
 }
+/* WHEN A HOST WAS PAUSED OR CLOSED (Terms 12.10: "While your plan is paused ... we make no new bills"; review 28 Dec 2026,
+   MUST 2), from its trail in time order: HQ's own status (host_saved), the card-failure pause and the first-month pause.
+   -> [[from ms, to ms]]. Set Live from paused with no row for the start: from the last row that had it Live (else always). A
+   pause whose end is not on the trail runs on. Both only ever refuse a late bill: HQ sorts those out by hand. */
+const VPH_PAUSE_TRAIL = 'host_created,host_saved,host_card_failed,host_card_unpaused,host_free_month_paused,host_free_month_pause_void,host_free_month_unpaused';
+function vphPausedSpans(evs) {
+  const out = [], off = (s) => s === 'paused' || s === 'ended'; let open = null, live = 0;
+  for (const e of (evs || [])) {
+    const d = (e && e.detail) || {}, t = Date.parse(new Date(e && e.at).toISOString()), a = e.action;
+    const was = a === 'host_saved' && d.before ? d.before.status : null, now = a === 'host_saved' && d.change ? d.change.status : a === 'host_created' && d.row ? d.row.status : null;
+    if (off(was) && open === null) open = live;
+    if (was === 'active' && open === null) live = t;
+    if (off(now) || a === 'host_free_month_paused' || (a === 'host_card_failed' && d.paused === true)) { if (open === null) open = t; }
+    else if (a === 'host_free_month_pause_void') open = null;   // it never landed
+    else if ((now === 'active' || a === 'host_card_unpaused' || a === 'host_free_month_unpaused') && open !== null) { out.push([open, t]); open = null; live = t; }
+  }
+  if (open !== null) out.push([open, Infinity]);
+  return out;
+}
+function vphPausedIn(spans, ps, pe) { const a = vpaBneDayStartMs(ps), z = vpaBneDayStartMs(pe); return (spans || []).some((s) => s[0] < z && s[1] > a); }
+async function vphPausedSpansOf(env, hostId) {
+  return vphPausedSpans(await vpaSelectAll(env, 'vp_host_events', 'host_id=eq.' + encodeURIComponent(hostId) + '&action=in.(' + VPH_PAUSE_TRAIL + ')&select=action,detail,at&order=at.asc,id.asc'));
+}
 async function vphMissedBillInputs(env, b) {
   const NO = ' Nothing was worked out.';
   const hostId = String(b.host_id || '');
@@ -42034,6 +42062,14 @@ async function vphMissedBillInputs(env, b) {
   if (!start) return { error: vphNextBill(null).error, status: 409, code: 'no_plan_start' };
   const nb = vphNextBill(start, null, ps);
   if (ps < nb.free_until) return { error: 'That period is in the free first month of ' + host.trading_name + '.' + NO, status: 409 };
+  if (vphPausedIn(await vphPausedSpansOf(env, hostId), ps, pe)) return { error: host.trading_name + ' was paused for all or part of ' + vphPeriodWords(ps, pe) + ', and no bill is made while a plan is paused (Terms 12.10). If part of it is owed, sort it out by hand.' + NO, status: 409 };
+  /* A LATER BILL MAY ALREADY CHARGE SOME OF THESE DAYS (review 28 Dec, MUST 1): this period's bill voided after the next one
+     carried a venue's part-month line for it. Refused: never the same venue day twice. */
+  const later = await vphRead(env, 'vp_host_bills', 'host_id=eq.' + hid + '&status=neq.void&period_start=gte.' + pe + '&select=period_start,period_end,venues&order=period_start.asc&limit=1000');
+  for (const lb of later) {
+    const x = (Array.isArray(lb.venues) ? lb.venues : []).filter((v) => v && v.kind === 'part_month' && v.from < pe && v.to > ps)[0];
+    if (x) return { error: 'The bill for ' + vphPeriodWords(lb.period_start, lb.period_end) + ' already charges ' + (x.name || 'a venue') + ' for ' + vphPeriodWords(x.from, x.to) + ', so this bill would charge those days twice. Void that bill first, or sort the rest out by hand.' + NO, status: 409 };
+  }
   /* Every venue on the plan in that period, the earliest link of each (ended and linked again is one venue, one line). */
   const all = await vphRead(env, 'vp_host_venues', 'host_id=eq.' + hid + '&select=id,venue_id,team_count,pending_team_count,status,started_at,ended_at&order=started_at.asc,id.asc&limit=1000');
   const seen = {}, was = all.filter((l) => { const s = vphStartDay(l.started_at), e = l.status === 'active' ? null : vphStartDay(l.ended_at);
@@ -42645,8 +42681,9 @@ async function vphMissedTell(env, h, nb, action, keep, subject, lead, why, label
   /* One row per period; a write that fails stops there, and the periods already written are still emailed (review round 2
      NIT: their rows exist, so the next hour would never tell them). The rest are told the next hour. */
   const done = [];
+  if (fresh.length && action === 'host_bill_missed') { const sp = await vphPausedSpansOf(env, h.id); fresh.forEach((p) => { p.paused = vphPausedIn(sp, p.ps, p.pe); }); }
   for (const p of fresh) {
-    try { await vphEventWrite(env, h.id, null, action, { period_start: p.ps, period_end: p.pe, words: 'No bill was made for ' + vphPeriodWords(p.ps, p.pe) + ' in time.' + (action === 'host_bill_missed' ? ' HQ can still record it late, with a reason.' : ' It can no longer be billed.') }, null, label || VPH_CARD_LABEL); }
+    try { await vphEventWrite(env, h.id, null, action, { period_start: p.ps, period_end: p.pe, words: 'No bill was made for ' + vphPeriodWords(p.ps, p.pe) + ' in time.' + (p.paused ? ' The host was paused for all or part of it, so HQ cannot record it late.' : action === 'host_bill_missed' ? ' HQ can still record it late, with a reason.' : ' It can no longer be billed.') }, null, label || VPH_CARD_LABEL); }
     catch (_) { break; }
     done.push(p);
   }
@@ -42659,7 +42696,7 @@ async function vphMissedMail(env, h, fresh, subject, lead, why, hand) {
     await vpaSendEmail(env, 'accounts@venueplay.com.au', vpaStaffSubject('action', subject + ': ' + name + ' (' + list.join('; ') + ')'),
       vpaStaffCard('<p style="font-size:15px;line-height:1.55;margin:0 0 12px">' + vpaEsc(name) + ' ' + lead + ' ' + vpaEsc(list.join('; ')) +
         ' on its bill day or the ' + VPH_LATE_DAYS + ' days after' + (hand ? '. ' : ', and it can no longer be billed. ') + why + '</p>' +
-        '<p style="font-size:13px;color:#6a6a75;margin:0">Nothing has been charged for ' + (fresh.length === 1 ? 'it' : 'them') + (hand ? '. If it is owed, press Record missed bill on that host in HQ &gt; Hosts and say why it is late.</p>' : '. Record it by hand if it is owed.</p>'), subject + ': ' + name, 'action'));
+        '<p style="font-size:13px;color:#6a6a75;margin:0">Nothing has been charged for ' + (fresh.length === 1 ? 'it' : 'them') + (hand && fresh.some((p) => p.paused) ? '. The host was paused for all or part of ' + vpaEsc(fresh.filter((p) => p.paused).map((p) => vphPeriodWords(p.ps, p.pe)).join('; ')) + ', so no bill can be recorded late for that.' + (fresh.every((p) => p.paused) ? '' : ' If the rest is owed, press Record missed bill on that host in HQ &gt; Hosts.') + '</p>' : hand ? '. If it is owed, press Record missed bill on that host in HQ &gt; Hosts and say why it is late.</p>' : '. Record it by hand if it is owed.</p>'), subject + ': ' + name, 'action'));
   } catch (_) { /* the trail rows and HQ > Hosts still say it */ }
   return fresh;
 }
