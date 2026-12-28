@@ -5156,10 +5156,10 @@ def local_checks(which):
             bad = [l.strip() for l in out.splitlines() if l.strip().startswith('FAIL')]
             n = len([l for l in out.splitlines() if l.strip().startswith('ok ')])
             ok('no template note reaches a customer: every email sender is run, html and plain text, and every one has a text part',
-               passwording.judged_pass(r.returncode, out) and n >= 87 and not bad,
+               passwording.judged_pass(r.returncode, out) and n >= 89 and not bad,
                detail=('; '.join(bad[:3]) if bad else '%d checks' % n),
-               why='run jsc tools/test-email-template-notes.js. The notes in venueplay/emails/ carry '
-                   'staff names and HQ detail, and they showed as words in the plain-text part')
+               why='run jsc tools/test-email-template-notes.js. Template notes carry staff names and HQ '
+                   'detail: they go in venueplay-backend/EMAIL-TEMPLATE-NOTES.md, never in the public file or an email')
 
         head('D10. The retention clock follows the venue status')
         t = os.path.join(ROOT, 'tools', 'test-status-moves-the-clock.js')

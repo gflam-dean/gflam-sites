@@ -1,5 +1,6 @@
 /* NO TEMPLATE NOTE EVER REACHES A CUSTOMER (audit 28 Dec 2026, E1; also E2 text parts and E3 names with $).
-   The templates under venueplay/emails/ carry notes for us in HTML comments (staff names, HQ and migration detail).
+   The templates under venueplay/emails/ are public files and carried notes for us in HTML comments (staff names, HQ and
+   migration detail). The notes are now in venueplay-backend/EMAIL-TEMPLATE-NOTES.md; only the IF markers stay.
    welcome, welcome-group, welcome-hq and venue-onboarding sent them, and the plain-text part showed them as words.
 
    This RUNS the Worker's REAL send functions (tools/rig-billing-worker.js, the REAL template files, a fake Resend) and
@@ -37,9 +38,11 @@ SENT_TEMPLATES.forEach(function (n) { TPL[n + '.html'] = readFile('venueplay/ema
 /* A NOTE'S OWN WORDS: every run of 7 words from every comment in every template. The IF markers are not notes. */
 function norm(s) { return String(s).toLowerCase().replace(/&#39;/g, "'").replace(/[^a-z0-9']+/g, ' ').trim(); }
 var GRAMS = [];
-SENT_TEMPLATES.concat(NOT_SENT).forEach(function (n) {
-  (readFile('venueplay/emails/' + n + '.html').match(/<!--[\s\S]*?-->/g) || []).forEach(function (c) {
-    if (/^<!--(END)?IF:/.test(c)) return;
+/* The templates are PUBLIC files, so their notes live in this unpublished one. */
+var NOTES = readFile('venueplay-backend/EMAIL-TEMPLATE-NOTES.md');
+[NOTES].forEach(function () {
+  (NOTES.match(/<!--[\s\S]*?-->/g) || []).forEach(function (c) {
+    if (/^<!--((END)?IF:|OVERAGE_)/.test(c) || c.length < 12) return;
     var w = norm(c.slice(4, -3).replace(/<[a-z\/][^<>]*>/gi, ' | ')).split(' ');   // a note's sample markup is not its words
     for (var i = 0; i + 7 <= w.length; i++) GRAMS.push(w.slice(i, i + 7).join(' '));
   });
@@ -156,6 +159,9 @@ var INV = { id: 'in_1', number: 'V-1', customer: 'cus_1', customer_email: 'owner
   (RIG_API_SRC.match(/'\/emails\/' \+ \([^)]*\)|'\/emails\/[a-z-]+\.html'/g) || []).forEach(function (s) { (s.match(/[a-z-]+(?=\.html)/g) || []).forEach(function (n) { named.push(n); }); });
   check('every template the Worker loads is one this suite sends', named.length >= SENT_TEMPLATES.length && named.every(function (n) { return SENT_TEMPLATES.indexOf(n) !== -1; }), named);
   check('every template load goes through vpaStripNotes', loads.length === 7 && loads.every(function (s) { return /vpaStripNotes\(/.test(s); }), loads.length);
+  var noted = covered.filter(function (n) { return (readFile('venueplay/emails/' + n + '.html').match(/<!--[\s\S]*?(-->|$)/g) || []).some(function (c) { return !/^<!--((END)?IF:[a-zA-Z0-9_-]+|OVERAGE_(START|END))-->$/.test(c); }); });
+  check('no public template file carries a note (they are in venueplay-backend/EMAIL-TEMPLATE-NOTES.md)', noted.length === 0, noted);
+  check('the notes are still read for leaked words', GRAMS.length > 500, GRAMS.length);
   check('vpaStripNotes keeps only the IF markers', vpaStripNotes('<!-- a > b -->\n<p>x</p><!-- in -->\n<!--IF:a--><p>y</p><!--ENDIF:a--><!--IF: a note -->') === '<p>x</p>\n<!--IF:a--><p>y</p><!--ENDIF:a-->', vpaStripNotes('<!-- a > b -->\n<p>x</p><!-- in -->\n<!--IF:a--><p>y</p><!--ENDIF:a--><!--IF: a note -->'));
   check('the text part drops a note whole, even one with ">" in it', helpPlainFromHtml('<!-- People (x > y) tick. Merge fields: --><p>Hi</p>') === 'Hi\n', helpPlainFromHtml('<!-- People (x > y) tick. Merge fields: --><p>Hi</p>'));
 

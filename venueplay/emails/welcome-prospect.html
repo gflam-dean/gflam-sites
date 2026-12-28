@@ -1,36 +1,3 @@
-<!--
-  VenuePlay transactional email: YOUR VENUEPLAY ACCOUNT (a prospect HQ or the autopilot set up in one step)
-  Sent once by the billing Worker (vpaFireProspectWelcome) when HQ > Venues > Set up a prospect builds
-  an account for a venue that replied "yes, tell me more" (Dean, 28 Oct 2026).
-
-  VERSION 3 (Dean, 29 Oct 2026): on brand, the same frame as every other VenuePlay email (the dark
-  header with the logo, the white card, the pink button), and it signs them in BY PHONE: "everyone has
-  their phone in their hand and they may not be at their email." A prospect with a real Australian
-  mobile has it on their login, so the button opens the sign-in on the mobile option with their number
-  filled in, and the email says we will text them a code. With no mobile, the button is the one-click
-  link (migration 123); without one, /app/go offers to email them a link. Never the email-code sign-in
-  (Dean, 29 Oct 2026: "it's got to be phone number"); after the link, the app asks their name and mobile. It never tells a "this link works once, next time sign in
-  with your email" story. Still short and in Dean's voice, the favour he promised (dean-sales-reply-tone).
-  Everything else (the Terms tick, their TV, a first game, their card) lives in the app's first-run setup.
-  It is transactional: they asked for it. Who we are and how to stop product emails are in the footer.
-  Sections kept or stripped by vpaTplSections in the Worker: slides / noslides (did HQ load their screen
-  ads), sms / oneclick / viacode / nooneclick (how they sign in; exactly one is kept; viacode is the short link, which opens the text-code sign-in), samelogin (their mobile and email
-  are already one VenuePlay login at another venue), founding / foundingnodate / standard (offer: founding while their offer's
-  sign-in date has not passed, Dean 7 Nov 2026: the free month must START by that date to keep the offer price).
-  Merge fields:
-    {{greeting}} {{venue_name}} {{signin_url}} {{login_email}} {{login_mobile}} {{player_count}} (their plan's players, 10 unless told) {{cancel_url}}
-    {{player_rate}} {{plan_total}} (players x rate, e.g. $25.00) {{offer_phrase}} {{offer_deadline}} (the offer's own day, "30 November") {{terms_url}} {{privacy_url}} {{support_email}} {{support_phone}}
-    {{support_tel}} {{unsubscribe_url}} {{signoff}} (Dean, 29 Oct 2026: "Cheers," then whoever's mailbox the venue
-    wrote to (sender_name from the autopilot), then VenuePlay, then venueplay.com.au; "The VenuePlay team"
-    without one. The email itself always comes from hello@ and replies go to hello@.)
-  NOT A SIGN-UP THAT STARTS BILLING (Dean, 29 Oct 2026, phase 2, migration 127), worded to what the code does: a
-  prospect's account has no Stripe customer or subscription, so nothing can be charged. Their free month starts the
-  first time they sign in (/account/prospect-start). Reminders go on day 3, day 23 and day 29 (the day before it ends)
-  (prospect-reminder.html). With no card at the end the account pauses (suspended, free_month_ended: games off,
-  TV keeps its ads) and the offer price they were set up on goes. {{cancel_url}} asks before it cancels. Only the
-  top comment is stripped before sending, so notes go here, never inside the body.
-  House rules: no em dashes, ACT not "the ACT", never "roster".
--->
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f7;margin:0;padding:0;font-family:Manrope,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif">
   <tr><td align="center" style="padding:24px 12px">
     <div style="display:none;max-height:0;overflow:hidden;opacity:0">As promised, your venueplay account for {{venue_name}} is ready to have a play with.</div>
