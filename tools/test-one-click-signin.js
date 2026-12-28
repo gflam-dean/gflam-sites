@@ -180,9 +180,10 @@ var TOKEN_B = 'Zz_-9876543210zyxwvutsrqponmlkjihgfedcbaZYX';
 function offerCode(answer) {
   var els = {}, SS = store(), posts = [];
   function E(id) { if (!els[id]) { els[id] = new El(id); els[id].attrs = {}; els[id].setAttribute = function (k, v) { this.attrs[k] = v; }; els[id].classList.toggle = function () {}; els[id].focus = function () {}; } return els[id]; }
-  ['st-form', 'st-code', 'st-check', 'st-cerr', 'st-done', 'st-held', 'st-held-words', 'st-tvcode', 'st-tvline', 'st-open', 'st-resend', 'st-change', 'st-end']
+  ['st-form', 'st-code', 'st-check', 'st-cerr', 'st-done', 'st-held', 'st-held-words', 'st-held-signin', 'st-tvcode', 'st-tvline', 'st-open', 'st-resend', 'st-change', 'st-end']
     .concat(['st-c1', 'st-c2', 'st-c3', 'st-c4', 'st-c5', 'st-c6']).forEach(E);
   '123456'.split('').forEach(function (d, i) { els['st-c' + (i + 1)].value = d; });
+  els['st-held-signin'].hidden = true;
   var root = { document: { getElementById: function (id) { return els[id] || null; }, addEventListener: function () {}, querySelector: function () { return null; } },
     sessionStorage: SS, VP_START_API: 'https://api.venueplay.com.au', setTimeout: function () {}, clearTimeout: function () {},
     fetch: function (url, o) { if (!o || !o.body) return Promise.resolve({ status: 200, json: function () { return Promise.resolve({}); } });
@@ -281,6 +282,13 @@ var SC = goPage('#t=' + TOKEN_A); settle();
 check('SCANNER: a fresh browser with nothing in this tab opens the link: it waits for the tap and sends nothing', SC.result === 'ready' && SC.calls.length === 0 && SC.verifies.length === 0, [SC.result, SC.calls]);
 
 /* ============ 3b. the sign-in page checks the code on the 6th digit (taps audit cut 2, Jobs row 486) ============ */
+/* "ALREADY DEALT WITH" IS NEVER A DEAD SCREEN (A9 S4, 28 Dec 2026). */
+var DB1 = offerCode({ ok: true, outcome: 'done_before', message: 'This sign-up has already been dealt with.' });
+check('done_before shows the words AND a Sign in button', DB1.els['st-held'].hidden === false && DB1.els['st-held-signin'].hidden === false, DB1.els['st-held-signin'].hidden);
+var HE1 = offerCode({ ok: true, outcome: 'held', message: 'Thanks, we\'ll check your venue.' });
+check('a held sign-up shows no Sign in button (there is nothing to sign in to yet)', HE1.els['st-held-signin'].hidden === true);
+check('and the page carries it: a Sign in button to /app, hidden until wanted', /<a class="btn btn-primary" id="st-held-signin" href="\/app" hidden>Sign in<\/a>/.test(readFile('venueplay/nsw.html')) && readFile('venueplay/nsw.html').indexOf('#st-held-signin[hidden]{display:none}') > 0);
+
 section('3b. The sign-in page (venue staff and hosts, by text) checks the code by itself on the 6th digit, once per code');
 var INDEX_3B = readFile('venueplay/app/index.html');
 function otpBox() {

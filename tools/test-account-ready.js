@@ -182,7 +182,7 @@ async function main() {
 
   section('2. Never twice');
   var again = await call('/start/verify', { start_id: a.id, code: TEXTS[0].body.sms.otp }, NET());
-  check('the same code again: done before, no second text, no second email', again.body.outcome === 'done_before' && MM.length === 1 && welcomes().length === 1, again.body);
+  check('the same code again (a lost answer, A9 S4): the done screen again, no second text, no second email', again.body.outcome === 'made' && again.body.again === true && MM.length === 1 && welcomes().length === 1, again.body);
   var r2 = await vpsAccountReady(ENV, DB.vp_signup_starts[0], v.id, { venue: v.name, tv_code: v.join_code });
   check('a second call for the same venue (a retry, a double tap that got past the claim): nothing sent', r2.texted === false && r2.emailed === false && MM.length === 1 && welcomes().length === 1 && readyRows(v.id).length === 1, r2);
   AUDIT_DOWN = true;

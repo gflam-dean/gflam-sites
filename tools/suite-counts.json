@@ -1548,7 +1548,7 @@
   "counted_by": "lines"
  },
  "tools/test-one-click-signin.js": {
-  "checks": 152,
+  "checks": 155,
   "counted_by": "lines"
  },
  "tools/test-one-room-one-identity.js": {
@@ -2016,7 +2016,7 @@
   "counted_by": "lines"
  },
  "tools/test-signup-core.js": {
-  "checks": 132,
+  "checks": 137,
   "counted_by": "lines"
  },
  "tools/test-signup-pack-p1-23dec.js": {

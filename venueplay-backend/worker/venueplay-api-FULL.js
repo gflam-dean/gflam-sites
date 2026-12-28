@@ -6332,6 +6332,28 @@ async function vpsDecide(env, json, row) {
   return json({ ok: true, outcome: 'made', venue: done.venue, tv_code: done.tv_code, slug: done.slug, go_url: done.go_url, players: VPS_START_PLAYERS, ready: ready });
 }
 
+/* THE LOST ANSWER (A9 S4, 28 Dec 2026): the code was right and the sign-up was decided, the answer never reached the
+   phone, and they send the same code again. Only a request that has just passed vpsCheckCode gets here (the code, still in
+   its ten minutes). A held one reads the held words again. A made one, within 10 minutes of being made, gets the done
+   screen again with a fresh one-tap link, and only for an owner login that is still on the mobile that passed the code.
+   Nothing is made, texted or emailed. null = "already dealt with". */
+const VPS_AGAIN_MS = 10 * 60000;
+async function vpsAnswerAgain(env, row) {
+  if (/^held_/.test(String(row.outcome))) return { ok: true, outcome: 'held', message: VPS_START_WORDS.unlisted };
+  if (row.outcome !== 'made' || !row.venue_id || !(Date.now() - Date.parse(row.verified_at) < VPS_AGAIN_MS)) return null;
+  try {
+    const nine = String(row.mobile || '').replace(/\D/g, '').slice(-9);
+    const staff = await vpaSelect(env, 'vp_venue_staff', 'venue_id=eq.' + encodeURIComponent(row.venue_id) + '&role=eq.owner&select=auth_user_id&limit=5');
+    let loginId = null;
+    for (const s of (staff || [])) {
+      const u = await vpaAuthGetUser(env, s.auth_user_id);
+      if (u && nine.length === 9 && String(u.phone || '').replace(/\D/g, '').slice(-9) === nine) { loginId = u.id; break; }
+    }
+    const done = await vpsDone(env, row.venue_id, loginId);
+    return { ok: true, outcome: 'made', again: true, venue: done.venue, tv_code: done.tv_code, slug: done.slug, go_url: done.go_url, players: VPS_START_PLAYERS };
+  } catch (e) { console.log('[start] answer again: ' + String((e && e.message) || e).slice(0, 200)); return null; }
+}
+
 async function vpsStartVerify(request, env, json) {
   const ip = request.headers.get('cf-connecting-ip') || '';
   if (!(await helpIpLimit(env, 'startv', ip, VPS_START_VERIFY_PER_IP, 600))) return json({ error: VPS_START_WORDS.busy }, 429);
@@ -6342,7 +6364,7 @@ async function vpsStartVerify(request, env, json) {
   /* A start claimed but with nothing made (another tab still making it, or a failure after the claim): try again, never
      "already dealt with" for a sign-up that has no venue (review r2 S2). */
   if (c.row.outcome === 'made' && !c.row.venue_id && !c.row.founding_id) return json({ error: VPS_START_WORDS.blip, try_again: true }, 503);
-  if (c.row.outcome !== 'pending') return json({ ok: true, outcome: 'done_before', message: VPS_START_WORDS.done_before });
+  if (c.row.outcome !== 'pending') return json((await vpsAnswerAgain(env, c.row)) || { ok: true, outcome: 'done_before', message: VPS_START_WORDS.done_before });
   if (vpsEntity(_b.body.kind)) c.row.kind = _b.body.kind;
   return await vpsDecide(env, json, c.row);
 }
