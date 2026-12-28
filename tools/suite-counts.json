@@ -3715,6 +3715,10 @@
   "checks": 44,
   "counted_by": "lines"
  },
+ "tools/test-reload-winner-29dec.js": {
+  "checks": 11,
+  "counted_by": "lines"
+ },
  "tools/test-raffle-keeps-game-20dec.js": {
   "checks": 51,
   "counted_by": "lines"

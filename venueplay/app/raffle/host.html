@@ -748,7 +748,7 @@
         if(!_stillLive){ renderRange(); renderResults(); }
         if(_stillLive && g.last_seq!=null && Array.isArray(g.last_tickets) && g.last_tickets.length){
           hostStatus("Recovered your raffle");
-          renderRange(); renderResults();
+          G.busy=true; try{ renderRange(); renderResults(); } finally { G.busy=false; }   // busy: renderRange sends no "next prize" card, so the winner is the first thing the TV hears (29 Dec 2026)
           /* Rebuild the live round through the SAME path a fresh draw takes, so the winner card,
              the resolve buttons and the TV broadcast are all exactly what they would normally be
              rather than a second hand-built copy that can drift. */
@@ -1394,7 +1394,7 @@
     }
 
     if(typeof CD!=="undefined" && CD && CD.running()) CD.cancel(true);   // the draw has started: the TV leaves the countdown with it
-    G.busy=true; clearTimers(); G.lastWin=null;
+    G.busy=true; G.spin=true; clearTimers(); G.lastWin=null;   // spin: a ticket is being drawn, so leaving the page must not send the TV to the ads (pagehide)
     $("winnerCard").classList.remove("show"); $("claimBtn").classList.remove("pulse");
     drawBtnBusy();
     /* SHOW EACH PRIZE ON THE TV BEFORE ITS DRAW (Dean, 9 Nov 2026; off unless switched on): the wall puts up
@@ -1412,12 +1412,12 @@
       .then(function(){ return apiPost("/host/draw", drawBody()); })
       .then(function(r){ return drawSent.then(function(){ sendPick(r); return wait.then(function(){ return r; }); }); })
       .then(function(r){ revealServer(r); })
-      .catch(function(e){ stopSpin(); G.busy=false; drawBtnIdle(); hostError(e.message||"The draw did not go through. Reload the page to see the current draw, then try again."); sendIdle(); rulesAgain(e); });
+      .catch(function(e){ stopSpin(); G.busy=false; G.spin=false; drawBtnIdle(); hostError(e.message||"The draw did not go through. Reload the page to see the current draw, then try again."); sendIdle(); rulesAgain(e); });
   }
 
   // reveal the SERVER's drawn ticket(s)
   function revealServer(r){
-    stopSpin(); G.busy=false;
+    stopSpin(); G.busy=false; G.spin=false;
     var nums=(r.tickets||[]).slice();
     if(r.pad) G.serverPad=r.pad;
     if(!nums.length){ drawBtnIdle(); hostError("No tickets left to draw"); sendIdle(); return; }
@@ -1574,13 +1574,14 @@
        the same tick, so the redraw looked like a second spin for no reason. */
     send({ t:"redraw", numbers:voided, pad:padWidth(), min:G.min, max:G.max, prizeLabel:prizeLabel(), noticeMs:REDRAW_NOTICE_MS });
 
-    G.busy=true; drawBtnBusy(); startLocalSpin();
+    G.busy=true; G.spin=true; drawBtnBusy(); startLocalSpin();
     var drawSent=new Promise(function(res){ setTimeout(function(){ try{ if(G.busy) sendDrawing(); } finally { res(); } }, REDRAW_NOTICE_MS); });   // the pick follows "drawing" (R2-S1, see startDraw)
     var wait=new Promise(function(res){ setTimeout(res, REDRAW_NOTICE_MS + drawMs()); });
     var body=drawBody(); body.redraw_of_seq=seq;
     apiPost("/host/draw", body)
       .then(function(r){ return drawSent.then(function(){ sendPick(r); return wait.then(function(){ return r; }); }); })
       .then(function(r){ revealServer(r); })
+      .catch(function(e){ G.spin=false; throw e; })
       .catch(function(e){ stopSpin(); G.busy=false; drawBtnNext(); hostError(e.message||"The draw did not go through. Reload the page to see the current draw, then try again."); sendIdle(); });
   }
   // start a fresh raffle: end the current game so drawn tickets clear
@@ -2036,7 +2037,10 @@
 
   window.addEventListener("pagehide", function(){
     _leaving = true;                          // the socket closing as the page goes is not a dropped link
-    if(G.round) return;
+    /* A SPIN IS A LIVE DRAW TOO (rig audit R1, 29 Dec 2026): the server has the ticket before the console shows it. The TV
+       played its goodbye and left for the ads over the winner the reloaded console had just sent. A spin nobody comes back
+       to leaves the TV by itself (renderDrawing's own timer in raffle/screen.html). */
+    if(G.round || G.spin) return;
     if(!TVC.onAir()) return;   // never took the TV, so nothing to hand back: a settings tablet closing must not touch the wall
     try{ rawSend({ t:"to_ads" }); }catch(e){}   // sync on unload; an async signed send never lands before the page dies. NOT exempt: under enforce this is dropped, see vp-sign.js EXEMPT
   });
