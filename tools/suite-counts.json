@@ -1164,7 +1164,7 @@
   "counted_by": "lines"
  },
  "tools/test-tapguard-bingo-musical.js": {
-  "checks": 98,
+  "checks": 117,
   "counted_by": "lines"
  },
  "tools/test-unsub-plain-note-494.js": {

@@ -110,7 +110,13 @@
     }, true);
     /* the tick: a step change with no repaint is dated near when it happened, not at the next tap (MUST 1 above) */
     var every = (opts && typeof opts.every === "function") ? opts.every : (typeof setInterval === "function" ? setInterval : null);
-    if (every) { try { every(function () { try { look(); } catch (e) {} }, TICK_MS); } catch (e) {} }
+    var timer = null;
+    if (every) { try { timer = every(function () { try { look(); } catch (e) {} }, TICK_MS); } catch (e) {} }
+    /* the page is going away (or into the back/forward cache): stop the tick so it never runs for a page nobody sees */
+    var win = (opts && opts.win) || doc.defaultView || root, clear = (opts && typeof opts.clear === "function") ? opts.clear : (typeof clearInterval === "function" ? clearInterval : null);
+    if (timer != null && clear && win && typeof win.addEventListener === "function") {
+      try { win.addEventListener("pagehide", function () { try { clear(timer); } catch (e) {} }); } catch (e) {}
+    }
     if (typeof MutationObserver === "function") {
       var mo = new MutationObserver(look);
       for (var i = 0; i < ids.length; i++) {

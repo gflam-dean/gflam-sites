@@ -328,8 +328,72 @@ var ng8 = btn('New game', '', function () { S8.startedAt = 'game-3'; S8.undo = {
 var cA = btn('8', '', function () { C8c.push(8); if (S8.undo) { S8.undo = null; S8.gen++; S8.drawId = null; } });   // commitNewGame: openServerDraw at the first number
 var cB = btn('9', '', function () { C8c.push(9); });
 W8b.els.startBar.appendChild(ng8); W8b.els.callerGrid.appendChild(cA); W8b.els.callerGrid.appendChild(cB);
-NOW += 5000; W8b.click(ng8); NOW += 150; T8b.tick(); NOW += 3000; W8b.click(cA); NOW += 150; T8b.tick(); NOW += 100; W8b.click(cB);
+NOW += 150; T8b.tick(); NOW += 5000;   // 8b left a step change (game-2) that nothing has looked at: the tick dates it first, so the New game tap is not its victim
+var eng8 = W8b.click(ng8); show('the New game tap itself goes through (not swallowed by the step change 8b left)', !eng8.stopped && !!S8.undo, [eng8.stopped, !!S8.undo]);
+NOW += 150; T8b.tick(); NOW += 3000; W8b.click(cA); NOW += 150; T8b.tick(); NOW += 100; W8b.click(cB);
 show('New game, then numbers 8 and 9 tapped 250 ms apart: BOTH called', C8c.join() === '8,9', C8c.join());
+
+print('\n8c2. the tick is stopped when the page goes (pagehide)');
+(function () {
+  var listeners = {}, cleared = [], win = { addEventListener: function (t, f) { (listeners[t] = listeners[t] || []).push(f); } };
+  var Wp = world(['areaP']);
+  VPTapGuard.install(Wp.doc, ['areaP'], { now: clock, every: function () { return 77; }, clear: function (id) { cleared.push(id); }, win: win });
+  show('install listens for pagehide', !!listeners.pagehide && listeners.pagehide.length === 1);
+  show('nothing is cleared before the page goes', cleared.length === 0);
+  listeners.pagehide.forEach(function (f) { f(); });
+  show('pagehide clears the timer the tick returned', cleared.join() === '77', cleared.join());
+  var Wq = world(['areaQ']), l2 = 0;
+  VPTapGuard.install(Wq.doc, ['areaQ'], { now: clock, every: function () { return null; }, clear: function () { throw new Error('x'); }, win: { addEventListener: function () { l2++; } } });
+  show('no timer id (the stand-in returns nothing): no pagehide listener, nothing to clear', l2 === 0, l2);
+  var Wr = world(['areaR']);
+  var okThrow = (function () { try { VPTapGuard.install(Wr.doc, ['areaR'], { now: clock, every: function () { return 5; }, clear: function () { throw new Error('x'); }, win: { addEventListener: function (t, f) { f(); } } }); return true; } catch (e) { return false; } })();
+  show('a clear that throws, or a window that throws, never breaks install', okThrow);
+  var okWin = (function () { try { VPTapGuard.install(world(['areaS']).doc, ['areaS'], { now: clock, every: function () { return 5; }, clear: function () {}, win: { addEventListener: function () { throw new Error('y'); } } }); return true; } catch (e) { return false; } })();
+  show('...nor a window whose addEventListener throws', okWin);
+  show('the page code has the pagehide stop in ES5 (no arrow, no let)', /addEventListener\("pagehide"/.test(GUARD) && !/=>|\blet\b|\bconst\b/.test(GUARD.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '')));
+})();
+
+print('\n8c3. TRIVIA (shipped 27 Dec) with the 150 ms tick on: the tick only dates a change EARLIER');
+(function () {
+  var TIDS = ['runBody', 'startBar'];
+  function tmoment(T) { return function () { return T.status + ':' + (T.gameId || '') + ':' + ((T.current && T.current.qseq) || 0); }; }   // trivia/host.html:2604
+  function mk(withTick) {
+    var W = world(TIDS), T = { status: 'running', gameId: 'g1', current: { qseq: 1 } }, tk = ticker(), log = [];
+    var g = VPTapGuard.install(W.doc, TIDS, withTick ? { now: clock, moment: tmoment(T), every: tk.every } : { now: clock, moment: tmoment(T), every: function () {} });
+    return { W: W, T: T, tk: tk, log: log, g: g };
+  }
+  /* the shipped trivia behaviours, replayed with the tick on (the 59 in test-host-double-tap.js run with no tick: jsc has no setInterval) */
+  var X = mk(true), body = X.W.els.runBody;
+  function paintQ() { body.clear(); var b = btn('Reveal answer', 'revealBtn', function () { X.log.push('reveal'); paintR(); }); body.appendChild(b); X.g.relook(); return b; }
+  function paintR() { body.clear(); var b = btn('Next question', '', function () { X.log.push('next'); paintQ(); }); body.appendChild(b); X.g.relook(); return b; }
+  var rv = paintQ(); NOW += 5000; X.tk.tick(); X.W.click(rv); var nx = body.children[0]; NOW += 90; X.tk.tick(); var e2 = X.W.click(nx);
+  show('tick on: Reveal answer double tap (90 ms): the second tap on Next question is swallowed', X.log.join() === 'reveal' && e2.stopped, X.log.join());
+  NOW += 130; X.tk.tick(); X.W.click(nx); show('tick on: a 220 ms tap is swallowed too', X.log.join() === 'reveal', X.log.join());
+  NOW += 700; X.tk.tick(); X.W.click(nx); show('tick on: a deliberate tap after 600 ms goes through', X.log.join() === 'reveal,next', X.log.join());
+  var hold = btn('End round', '', function () { X.log.push('end'); }); hold.classList.add('vp-press'); body.appendChild(hold);
+  NOW += 5; X.tk.tick(); X.W.click(hold); show('tick on: the hold to end (.vp-press) is left alone', X.log[X.log.length - 1] === 'end');
+  var kb = body.children[0]; NOW += 10; X.tk.tick(); var ek = X.W.click(kb, 0); show('tick on: a keyboard / script click (detail 0) is never held back', !ek.stopped);
+  /* paper round: same words, a new step (review 28 Dec SHOULD 1) */
+  var P = mk(true), pb = P.W.els.runBody, plog = [];
+  function paperNext() { pb.clear(); var b = btn('Next question', '', function () { plog.push('q' + P.T.current.qseq); }); pb.appendChild(b); P.g.relook(); return b; }
+  var pn = paperNext(); NOW += 5000; P.tk.tick(); P.W.click(pn); NOW += 900; P.tk.tick(); P.T.current = { qseq: 2 }; pn = paperNext(); NOW += 50; P.tk.tick();
+  var e950 = P.W.click(pn); show('tick on: paper round, reply at 900 ms, tap at 950 ms on the same words is swallowed', plog.length === 1 && e950.stopped, plog.join());
+  NOW += 700; P.tk.tick(); P.W.click(pn); show('tick on: ...and a tap after its 600 ms goes through', plog.join() === 'q1,q2', plog.join());
+  /* the property */
+  var A = mk(true), Ab = btn('Next question', '', function () { A.log.push('n'); }); A.W.els.runBody.appendChild(Ab); A.g.relook();
+  NOW += 5000; A.tk.tick(); A.T.current = { qseq: 2 };   // a step change with NO repaint (a moment id moves; nothing in the area repaints)
+  NOW += 50; A.tk.tick(); NOW += 50; var eA = A.W.click(Ab);
+  show('PROPERTY: a change with no repaint, tick 50 ms later, tap 100 ms after the change on a guarded trivia button: swallowed', eA.stopped && A.log.length === 0, A.log.join());
+  var B = mk(false), Bb = btn('Next question', '', function () { B.log.push('n'); }); B.W.els.runBody.appendChild(Bb); B.g.relook();
+  NOW += 5000; B.T.current = { qseq: 2 }; NOW += 100; var eB = B.W.click(Bb);
+  show('PROPERTY: the same with NO tick (the shipped guard): swallowed too (dated at the tap), so the tick gives the same answer', eB.stopped && B.log.length === 0, B.log.join());
+  var C = mk(true), Cb = btn('Next question', '', function () { C.log.push('n'); }); C.W.els.runBody.appendChild(Cb); C.g.relook();
+  NOW += 5000; C.T.current = { qseq: 2 }; NOW += 100; C.tk.tick(); NOW += 650; C.tk.tick(); var eC = C.W.click(Cb);
+  show('PROPERTY: the tick dated the change 100 ms in, so a tap 750 ms after the change goes through (the no-tick guard would have swallowed it: dated at the tap)', !eC.stopped && C.log.length === 1, C.log.join());
+  var D = mk(false), Db = btn('Next question', '', function () { D.log.push('n'); }); D.W.els.runBody.appendChild(Db); D.g.relook();
+  NOW += 5000; D.T.current = { qseq: 2 }; NOW += 750; var eD = D.W.click(Db);
+  show('...and with no tick that same tap is swallowed (the change is only seen at the tap): the tick only ever shortens a window', eD.stopped, D.log.join());
+})();
 
 print('\n8d. bingo, a drawn night: the first Next number after the draw opened');
 var W8d = world(BIDS, BQ.concat(BF)), T8d = ticker(), balls8 = 0;
