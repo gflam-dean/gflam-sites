@@ -29,7 +29,18 @@
 --        is the caller, or whose team row for the caller lists this venue.
 --      A host-role login that is no host plan's (HQ added it), an ordinary venue's own host, an owner, a manager and HQ
 --      are never in it. Unlike the Worker it cannot "fail open": a read inside one SQL statement either runs or the
---      whole read errors.
+--      whole read errors. TWO PLACES IT IS NARROWER THAN THE WORKER, on purpose (it only ever reads LESS):
+--        * the switch. The Worker never holds while its VPH_HOST_PLAN switch is off (a Worker variable the database
+--          cannot see); this helper holds whatever the switch says. With the switch off a paused host plan login still
+--          reads no names, which only narrows.
+--        * the Worker's mid-night carry-on (review 856 S2: a members draw picked from in the last 6 hours may be picked
+--          from again by a paused host). The helper does NOT copy it: the names stay off. The draw still works, because
+--          the pick is the Worker's on the service key and the console asks it (see "THE DRAW BUTTON" below).
+--      It can be called by any signed-in login over PostgREST (/rest/v1/rpc/vp_host_plan_held_venue_ids). That is
+--      harmless: it reads auth.uid() only, so it answers the caller's OWN held venue ids and nothing about anyone else.
+--      An HQ staffer who is not HQ's owner or accounts and ALSO holds a held host plan row at a pub reads no draw results
+--      there (272's admin policy is owner and accounts only). The Worker holds that login the same way (its members draw
+--      gate reads the staff row, not HQ), so the two agree; left as it is.
 --   2. v_vp_members_list (create or replace, the SAME seven columns, security_barrier kept, grants re-said as 208):
 --      staff venues MINUS the held ones; HQ (vp_is_platform_admin()) unchanged.
 --   3. vp_member_draw_results_host_select (dropped and made again, same command and role): staff venues MINUS the held
@@ -47,14 +58,19 @@
 --   HQ admin (no staff row)                          names / (admin policy as 272 left it)       (as before)
 --   anon                                             nothing / nothing   (as before)
 --   service_role (both Workers: the draw, the record download)  every row (bypasses row security, as before)
--- The Worker's mid-night carry-on (review 856 S2: a draw picked from in the last 6 hours finishes) is the Worker's, on
--- the service key, and is unchanged: a host paused mid-night still picks and sees tonight's winner on the draw screen.
--- A console page reloaded after the pause shows an empty list; the pick itself answers the paused words.
+-- THE DRAW BUTTON (members/host.html startDraw, the same commit). A held host's console loads an empty list. Before this
+-- commit the page stopped an empty list itself with "No active members to draw from. Enable at least one member", which
+-- a host cannot do, so a paused host never saw the paused words, and a host paused mid-night lost the Worker's 6-hour
+-- carry-on once the page reloaded (a winner already on screen still resolved). Now a HOST's empty list goes to the
+-- Worker, which answers with its own words: HOST_PUB_PAUSED_MSG, 'No valid members to draw from', or tonight's winner
+-- within the carry-on (the pick is the Worker's own read on the service key). Nothing goes to the TV first. An owner,
+-- a manager or HQ still gets the page's words. The carry-on is unchanged and stays the Worker's alone.
 -- NOT CHANGED: vp_member_rosters (list headings only, no person), vp_member_draws (draw settings, no person), the table
 -- vp_members (owner and ticked managers only since 231/260), vp_players (no table grant to authenticated).
 --
 -- ORDER. Needs 208 (the view), 235 (vp_host_accounts, vp_host_venues) and 262 (vp_host_team); the preflight refuses
--- without them. Any order with any page or Worker build: no page and no Worker reads change. Paste in DAYTIME, never
+-- without them. Any order with any page or Worker build: no Worker read changes, and the console's draw button
+-- change (above) is right before and after it. Paste in DAYTIME, never
 -- on a members draw night (the view replace and the policy swap take short locks; lock_timeout 5s gives up cleanly).
 -- After it runs main re-dumps RLS-BASELINE.json (one policy text changed, one definer function added).
 -- rollback-safe: the ROLLBACK at the end puts back 208's view text and the policy text RLS-BASELINE.json records.
@@ -85,7 +101,9 @@ begin;
 -- A lock wait must not queue every members read behind this paste: give up after 5s, nothing changed.
 set local lock_timeout = '5s';
 
--- 0. Refuse unless every table and column the helper reads is there, and the names view names ONLY its seven columns.
+-- 0. Refuse unless every table and column the helper reads is there, the names view names ONLY its seven columns, and
+--    the view carries no setting but security_barrier (CREATE OR REPLACE VIEW replaces the whole list: a setting made
+--    by hand, say security_invoker, would be silently taken off).
 do $pre$
 declare extra text;
 begin
@@ -116,6 +134,12 @@ begin
      and a.attname::text not in ('id', 'roster_id', 'member_number', 'first_name', 'last_name', 'status', 'updated_at');
   if extra is not null then
     raise exception 'REFUSED: v_vp_members_list names more than the names columns (%). Nothing was changed.', extra;
+  end if;
+  select string_agg(o, ', ' order by o) into extra
+    from pg_class c, unnest(coalesce(c.reloptions, '{}'::text[])) o
+   where c.oid = 'public.v_vp_members_list'::regclass and o not like 'security\_barrier=%';
+  if extra is not null then
+    raise exception 'REFUSED: v_vp_members_list has a setting (%) that no migration made; this migration would take it off. Tell Dean. Nothing was changed.', extra;
   end if;
   if not exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'vp_member_draw_results'
                   and policyname = 'vp_member_draw_results_host_select') then
@@ -176,6 +200,15 @@ revoke all on public.v_vp_members_list from public, anon, authenticated;
 grant select on public.v_vp_members_list to authenticated;
 grant select on public.v_vp_members_list to service_role;
 
+-- The view's settings after the replace: security_barrier and nothing else, or the whole paste is undone.
+do $opts$
+begin
+  if (select c.reloptions from pg_class c where c.oid = 'public.v_vp_members_list'::regclass) is distinct from array['security_barrier=true'] then
+    raise exception 'REFUSED: v_vp_members_list did not come back with security_barrier and nothing else. Nothing was changed.';
+  end if;
+end
+$opts$;
+
 comment on view public.v_vp_members_list is
   'A members list WITHOUT contact details: number, names, status. A venue''s own staff see their own venues, except a host plan login whose plan is not running there (migration 277); an HQ admin sees every venue. Never email, mobile, postcode or consent (migration 208).';
 
@@ -191,6 +224,9 @@ commit;
 
 notify pgrst, 'reload schema';
 
+-- The view's settings, shown when the paste finishes (expect {security_barrier=true}, nothing else):
+select c.relname, c.reloptions from pg_class c where c.oid = 'public.v_vp_members_list'::regclass;
+
 -- READ-BACK (read only, after it runs):
 --   a) the helper (expect prosecdef true, provolatile s, search_path ''):
 --   select prosecdef, provolatile, proconfig from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -203,6 +239,7 @@ notify pgrst, 'reload schema';
 --   select column_name from information_schema.columns where table_schema = 'public' and table_name = 'v_vp_members_list'
 --    order by ordinal_position;
 --   select pg_get_viewdef('public.v_vp_members_list'::regclass) ~ 'vp_host_plan_held_venue_ids' as narrowed;
+--   select reloptions from pg_class where oid = 'public.v_vp_members_list'::regclass;   (expect {security_barrier=true})
 --   d) the draw results policies (expect two: admin_select unchanged, host_select naming vp_host_plan_held_venue_ids):
 --   select policyname, cmd, roles, qual from pg_policies where schemaname = 'public' and tablename = 'vp_member_draw_results';
 --   e) who is held today (read only, the service role sees every row; one row per held host login and pub):

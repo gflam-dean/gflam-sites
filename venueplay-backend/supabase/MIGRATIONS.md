@@ -1350,7 +1350,11 @@ definer helper `vp_host_plan_held_venue_ids()` (the game Worker's venueHostPubGa
 at a venue with no account or group of its own, a host plan login, and no active link to a host that is active with plan_on
 true, own login or team host given the venue). `v_vp_members_list` (same seven columns) and the policy
 `vp_member_draw_results_host_select` leave those venues out; HQ, owners, managers, ordinary venues' hosts and running host plans
-read as before. No column, no table, no Worker or page change. NUMBER 277 (276 reserved by r16/monthly-email-28dec). WRITTEN,
+read as before. Narrower than the Worker on purpose: it holds with VPH_HOST_PLAN off too, and does not copy the Worker's
+6-hour carry-on (the names stay off; the members console sends a HOST's empty list to the Worker, which answers the paused
+words or tonight's pick: members/host.html startDraw, same branch). The preflight also refuses if the view carries any setting
+but security_barrier (CREATE OR REPLACE would take it off), and the paste ends by showing the view's settings. No column, no
+table, no Worker change. NUMBER 277 (276 reserved by r16/monthly-email-28dec). WRITTEN,
 NOT RUN: not on TEST, not on LIVE. Needs 208, 235, 262 (the preflight refuses without them). After it runs RLS-BASELINE.json
 MUST BE DUMPED AGAIN (one policy text, one definer function). Read back and rollback at the end of the file. Suite:
 venueplay-backend/worker/paused-host-members-277.test.js.

@@ -20,7 +20,9 @@
         HQ, anon, the service role; with 208's text as the CONTROL (the paused host must read names there);
      3. AGREEMENT: for every host staff row in the fixture, the database's "held" equals the REAL game Worker's
         venueHostPubGameHold (tools/rig-game-worker.js) refusing it (host_plan_not_running or host_pub_not_on_plan);
-     4. RUNS the shipped loadAllMembers out of members/host.html against the 277 model;
+     4. RUNS the shipped loadAllMembers out of members/host.html against the 277 model, and the shipped startDraw: a
+        host's empty list asks the REAL membersRulesGate (the paused words, or tonight's pick inside the 6-hour carry-on),
+        with nothing sent to the TV first; an owner's empty list keeps the page's words;
      5. RUNS the Worker's host routes that answer member or winner names (members draw gate, draw record download,
         purchase raffle gate for state / entrants / draw, purchase raffle record) for a paused host, a running host,
         the pub's owner and HQ, and reads the api Worker's /account/draw-log and /account/nights owner gate.
@@ -48,8 +50,9 @@ check('the TEST guard block comes before any statement, and names the TEST proje
   g0 > 0 && g1 > g0 && SQL.slice(g0, g1).indexOf("project_ref = ''rkfaftxgzpsmmrzudlqy''") > 0 && strip(SQL.slice(0, g0)).trim() === '');
 check('the header says NOT RUN and names its number', /^-- NOT RUN\. WRITTEN ONLY\./m.test(SQL) && /^-- NUMBER 277:/m.test(SQL));
 var live = body.slice(body.indexOf('$guard$;') + 8).trim();
-check('the pasted part is one transaction, lock_timeout first, schema reload after commit',
-  /^begin;\s*set local lock_timeout = '5s';\s*do \$pre\$/.test(live) && /commit;\s*notify pgrst, 'reload schema';\s*$/.test(live), live.slice(0, 80));
+check('the pasted part is one transaction, lock_timeout first, schema reload after commit, then the view\'s settings shown',
+  /^begin;\s*set local lock_timeout = '5s';\s*do \$pre\$/.test(live)
+  && /commit;\s*notify pgrst, 'reload schema';\s*select c\.relname, c\.reloptions from pg_class c where c\.oid = 'public\.v_vp_members_list'::regclass;\s*$/.test(live), live.slice(-200));
 var pre = /do \$pre\$([\s\S]*?)\$pre\$;/.exec(live);
 check('a refusal block runs before any change', !!pre && live.indexOf(pre[0]) < live.indexOf('create or replace function'));
 check('it refuses without the names view, the host plan tables (235, 262) or the draw tables',
@@ -57,6 +60,15 @@ check('it refuses without the names view, the host plan tables (235, 262) or the
   && /to_regclass\('public\.vp_host_team'\) is null/.test(pre[1]) && /to_regclass\('public\.vp_member_draw_results'\) is null/.test(pre[1]));
 check('it refuses unless all 16 columns the helper reads are there', !!pre && /\) <> 16 then\s*raise exception 'REFUSED/.test(pre[1]));
 check('it refuses if the names view names more than the seven names columns', !!pre && /a\.attname::text not in \('id', 'roster_id', 'member_number', 'first_name', 'last_name', 'status', 'updated_at'\)/.test(pre[1]));
+/* SHOULD-2 (review 28 Dec): CREATE OR REPLACE VIEW replaces the view's whole settings list, so a security_invoker set on
+   live by hand would be silently taken off. The preflight refuses any setting but security_barrier, BEFORE the replace. */
+check('it refuses if the names view carries any setting but security_barrier, before the view is replaced',
+  !!pre && /select string_agg\(o, ', ' order by o\) into extra\s+from pg_class c, unnest\(coalesce\(c\.reloptions, '\{\}'::text\[\]\)\) o\s+where c\.oid = 'public\.v_vp_members_list'::regclass and o not like 'security\\_barrier=%';\s+if extra is not null then\s+raise exception 'REFUSED: /.test(pre[1])
+  && live.indexOf(pre[0]) < live.indexOf('create or replace view'), pre && pre[1].slice(-600));
+var opts = /do \$opts\$([\s\S]*?)\$opts\$;/.exec(live);
+check('after the replace, inside the transaction: the view must come back with security_barrier and nothing else, or the paste is undone',
+  !!opts && /if \(select c\.reloptions from pg_class c where c\.oid = 'public\.v_vp_members_list'::regclass\) is distinct from array\['security_barrier=true'\] then\s+raise exception 'REFUSED: /.test(opts[1])
+  && live.indexOf('create or replace view') < live.indexOf(opts[0]) && live.indexOf(opts[0]) < live.indexOf('commit;'), opts && opts[1]);
 var fn = /create or replace function public\.vp_host_plan_held_venue_ids\(\)\s*returns setof uuid\s*language sql\s*stable\s*security definer\s*set search_path = ''\s*as \$fn\$([\s\S]*?)\$fn\$;/.exec(live);
 check('the helper: setof uuid, sql, stable, security definer, search_path pinned empty', !!fn);
 var FN = fn ? fn[1] : '';
@@ -105,8 +117,12 @@ var C = {
   hostActive: /and h\.status = 'active'\n/.test(FN),
   planOn: /and h\.plan_on is true\n/.test(FN),
   own: /and \(h\.auth_user_id = s\.auth_user_id\n/.test(FN),
-  team: /or exists \(select 1 from public\.vp_host_team t\s+where t\.host_id = h\.id and t\.auth_user_id = s\.auth_user_id\s+and s\.venue_id = any \(t\.venue_ids\)\)\)\)/.test(FN)
+  team: /or exists \(select 1 from public\.vp_host_team t\s+where t\.host_id = h\.id and t\.auth_user_id = s\.auth_user_id\s+and s\.venue_id = any \(t\.venue_ids\)\)\)\)/.test(FN),
+  // MUST-1 (review 28 Dec): the hold is "NO running link". Flipped to "and exists", every running host is held and every
+  // paused host reads names; the model then holds the running ones (below), and part 3 disagrees with the Worker.
+  notRunning: /\n     and not exists \(select 1\s+from public\.vp_host_venues l\n/.test(FN)
 };
+var RUNNING_HOLDS = /\n     and exists \(select 1\s+from public\.vp_host_venues l\n/.test(FN);   // the rule inverted
 var VIEW_MINUS = /\(r\.venue_id in \(select public\.vp_staff_venue_ids\(\)\) and r\.venue_id not in \(select public\.vp_host_plan_held_venue_ids\(\)\)\)/.test(VWHERE);
 var POL_MINUS = /where d\.venue_id in \(select public\.vp_staff_venue_ids\(\)\) and d\.venue_id not in \(select public\.vp_host_plan_held_venue_ids\(\)\)/.test(PUSING);
 check('the model found every condition of the helper in the file', Object.keys(C).every(function (k) { return C[k]; }), C);
@@ -117,15 +133,16 @@ var OWNER = U(1), ADMIN_U = U(2), H_RUN = U(10), H_PAUSE = U(11), H_PEND = U(12)
 var MATE = U(20), MATE_NOT = U(21), MATE_P = U(22), PLAIN = U(30);
 var A_RUN = U(110), A_PAUSE = U(111), A_PEND = U(112), A_END = U(113), A_OFF = U(114), A_B = U(115), A_Q = U(116);
 var V_RUN = U(210), V_PAUSE = U(211), V_PEND = U(212), V_END = U(213), V_OFF = U(214), V_B = U(215), V_OWN = U(216), V_Q = U(217), V_RUN2 = U(218);
-var ALLV = [V_RUN, V_PAUSE, V_PEND, V_END, V_OFF, V_B, V_OWN, V_Q, V_RUN2];
+var V_GRP = U(219), V_MKT = U(220);   // NIT-3: a venue in a group of its own; a pub where a host plan login is the pub's marketing login
+var ALLV = [V_RUN, V_PAUSE, V_PEND, V_END, V_OFF, V_B, V_OWN, V_Q, V_RUN2, V_GRP, V_MKT];
 var LOGINNAME = {};
 LOGINNAME[OWNER] = 'the pub owner'; LOGINNAME[ADMIN_U] = 'HQ'; LOGINNAME[H_RUN] = 'running host'; LOGINNAME[H_PAUSE] = 'paused host'; LOGINNAME[H_PEND] = 'setting-up host';
 LOGINNAME[H_END] = 'ended host'; LOGINNAME[H_OFF] = 'host, HQ billing off'; LOGINNAME[H_B] = 'host B'; LOGINNAME[H_Q] = 'paused host who also owns its pub';
 LOGINNAME[MATE] = 'team host given'; LOGINNAME[MATE_NOT] = 'team host not given'; LOGINNAME[MATE_P] = 'team host of the paused host'; LOGINNAME[PLAIN] = 'host-role login, no plan';
-function venueName(v) { return ({})[v] || ['V_RUN', 'V_PAUSE', 'V_PEND', 'V_END', 'V_OFF', 'V_B', 'V_OWN', 'V_Q', 'V_RUN2'][ALLV.indexOf(v)]; }
+function venueName(v) { return ({})[v] || ['V_RUN', 'V_PAUSE', 'V_PEND', 'V_END', 'V_OFF', 'V_B', 'V_OWN', 'V_Q', 'V_RUN2', 'V_GRP', 'V_MKT'][ALLV.indexOf(v)]; }
 function fixture() {
   var venues = ALLV.map(function (v) { return { id: v, name: venueName(v), slug: venueName(v).toLowerCase(), status: 'active', au_state: 'NSW', postcode: '2000', timezone: 'Australia/Sydney',
-    founding_id: v === V_OWN ? U(900) : null, group_id: null, terms_required: false, compliance_accepted_at: '2026-09-10T01:00:00Z', purchase_raffle_on: true, created_at: '2026-01-01T00:00:00Z' }; });
+    founding_id: v === V_OWN ? U(900) : null, group_id: v === V_GRP ? U(901) : null, terms_required: false, compliance_accepted_at: '2026-09-10T01:00:00Z', purchase_raffle_on: true, created_at: '2026-01-01T00:00:00Z' }; });
   var staff = [];
   ALLV.forEach(function (v, i) { staff.push({ id: 'own-' + i, venue_id: v, auth_user_id: OWNER, role: 'owner' }); });
   function hs(uid, v) { staff.push({ id: 'h-' + staff.length, venue_id: v, auth_user_id: uid, role: 'host' }); }
@@ -135,6 +152,8 @@ function fixture() {
   hs(H_OFF, V_OFF); hs(H_B, V_B);
   hs(H_Q, V_Q); staff.push({ id: 'q-own', venue_id: V_Q, auth_user_id: H_Q, role: 'manager' });
   hs(MATE, V_RUN); hs(MATE_NOT, V_RUN2); hs(MATE_P, V_PAUSE); hs(PLAIN, V_RUN);
+  hs(H_PAUSE, V_GRP);                                                         // V_GRP: a venue in a group (its own people)
+  staff.push({ id: 'mkt', venue_id: V_MKT, auth_user_id: H_PEND, role: 'marketing' });   // V_MKT: no link; the pub's own marketing role
   var accts = [{ id: A_RUN, auth_user_id: H_RUN, status: 'active', plan_on: true }, { id: A_PAUSE, auth_user_id: H_PAUSE, status: 'paused', plan_on: true },
     { id: A_PEND, auth_user_id: H_PEND, status: 'pending', plan_on: false }, { id: A_END, auth_user_id: H_END, status: 'ended', plan_on: true },
     { id: A_OFF, auth_user_id: H_OFF, status: 'active', plan_on: false }, { id: A_B, auth_user_id: H_B, status: 'active', plan_on: true },
@@ -175,7 +194,7 @@ function heldVenueIds(uid) {   // 277's helper, condition by condition from the 
       var team = C.team ? F.vp_host_team.some(function (t) { return t.host_id === h.id && t.auth_user_id === s.auth_user_id && t.venue_ids.indexOf(s.venue_id) >= 0; }) : false;
       return (C.own || C.team) ? (own || team) : true;
     });
-    return !running;
+    return C.notRunning ? !running : (RUNNING_HOLDS ? running : true);
   }).map(function (s) { return s.venue_id; });
 }
 function isAdmin(uid) { return uid === ADMIN_U; }
@@ -209,8 +228,8 @@ var MIN = VIEW_MINUS, PMIN = POL_MINUS;
 var cases = [
   // login, venues it must read names at, why
   [H_RUN, [V_RUN, V_RUN2], 'the running host reads its two pubs, never host B\'s pub where it has a stale row, never a pub whose link to it ended'],
-  [H_PAUSE, [V_OWN], 'the PAUSED host reads nothing at its plan\'s pub; only the venue with its own account (that owner decides)'],
-  [H_PEND, [], 'a host still setting up reads nothing'],
+  [H_PAUSE, [V_OWN, V_GRP], 'the PAUSED host reads nothing at its plan\'s pub; only the venue with its own account and the venue in a group (their owners decide)'],
+  [H_PEND, [V_MKT], 'a host still setting up reads nothing as a host; only the pub where it is the pub\'s own marketing login'],
   [H_END, [], 'an ended host whose staff row was left behind reads nothing'],
   [H_OFF, [], 'a host with HQ billing off (plan_on false) reads nothing'],
   [H_B, [V_B], 'host B reads its own running pub'],
@@ -233,10 +252,10 @@ check('names view: nobody ever gets a contact column', [H_RUN, OWNER, ADMIN_U].e
 check('names view: anon refused, service role every row', viewRead('anon', MIN) === null && viewRead('service', MIN).length === F.vp_members.length);
 
 /* ---------------------------------------------------------------- 3. the database agrees with the Worker */
-section('3. the database\'s "held" equals the real game Worker\'s venueHostPubGameHold, for every host staff row');
+section('3. the database\'s "held" equals the real game Worker\'s venueHostPubGameHold, for every host and marketing staff row');
 var chain = (async function () {
   DB = fixture(); ENV.VPH_HOST_PLAN = '1';
-  var rows = F.vp_venue_staff.filter(function (s) { return s.role === 'host'; });
+  var rows = F.vp_venue_staff.filter(function (s) { return s.role === 'host' || s.role === 'marketing'; });
   var disagree = [], heldN = 0;
   for (var i = 0; i < rows.length; i++) {
     var s = rows[i];
@@ -246,7 +265,8 @@ var chain = (async function () {
     if (d) heldN++;
     if (w !== d) disagree.push(LOGINNAME[s.auth_user_id] + ' at ' + venueName(s.venue_id) + ': worker ' + (hp ? hp.code : 'null') + ', database ' + (d ? 'held' : 'reads'));
   }
-  check('every one of the ' + rows.length + ' host staff rows: the same answer', disagree.length === 0, disagree);
+  check('every one of the ' + rows.length + ' host and marketing staff rows: the same answer', disagree.length === 0, disagree);
+  check('the fixture has a group venue and a marketing row (NIT-3)', rows.some(function (s) { return s.venue_id === V_GRP; }) && rows.some(function (s) { return s.role === 'marketing'; }));
   check('and the fixture holds some and lets some read (it can tell)', heldN >= 6 && heldN <= rows.length - 4, heldN);
 
   /* ---------------------------------------------------------------- 4. the members console */
@@ -281,6 +301,73 @@ var chain = (async function () {
   check('the pub owner\'s console at the paused host\'s pub still gets its members', x.rows && x.rows.length === 3, x.rows && x.rows.length);
   x = await runConsole(MATE_P, V_PAUSE);
   check('the paused host\'s team host gets nobody', x.rows && x.rows.length === 0, x);
+
+  /* ---------------------------------------------------------------- 4b. the Draw button with an empty list */
+  /* SHOULD-1 (review 28 Dec): the console stopped an empty list itself with "Enable at least one member" before asking the
+     Worker, so after 277 a paused host never saw the paused words, and a host paused mid-night lost the Worker's 6-hour
+     carry-on after a reload. The SHIPPED startDraw runs here; its "/host/members/draw" goes to the REAL membersRulesGate. */
+  section('4b. members/host.html startDraw: a host\'s empty list asks the Worker; nothing reaches the TV first');
+  function liftFn(src, name) {
+    var i = src.indexOf('function ' + name + '(');
+    if (i < 0) throw new Error('cannot find ' + name + ' in host.html');
+    var dd = 0, k = src.indexOf('{', i);
+    do { if (src[k] === '{') dd++; else if (src[k] === '}') dd--; k++; } while (dd > 0 && k < src.length);
+    return src.slice(i, k);
+  }
+  var SD = liftFn(HOSTPAGE, 'startDraw');
+  var PAGE_EMPTY = 'No active members to draw from. Enable at least one member.';
+  var GAMESRC = readFile('venueplay-backend/worker/venueplay-game.js');
+  var pm = /\nconst HOST_PUB_PAUSED_MSG = '((?:[^'\\]|\\.)*)';/.exec(GAMESRC);
+  var PAUSED_WORDS = pm ? pm[1].replace(/\\'/g, "'") : '(HOST_PUB_PAUSED_MSG not found in venueplay-game.js)';
+  async function console2(uid, venue, canManage) {
+    WHO = uid; DB = fixture(); ENV.VPH_HOST_PLAN = '1';
+    var drawRow = DB.vp_member_draws.filter(function (x) { return x.venue_id === venue; })[0];
+    var members = (await (async function () { var q = await runConsole(uid, venue); return q.rows || []; })());
+    var T = { sent: [], errors: [], api: [], won: null, tvClaimed: 0 };
+    var factory = (0, eval)('(function (T, G, apiPost) {' +
+      ' var $ = function (id) { return T[id] || (T[id] = { disabled: false, textContent: "", classList: { toggle: function () {}, add: function () {}, remove: function () {} } }); };' +
+      ' var setTimeout = function (fn) { Promise.resolve().then(fn); return 1; };' +
+      ' var _drawAgainOk = false, subscribed = true, CD = undefined, VPDrawStyle = undefined, VPRoom = undefined, VP_GAME_API = "", _roomSlug = "", LOAD_FAIL_MSG = "load failed";' +
+      ' var TVC = { whenShowing: function (fn) { T.tvClaimed++; fn(true); } };' +
+      ' function alreadyDrawnTonight() { return false; } function askDrawAgain() {}' +
+      ' function curDraw() { return G.draws[0]; } function activeMembers() { return G.members.filter(function (m) { return m.status === "valid"; }); }' +
+      ' function hostError(m) { T.errors.push(m); } function send(m) { T.sent.push(m); } function sendState() { T.sent.push({ t: "state" }); } function sendIdle() { T.sent.push({ t: "idle" }); }' +
+      ' function clearTimers() {} function hideWinnerCard() {} function syncStep() {} function drawBtnIdle() {} function rulesAgain() {}' +
+      ' function revealWinner(r) { T.won = r; G.busy = false; }\n' + SD + '\n return startDraw; })');
+    var G2 = { busy: false, round: null, loadFailed: false, canManage: canManage, draws: [drawRow], members: members };
+    var startDraw = factory(T, G2, function (path, body) {
+      T.api.push(path);
+      return (async function () {
+        var g = await membersRulesGate(ENV, json, uid, body.draw_id);
+        if (g) { var e = new Error(g.body.error); e.status = g.status; throw e; }
+        return { draw_id: body.draw_id, member_number: 1, winner_name: 'tonight\'s pick' };   // the Worker's own pick (not modelled)
+      })();
+    });
+    return { T: T, G: G2, DBref: DB, startDraw: startDraw, members: members };
+  }
+  async function settle() { for (var i = 0; i < 2000; i++) await Promise.resolve(); }
+  var k1 = await console2(H_PAUSE, V_PAUSE, false);
+  k1.startDraw(); await settle();
+  check('the paused host\'s list is empty after 277 (the starting point)', k1.members.length === 0, k1.members.length);
+  check('the paused host taps Draw on an empty list: the Worker is asked', k1.T.api.indexOf('/host/members/draw') >= 0, k1.T.api);
+  check('and the host sees the Worker\'s paused words, never "Enable at least one member"',
+    k1.T.errors.length === 1 && k1.T.errors[0] === PAUSED_WORDS, k1.T.errors);
+  check('and nothing went to the TV: no claim, no spin, no state, no idle', k1.T.sent.length === 0 && k1.T.tvClaimed === 0, k1.T.sent);
+  /* Paused mid-night: tonight's draw was picked from an hour ago. The Worker's carry-on (review 856 S2) lets the pick go on. */
+  var k2 = await console2(H_PAUSE, V_PAUSE, false);
+  var dV = k2.DBref.vp_member_draws.filter(function (x) { return x.venue_id === V_PAUSE; })[0].id;
+  k2.DBref.vp_member_draw_results.push({ id: 'late', draw_id: dV, member_id: 'm1-2', member_number: 2, winner_name: 'F12 L', outcome: 'rolled_over', drawn_at: new Date(Date.now() - 3600000).toISOString() });
+  k2.startDraw(); await settle();
+  check('a host paused mid-night, page reloaded, list empty: the Worker\'s carry-on still lets tonight\'s draw pick', !!k2.T.won && k2.T.errors.length === 0, [k2.T.errors, k2.T.won]);
+  var k3 = await console2(OWNER, V_PAUSE, true);
+  k3.G.members = [];
+  k3.startDraw(); await settle();
+  check('CONTROL: the pub owner with an empty list gets the page\'s words (it can enable members), and the Worker is not asked',
+    k3.T.errors.length === 1 && k3.T.errors[0] === PAGE_EMPTY && k3.T.api.length === 0, [k3.T.errors, k3.T.api]);
+  var k4 = await console2(H_RUN, V_RUN, false);
+  k4.startDraw(); await settle();
+  check('CONTROL: the running host with its members: the TV is claimed and the spin is sent, then the draw goes ahead',
+    k4.members.length === 3 && k4.T.tvClaimed === 1 && k4.T.sent.some(function (m) { return m.t === 'drawing'; }) && !!k4.T.won, [k4.T.tvClaimed, k4.T.sent.map(function (m) { return m.t; }), k4.T.won]);
 
   /* ---------------------------------------------------------------- 5. the Worker routes */
   section('5. the Worker routes that answer member or winner names: paused host, running host, pub owner, HQ');

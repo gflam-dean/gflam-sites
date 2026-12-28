@@ -946,12 +946,19 @@
         : "This venue has no members draw set up yet.\n\nYour manager or the account owner needs to set it up on the Account page. A host cannot create one.");
       return;
     }
-    if(activeMembers(d).length < 1){ hostError("No active members to draw from. Enable at least one member."); return; }
+    /* A HOST WITH AN EMPTY LIST ASKS THE WORKER (migration 277, 28 Dec 2026). Since 277 a host plan login whose plan is
+       not running at this pub reads no member names, so its list is empty. "Enable at least one member" was the wrong
+       answer for it (a host cannot enable members), and a host paused mid-night lost the Worker's carry-on for tonight's
+       draw after a reload. So a host's empty list goes to the Worker, which answers with its own words: the paused words,
+       "No valid members to draw from", or tonight's winner (the pick is the Worker's, on its own reads). Nothing goes to
+       the TV until the Worker has said yes. An owner, a manager or HQ, who can enable members, is told so here as before. */
+    var noList = activeMembers(d).length < 1;
+    if(noList && G.canManage){ hostError("No active members to draw from. Enable at least one member."); return; }
     /* DRAW TAKES THE TV, AND WAITS A MOMENT FOR IT (12 Nov 2026; FINDINGS D2, the TV racing to catch up). If the
        wall was not already on the members draw, the spin waits a few seconds at most for the members screen to
        say it is up, so the room sees the whole draw; if it never comes the draw goes ahead and the console
        says why (vp-tvclaim.js). */
-    if(typeof TVC!=="undefined" && !startDraw._tv){   // the second pass (startDraw._tv) is the draw itself
+    if(!noList && typeof TVC!=="undefined" && !startDraw._tv){   // the second pass (startDraw._tv) is the draw itself
       G.busy=true; $("drawBtn").disabled=true; $("drawBtn").textContent="Putting the draw on the TV\u2026";
       TVC.whenShowing(function(){ G.busy=false; drawBtnIdle(); startDraw._tv=true; _drawAgainOk=true; try{ startDraw(); } finally { startDraw._tv=false; } });
       return;
@@ -960,22 +967,22 @@
     if(typeof CD!=="undefined" && CD && CD.running()) CD.cancel(true);   // the draw has started: the TV leaves the countdown with it
     G.busy=true; G.lastResult=null; syncStep();
     $("drawBtn").disabled=true; $("drawBtn").textContent="Drawing…";
-    $("drawNote").textContent = subscribed ? "Drawing now on the TV…" : "Drawing now. The TV link is reconnecting and the TV catches up as soon as it is back.";
-    var look=(typeof VPDrawStyle!=="undefined") ? VPDrawStyle.lookFor("members", G.drawStyle, G.styleOnce) : "", styled=(look==="flip" || look==="race");   // never the old draw (INBOX 284)
+    $("drawNote").textContent = noList ? "" : (subscribed ? "Drawing now on the TV…" : "Drawing now. The TV link is reconnecting and the TV catches up as soon as it is back.");
+    var look=(typeof VPDrawStyle!=="undefined") ? VPDrawStyle.lookFor("members", G.drawStyle, G.styleOnce) : "", styled=!noList && (look==="flip" || look==="race");   // never the old draw (INBOX 284)
     /* A new look builds for the intro plus the draw time (short 6, normal 9, long 12); the old draw's own length is only a fallback. */
-    var len=styled ? Math.round((VPDrawStyle.secs(G.drawTime)+VPDrawStyle.INTRO)*1000) : Math.max(2000, ((d.draw_length_seconds||4))*1000);
+    var len=noList ? 0 : (styled ? Math.round((VPDrawStyle.secs(G.drawTime)+VPDrawStyle.INTRO)*1000) : Math.max(2000, ((d.draw_length_seconds||4))*1000));
     var nums=activeMembers(d).map(function(m){ return m.member_number|0; }).filter(function(n){ return n>0; });
     var lo=nums.length?Math.min.apply(null,nums):0, hi=nums.length?Math.max.apply(null,nums):0;
     // minNumber/maxNumber let the TV spin through numbers that exist in this draw instead of 101 to 500 every week
     var dm={ t:"drawing", drawName:d.name, minNumber:lo, maxNumber:hi, spinSecs:Math.round(len/1000) };
     if(styled){ dm.style=look; dm.drawSecs=VPDrawStyle.secs(G.drawTime); }
-    send(dm); sendState();
+    if(!noList){ send(dm); sendState(); }
 
     var wait=new Promise(function(res){ setTimeout(res, len); });
     apiPost("/host/members/draw", { draw_id:d.id, road:((typeof VPRoom!=="undefined" && VPRoom.roadFor) ? VPRoom.roadFor(VP_GAME_API, _roomSlug, "members") : "supabase") })
       .then(function(r){ if(styled && r) send({ t:"pick", number:r.member_number, name:r.winner_name }); return wait.then(function(){ return r; }); })
       .then(function(r){ revealWinner(r); })
-      .catch(function(e){ G.busy=false; drawBtnIdle(); hostError(e.message||"The draw did not go through. Reload the page to see the current draw, then try again."); sendIdle(); rulesAgain(e); });
+      .catch(function(e){ G.busy=false; drawBtnIdle(); hostError(e.message||"The draw did not go through. Reload the page to see the current draw, then try again."); if(!noList) sendIdle(); rulesAgain(e); });
   }
   /* ONE WINNER MESSAGE FOR EVERY SEND (first send, a restored round, the replay to a TV that reloaded or opened mid-claim). Besides the
      number and name it carries what the screen only ever learned from "drawing" and "state": the draw look, the draw's name, the jackpot

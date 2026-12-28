@@ -3584,7 +3584,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/worker/paused-host-members-277.test.js": {
-  "checks": 73,
+  "checks": 83,
   "counted_by": "lines"
  },
  "venueplay-backend/worker/stale-host-game-850-17dec.test.js": {
