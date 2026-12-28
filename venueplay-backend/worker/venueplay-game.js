@@ -14180,7 +14180,8 @@ async function handleHostRunning(request, env, json) {
   const wanted = String(b.format || '');
   if (wanted !== 'trivia' && wanted !== 'musical_bingo') return json({ error: 'Unsupported format' }, 400);
   let run = null;
-  await requireStaff(env, authUserId, venueId, 'host');           // ENFORCED: staff at this venue
+  const staff = await requireStaff(env, authUserId, venueId, 'host');   // ENFORCED: staff at this venue
+  { const hp = await venueHostReadHold(env, venueId, authUserId, null, staff); if (hp) return json(hp, 403); }   // a held host plan login reads no live answer (audit 28 Dec A21 S3)
   return json({ running: (run = await findRunningGame(env, venueId, wanted, true)), ...(run ? {} : await vphEndedByVenue(env, venueId, wanted, b.session_id)) });
 }
 /* A CONSOLE COMING BACK TO A GAME THE PUB ENDED (Jobs row 850). The console sends the night it saved (session_id); when
@@ -20455,7 +20456,8 @@ async function handleRoomTicket(request, env, json) {
     }
   }
   if (!venueId) return json({ error: 'No venue for that room' }, 404);
-  await requireStaff(env, uid, venueId);                           // ENFORCED: staff at the room's venue (and the kill-switch)
+  const staff = await requireStaff(env, uid, venueId);             // ENFORCED: staff at the room's venue (and the kill-switch)
+  { const hp = await venueHostReadHold(env, venueId, uid, null, staff); if (hp) return json(hp, 403); }   // a held host plan login is no host in the pub's room (audit 28 Dec A21 S3)
   const t = await roomTicketMake(env, name, Date.now());
   if (!t) return json({ error: 'room tickets are not set up' }, 503);
   return json(t);

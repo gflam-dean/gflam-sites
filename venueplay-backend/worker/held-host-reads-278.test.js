@@ -11,6 +11,7 @@
      5. a night open before the hold began finishes (6 hours); one opened after it does not;
      6. a held host STARTS no trivia or musical bingo (28 Dec 2026, the build default): Open lobby, /host/game and the console's
         greyed button give the same words; the next round of a night already on, everybody else, and a demo go on as before.
+     7. nor is it a host in the pub's room (/room/ticket), nor told the running game and its answer (/host/running): A21 S3.
    Run from the repo root:  python3 tools/jsc_sandbox.py venueplay-backend/worker/held-host-reads-278.test.js */
 load('tools/rig-game-worker.js');
 var ran = 0, bad = 0;
@@ -221,6 +222,28 @@ function allGiven(r) { return r.board.status === 200 && r.board.body.leaderboard
   check('a demo is not a night: a host setting up still opens one', x.status === 200, x);
   ENV.VPH_HOST_PLAN = ''; DB = fixture(48, 1); clear(); x = await lobby(PAUSE, 'pause', 'trivia'); ENV.VPH_HOST_PLAN = '1';
   check('the host plan switch off: the lobby opens as before', x.status === 200, x);
+
+  /* ---------------------------------------------------------------- 7. the room ticket and the running game */
+  section('7. the room ticket and the running game (A21 S3)');
+  ENV.ROOM = {}; roomTicketMake = async function (e, name) { return { ticket: 'TICKET ' + name, exp: 1 }; };
+  async function pair(uid, k, open) {   // a live question at every pub: the running game's answer carries its correct index
+    DB.vp_trivia_games = KEYS.map(function (q) { return { game_id: G[q], question_set_id: U(700), current_seq: 1, phase: 'asking' }; });
+    DB.vp_questions = [{ id: U(701), set_id: U(700), seq: 1, correct_index: 2 }]; DB.vp_trivia_answers = []; DB.vp_players = [];
+    WHO = uid; var t;
+    try { t = await handleRoomTicket({ url: 'https://game.example/room/ticket?room=' + roomVenueRooms('pub-' + k)[0] + '&venue=pub-' + k, headers: { get: function () { return null; } } }, ENV, json); } catch (e) { t = { status: e.status || 500, body: { error: String(e.message || e) } }; }
+    return [t, await ask(handleHostRunning, uid, { venue_id: V[k], format: 'trivia' })];
+  }
+  function neither(q, code) { return q.every(function (z) { return z.status === 403 && z.body.code === code; }) && JSON.stringify(q).indexOf('TICKET') < 0 && JSON.stringify(q).indexOf('"ci"') < 0; }
+  function both(q) { return q[0].status === 200 && /^TICKET vp-/.test(q[0].body.ticket) && q[1].status === 200 && !!q[1].body.running && q[1].body.running.current.ci === 2; }
+  for (i = 0; i < held.length; i++) { DB = fixture(48, 1); x = await pair(held[i][1], held[i][2]); check(held[i][0] + ': no room ticket, no running game', neither(x, held[i][3]), x); }
+  for (i = 0; i < open.length; i++) {
+    DB = fixture(48, 1); x = await pair(open[i][1], open[i][2]);
+    check(open[i][0] + ': both, as before', both(x), x);
+  }
+  DB = fixture(1, 3); x = await pair(PAUSE, 'pause'); check('paused an hour ago mid-night: the tablet can reload, both answer', both(x), x);
+  DB = fixture(7, 9); x = await pair(PAUSE, 'pause'); check('7 hours after the hold: neither', neither(x, 'host_plan_not_running'), x);
+  DB = fixture(48, 1); x = await pair(STRANGER, 'run'); check('a stranger is refused by the staff check, as before', x[0].status === 403 && x[1].status === 403 && !x[0].body.code, x);
+  ENV.VPH_HOST_PLAN = ''; DB = fixture(48, 1); x = await pair(PAUSE, 'pause'); ENV.VPH_HOST_PLAN = '1'; check('the host plan switch off: both, as before', both(x), x);
 })().catch(function (e) { bad++; print('  FAIL crashed: ' + e + '\n' + (e && e.stack)); }).then(function () {
   print('');
   if (bad) print(bad + ' of ' + ran + ' CHECKS FAILED'); else print('ALL ' + ran + ' CHECKS PASSED');
