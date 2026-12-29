@@ -213,7 +213,7 @@ print("7. A REFUSED START STAYS ON SCREEN (live play test, 24 Oct 2026)");
      apiPost cleared the bar on every reply that worked, and the /session re-say that openSession
      fires (not awaited) answered 200 just after. The real beginRound, openSession, apiPost,
      hostError, clearHostError and clearErrForAction run here against a fake Worker. */
-  var fns = ["hostError", "clearHostError", "clearErrForAction", "apiPost", "openSession", "beginRound", "wallPrize", "gameOnAsk"].map(function(n){ return grab(n, host); });
+  var fns = ["hostError", "clearHostError", "clearErrForAction", "apiPost", "openSession", "beginRound", "wallPrize", "gameOnAsk", "sayWho"].map(function(n){ return grab(n, host); });
   pass("the start path is where this test lifts it from", !!fns[0] && !!fns[1] && !!fns[3] && !!fns[4] && !!fns[5]);
   var bar = { cls: {}, style: {}, parentNode: null, classList: { add: function(c){ bar.cls[c] = 1; }, remove: function(c){ delete bar.cls[c]; } } };
   var txt = { textContent: "" }, btn = { disabled: false, textContent: "" };
@@ -298,6 +298,7 @@ print("8. ONE PHONE IS ONE PLAYER, WHICHEVER PAGE IT IS ON (live play test, 24 O
     Date: { now: function(){ return t; } },
     setTimeout: function(f, ms){ timers.push({ f: f, ms: ms }); return timers.length; }, clearTimeout: function(){},
     vpAsk: function(){ prompts++; return { then: function(){ return this; } }; },
+    nightGuard: function(f){ f(); },   // the night is this console's: tools/test-lobby-takeover-29dec.js runs the real one
     endGameAsked: function(){ ended++; G.status = "setup"; G.gameId = ""; } };
   var names = Object.keys(env);
   var api = (new Function(names.join(","), decl + "\n" + rs + "\n" + fn + "\n return { end: endGame };")).apply(null, names.map(function(k){ return env[k]; }));

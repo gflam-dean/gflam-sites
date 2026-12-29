@@ -1554,36 +1554,38 @@
     G.setTitle=(so && so.getAttribute("data-title"))||"";
     if(DEMO){ G.timePerQ=VPDemo.SECONDS; G.count=VPDemo.QUESTIONS; G.roundSize=G.count; G.doublePoints=false; G.paperRound=false; }   // the Worker holds a demo to these anyway
   }
-  function openSession(){
+  /* WHO HOLDS THE NIGHT (29 Dec 2026, vp-pickup.js): the console that last opened the lobby. back: this lobby is only coming back after a reload. */
+  function sayWho(b, take){ return (window.VP && VP.nightSay) ? VP.nightSay(b, (DEMO ? "" : G.consoleId), take) : b; }
+  function openSession(back){
     if(!G.venueId){ return Promise.reject(new Error("no venue linked to this login")); }
     if(G.sessionId && G.joinCode){
       /* This night is already ours, but the server may have been told it is something else since
          (a bingo lobby on another tablet). Say "trivia" again, or /join/info answers bingo and phones
          off the QR sit on the bingo page through this whole lobby (break test, 14 Oct 2026). The
          server reuses this same session; nothing waits on it. */
-      apiPost("/session",{ venue_id:G.venueId, format:"trivia", demo:(DEMO ? true : undefined), road:((typeof VPRoom!=="undefined" && VPRoom.roadFor) ? VPRoom.roadFor(VP_GAME_API, _roomSlug, "trivia") : "supabase") }).then(function(r){
+      apiPost("/session",sayWho({ venue_id:G.venueId, format:"trivia", demo:(DEMO ? true : undefined), road:((typeof VPRoom!=="undefined" && VPRoom.roadFor) ? VPRoom.roadFor(VP_GAME_API, _roomSlug, "trivia") : "supabase") }, !back)).then(function(r){
         /* The server may have closed the night this console remembers (a Close lobby that landed late) and
            opened a fresh one on the same code. Adopt it, or this console runs a night phones cannot join. */
         if(r && r.session_id && r.session_id!==G.sessionId && !G.gameId){   // never swapped under a round that is running
           G.sessionId=r.session_id; G.joinCode=r.join_code||G.joinCode;
-          try{ VP.noteOpenSession(G.sessionId, G.venueId); }catch(e){}
+          try{ VP.noteOpenSession(G.sessionId, G.venueId, null, (DEMO ? "" : G.consoleId)); }catch(e){}
           try{ send({ t:"session", session_id:G.sessionId, join_code:G.joinCode }); }catch(e){}
           saveTrivia();
         }
       }).catch(function(){});
-      try{ VP.noteOpenSession(G.sessionId, G.venueId); }catch(e){}   // still ours: stamp it so another tab's sign-out does not close it (vp-session.js)
+      try{ VP.noteOpenSession(G.sessionId, G.venueId, null, (DEMO ? "" : G.consoleId)); }catch(e){}   // still ours: stamp it so another tab's sign-out does not close it (vp-session.js)
       return Promise.resolve({ session_id:G.sessionId, join_code:G.joinCode });
     }
     var _slug=(G.venue && G.venue.slug) || "";
     var _ask=(!DEMO && window.VP && VP.confirmTakeover) ? VP.confirmTakeover(_slug) : Promise.resolve(true);   // a demo never takes over a real night: the Worker refuses one (demo_night_live)
     return _ask.then(function(ok){
       if(!ok){ var e=new Error("Left as it is. The game on the other device is still running."); e.takeoverDeclined=true; throw e; }
-      return gameOnAsk("/session",{ venue_id:G.venueId, format:"trivia", demo:(DEMO ? true : undefined), road:((typeof VPRoom!=="undefined" && VPRoom.roadFor) ? VPRoom.roadFor(VP_GAME_API, _roomSlug, "trivia") : "supabase") });
+      return gameOnAsk("/session",sayWho({ venue_id:G.venueId, format:"trivia", demo:(DEMO ? true : undefined), road:((typeof VPRoom!=="undefined" && VPRoom.roadFor) ? VPRoom.roadFor(VP_GAME_API, _roomSlug, "trivia") : "supabase") }, true));
     }).then(function(r){
       G.sessionId=r.session_id;
       // Remember the night so it can be CLOSED on sign-out. Closing is what marks the
       // session finished and bills any approved busy-night overage; nothing else does it.
-      VP.noteOpenSession(r.session_id, G.venueId);   // so the night is closed (and any approved overage billed) on sign-out
+      VP.noteOpenSession(r.session_id, G.venueId, null, (DEMO ? "" : G.consoleId));   // so the night is closed (and any approved overage billed) on sign-out
       G.joinCode=r.join_code;
       if(typeof r.plan_cap==="number") G.planCap=r.plan_cap;   // authoritative cap from the worker (covers group + founding), so the banner can't disagree
       if(r.no_player_limit===true) G.planCap=0;   // nothing here can be charged (Dean 11 Dec 2026): no "charged to your card" banner
@@ -1642,7 +1644,7 @@
   function lobbyKey(){ return DEMO ? "" : G.venueId; }
   function saveLobby(){
     if(DEMO || !(window.VP_LOBBY && G.status==="lobby" && G.sessionId)) return;
-    VP_LOBBY.save("trivia", lobbyKey(), { sessionId:G.sessionId, joinCode:G.joinCode, setId:($("setSel").value||""), count:($("cfgCount").value||""), time:($("cfgTime").value||""), base:($("cfgBase").value||"") });
+    VP_LOBBY.save("trivia", lobbyKey(), { sessionId:G.sessionId, cid:G.consoleId, joinCode:G.joinCode, setId:($("setSel").value||""), count:($("cfgCount").value||""), time:($("cfgTime").value||""), base:($("cfgBase").value||"") });
   }
   function clearLobby(){ if(window.VP_LOBBY && !DEMO) VP_LOBBY.clear("trivia", lobbyKey()); }
   /* The category list is read at boot, in parallel with the restore: wait (8 seconds at most) for it to fill. */
@@ -1660,6 +1662,9 @@
     return VP_LOBBY.live(VP_GAME_API, p).then(function(r){
       if(r===undefined) return false;                       // could not tell: keep the pointer, the setup screen stands
       if(!r){ clearLobby(); return false; }                 // the night is gone: a clean setup screen, no ghost lobby
+      if(p.cid) G.consoleId=p.cid;                          // the same console as before the reload
+      return ((window.VP_PICKUP && VP_PICKUP.lobbyBack) ? VP_PICKUP.lobbyBack(r.session_id, G.consoleId, "trivia") : Promise.resolve("")).then(function(w){
+      if(w==="leave"){ clearLobby(); if(window.VP && VP.forgetSession) VP.forgetSession(r.session_id); return false; }   // the other device keeps it
       return setsReady().then(function(){
         var sel=$("setSel"), i;
         if(p.setId && sel){ for(i=0;i<sel.options.length;i++){ if(sel.options[i].value===p.setId){ sel.selectedIndex=i; try{ syncSetCount(); }catch(e){} break; } } }
@@ -1668,16 +1673,17 @@
         if(p.base) $("cfgBase").value=p.base;
         readSettings();
         G.sessionId=r.session_id; G.joinCode=r.join_code;
-        try{ VP.noteOpenSession(G.sessionId, G.venueId); }catch(e){}
+        try{ VP.noteOpenSession(G.sessionId, G.venueId, null, (DEMO ? "" : G.consoleId)); }catch(e){}
         openGameChannel(G.joinCode);                         // the players' channel; on subscribe it rolls call and the phones answer
         G.status="lobby";
-        openSession();                                       // says "trivia" again; the server reuses this night (or hands back the one it rolled)
+        openSession(w!=="take");                                       // says "trivia" again; the server reuses this night (or hands back the one it rolled)
         bcast({ t:"mode", mode:"trivia", title:G.setTitle });
         bcast({ t:"players", count:playerCount() });
         saveLobby();
         startLobbyWatch();
         renderConsole();
         return true;
+      });
       });
     });
   }
@@ -1700,6 +1706,7 @@
       G.busy=false; if(btn){ btn.disabled=false; } renderConsole();
     });
   }
+  function nightGuard(fn){ if(window.VP_PICKUP && VP_PICKUP.guard) VP_PICKUP.guard(fn); else fn(); }   // is the night still this console's? (vp-pickup.js, 29 Dec 2026)
   function cancelLobby(){
     if(G.busy) return;
     clearErrForAction();
@@ -2597,7 +2604,7 @@
   $("connectBtn").addEventListener("click", tryConnect);
   /* The ended check first (INBOX 236.1): a venue switched off since this page loaded gets its card, not a lobby. */
   $("startBtn").addEventListener("click", function(){ if(G.planHold && G.roundType!=="pr"){ paintPlanHold(); return; } if(G.status==="lobby"){ startRound(); return; } if(window.VP && VP.endedFirst) VP.endedFirst(openLobby); else openLobby(); });
-  $("cancelLobbyBtn").addEventListener("click", cancelLobby);
+  $("cancelLobbyBtn").addEventListener("click", function(){ nightGuard(cancelLobby); });
   /* ONE TAP, ONE STEP (touch run 27 Dec 2026, Jobs rows 884 and 885): the main button changes under the finger (Reveal answer
      becomes Next question in the same spot, Open lobby becomes Start round), so a quick double tap pressed both and the answer
      was skipped. A second finger tap within 600 ms, or a tap on a button that has just come into the spot, is swallowed
@@ -3441,9 +3448,10 @@
         /* Picked up on another device: stand down (/app/vp-pickup.js). Asks only while a quiz is on. */
         if(window.VP_PICKUP) VP_PICKUP.arm({ post:apiPost, venueId:G.venueId, format:"trivia",
           sessionId:function(){ return (G.gameId && G.status!=="setup" && G.status!=="ended") ? G.sessionId : ""; },
+          nightId:function(){ return (!DEMO && (G.status==="lobby" || G.status==="ended")) ? G.sessionId : ""; },
           cid:function(){ return G.consoleId; },
           onEnded:function(w){ hostError(w, true); },   // the venue ended it after no activity (Jobs row 850)
-          onMoved:function(){ clearTick(); clearTrivia(); VP_PICKUP.standDownNotice("trivia"); } });
+          onMoved:function(){ clearTick(); clearTrivia(); if(window.VP && VP.forgetSession) VP.forgetSession(G.sessionId); VP_PICKUP.standDownNotice("trivia"); } });
         var tv=tvFromUrl();
         var slug=(ctx.venue && ctx.venue.slug) || "";
         _roomSlug=slug;
@@ -3550,11 +3558,11 @@
   (function(){ var b=document.getElementById("toAdsBtn"); if(!b) return;
     function liveNow(){ return G.status==="question" || G.status==="reveal" || G.status==="ready"; }
     function say(t){ var x=b.querySelector(".vp-press-txt"); if(x) x.textContent=t; else b.textContent=t; }
-    function toAds(){
+    function toAds(){ nightGuard(function(){
       endGameToAds(); closeMenu();
       say("Ads are back on");
       setTimeout(function(){ say("End game"); }, 2500);
-    }
+    }); }
     function ask(){ vpAsk("End the quiz and put the venue ads back on the TV?\n\nThe round in progress will finish and every player will see \"thanks for playing\".").then(function(ok){ if(ok) toAds(); }); }
     if(window.VPPressHold){ VPPressHold.attach(b, { label:"End game", holding:liveNow, done:toAds, ask:ask }); b.setAttribute("aria-label","End game: press and hold while a quiz is running, or press Enter to confirm"); }
     else b.addEventListener("click", function(){ if(!liveNow()){ toAds(); return; } ask(); });

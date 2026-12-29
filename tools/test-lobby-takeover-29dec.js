@@ -21,7 +21,7 @@ var NOHOLD = false, OLDPAGE = '', _w = worker, BODIES = [];
 worker = async function (path, body, headers, who) {
   var p = path.split('?')[0], h = headers || {};
   var req = { _body: body || {}, url: 'https://game.test' + path, headers: { get: function (k) { return h[k] == null ? '' : h[k]; } } };
-  var real = { '/session': handleCreateSession, '/host/bingo/draw': handleBingoDrawStartForVenue, '/host/bingo/finish': handleBingoFinish,
+  var real = { '/session': handleCreateSession, '/host/bingo/draw': handleBingoDrawStartForVenue, '/host/bingo/finish': handleBingoFinish, '/host/running': handleHostRunning,
     '/host/night': (typeof handleHostNight === 'function') ? handleHostNight : null }[p];
   if (p === '/session' || p === '/session/close' || p === '/host/night') BODIES.push({ p: p, b: body });
   if (!real) return _w(path, body, headers, who);
@@ -43,8 +43,8 @@ function realNight(d) {
   var f = function (url, o) { return worker(String(url).replace(/^https?:\/\/[^\/]+/, ''), JSON.parse(o.body), {}, 'host').then(function (r) { return { status: r.status, ok: r.status < 300, json: function () { return Promise.resolve(r.body); } }; }); };
   return new Function('localStorage', 'getClient', 'fetch', 'gameApiCall', 'root', 'setInterval', 'clearInterval',
     'var GAME_API="https://game.test", OPEN_KEY="vpOpenSessions", LEGACY_KEY="vpOpenSession", _ctx=null, _mine={}, _stampIv=null, _devId="", HELD_FOR_MS=60000, STAMP_EVERY_MS=20000;' +
-    ['readOpenSessions', 'writeOpenSessions', 'currentUid', 'heldByAnotherPage', 'stampMine', 'consoleDevice', 'nightHold', 'closeBody', 'noteOpenSession', 'closeOpenSessions', 'closeSession', 'closeNotStored', 'forgetSession'].map(lift1).join('\n') +
-    'return { consoleDevice:consoleDevice, nightHold:nightHold, noteOpenSession:noteOpenSession, closeOpenSessions:closeOpenSessions, closeSession:closeSession, forgetSession:forgetSession };')(
+    ['readOpenSessions', 'writeOpenSessions', 'currentUid', 'heldByAnotherPage', 'stampMine', 'consoleDevice', 'nightHold', 'nightSay', 'closeBody', 'noteOpenSession', 'closeOpenSessions', 'closeSession', 'closeNotStored', 'forgetSession'].map(lift1).join('\n') +
+    'return { consoleDevice:consoleDevice, nightHold:nightHold, nightSay:nightSay, noteOpenSession:noteOpenSession, closeOpenSessions:closeOpenSessions, closeSession:closeSession, forgetSession:forgetSession };')(
     ls, function () { return client; }, f, function () { return d.VP.gameApiCall.apply(null, arguments); }, { crypto: globalThis.crypto }, function () { return 0; }, function () {});
 }
 var DEV = null, _runPage2 = runPage;
@@ -92,6 +92,35 @@ async function goesOn(label, r) {
   var t = lastDraw() ? ticketsOf(lastDraw().id, r.ann.P.pid) : [];
   check(label + ': device 2 starts, calls, and the phone holds a ticket from ITS game', r.two.h.G.status === 'running' && r.two.h.G.idx === 1 && !r.two.h.G.halt && t.length === 1 && ticket(r.ann) === String(t[0].card_no),
     [r.two.h.G.status, r.two.h.G.idx, r.two.h.G.halt, t.length, ticket(r.ann)]);
+}
+/* a trivia or musical console: the page's own functions, the real vp-pickup.js and vp-lobby.js, over the real Worker */
+var PAGES = { trivia: readFile('venueplay/app/trivia/host.html'), musical: readFile('venueplay/app/musical/host.html') }, PICK = readFile('venueplay/app/vp-pickup.js');
+function liftP(src, name) { var i = src.indexOf('\n  function ' + name + '('); if (i < 0) return ''; var j = src.indexOf('\n  }\n', i), l = src.indexOf('\n', i + 1); return /\}\s*(\/\/.*|\/\*.*)?$/.test(src.slice(i + 1, l)) ? src.slice(i, l) : src.slice(i, j + 5); }
+function page(fmt, d, was) {
+  var src = PAGES[fmt], P = { d: d, said: [], moved: 0, asked: 0, answer: true };
+  d.VP = { gameApiCall: function (path, b, ms) { return new Promise(function (ok, no) { fSetTimeout(function () { no(new Error('timed out')); }, ms || 4000); if (!((SLOW[path] || 0) >= DEAD)) worker(path, b, {}, 'host').then(function (r) { ok({ status: r.status, json: r.body }); }); }); } };
+  P.night = realNight(d);
+  P.post = function (path, b) { if ((SLOW[path] || 0) >= DEAD) return new Promise(function (ok, no) { fSetTimeout(function () { no(new Error('no answer')); }, 15000); }); return worker(path, b, {}, 'host').then(function (r) { if (r.status >= 300) { var e = new Error(r.body.error); e.status = r.status; throw e; } return r.body; }); };
+  var win = { crypto: globalThis.crypto, setTimeout: fSetTimeout, addEventListener: function () {}, document: { addEventListener: function () {} }, localStorage: { getItem: function (k) { return k in d.store ? d.store[k] : null; }, setItem: function (k, v) { d.store[k] = String(v); }, removeItem: function (k) { delete d.store[k]; } },
+    fetch: function (u) { return worker(String(u).replace(/^https?:\/\/[^\/]+/, ''), {}, {}, 'x').then(function (r) { return { status: r.status, ok: r.status < 300, json: function () { return Promise.resolve(r.body); } }; }); } };
+  win.window = win; win.VP = Object.assign({}, P.night, { askOnPage: function () { P.asked++; return Promise.resolve(P.answer); } });
+  new Function('window', 'setInterval', PICK)(win, function () { return 1; }); new Function('window', VL)(win); P.PK = win.VP_PICKUP;
+  var G = P.G = { venueId: VENUE, venue: { slug: '' }, slug: '', status: 'setup', sessionId: '', joinCode: '', gameId: '', consoleId: P.PK.newId(), board: [], players: {} };
+  var say = function (m) { P.said.push(m.t); }, no = function () {}, el = { value: '', options: [], style: {}, querySelector: function () { return null; } };
+  var env = { window: win, VP: win.VP, VP_PICKUP: win.VP_PICKUP, VP_LOBBY: win.VP_LOBBY, VP_GAME_API: 'https://game.test', G: G, DEMO: '', $: function () { return el; }, _roomSlug: '',
+    apiPost: P.post, gameOnAsk: P.post, bcast: say, send: say, gsend: say, sendState: no, renderConsole: no, renderJoinCounts: no, openGameChannel: no, hostError: function (w) { P.err = w; }, clearErrForAction: no, stopLobbyWatch: no, startLobbyWatch: no,
+    setsReady: function () { return Promise.resolve(); }, syncSetCount: no, renderPaperSetup: no, paintRoundQs: no, readSettings: no, releasePodium: no, playerCount: function () { return 0; }, saveTrivia: no, clearTrivia: no, PL_OPTS: [], selectPlaylist: no, libLoaded: true, _fbSid: '' };
+  var names = ['sayWho', 'nightGuard', 'openSession', 'lobbyKey', 'saveLobby', 'clearLobby', 'restoreTriviaLobby', 'restoreMusicLobby', 'openLobby', 'cancelLobby', 'closeNight'], ks = Object.keys(env);
+  var ex = new Function(ks.join(','), names.map(function (n) { return liftP(src, n); }).join('\n') + '\nreturn { openLobby:openLobby, cancelLobby:cancelLobby, closeNight:closeNight, restore:' + (fmt === 'trivia' ? 'restoreTriviaLobby' : 'restoreMusicLobby') + ', guard:(typeof nightGuard==="function" ? nightGuard : function(f){ f(); }) };').apply(null, ks.map(function (k) { return env[k]; }));
+  /* the buttons as the page wires them, and what the page hands vp-pickup.js */
+  var close = /\$\("cancelLobbyBtn"\)\.addEventListener\("click", ([\s\S]*?)\);\n/.exec(src)[1];
+  P.tapClose = new Function('cancelLobby', 'nightGuard', 'return (' + close + ')')(ex.cancelLobby, ex.guard);
+  P.tapEnd = function () { var end = function () { say({ t: 'idle' }); G.status = 'setup'; ex.closeNight(null); }; if (fmt === 'trivia' ? /function toAds\(\)\{ nightGuard\(function\(\)\{\n\s*endGameToAds\(\)/.test(src) : /nightGuard\(endGameAsked\);/.test(src)) ex.guard(end); else end(); };
+  var nid = /nightId:(function\(\)\{.*?\}),\n/.exec(src), sid = /sessionId:(function\(\)\{ return \(G\.gameId.*?\}),\n/.exec(src);
+  P.arm = function () { P.PK.arm({ post: P.post, venueId: VENUE, format: fmt === 'trivia' ? 'trivia' : 'musical_bingo', cid: function () { return G.consoleId; }, onMoved: function () { P.moved++; },
+    sessionId: new Function('G', 'return ' + sid[1])(G), nightId: nid ? new Function('G', 'DEMO', 'return ' + nid[1])(G, '') : undefined }); };
+  P.openLobby = ex.openLobby; P.restore = ex.restore;
+  return P;
 }
 async function endTwice(d) { d.h.tapEndGame(); await advance(1000); if (!d.q.length) d.h.tapEndGame(); await advance(4000); }
 
@@ -206,6 +235,46 @@ async function endTwice(d) { d.h.tapEndGame(); await advance(1000); if (!d.q.len
   check('...unless this console opened that one', (await ask({ session_id: oldId, format: 'bingo', console_id: Y })).body.hold === 'mine');
   c = await worker('/session', { venue_id: VENUE, format: 'bingo', console_id: X }, {}, 'host');
   check('/session from a replaced console that is only coming back: told so, and nothing is rewritten', c.body.hold === 'other' && c.body.session_id === night().id && holder() === Y, [c.body, holder()]);
+
+  for (var fmt of ['trivia', 'musical']) {
+    print('\nThe same on the ' + fmt + ' console (the real vp-pickup.js, and the page\'s own open, close and restore)');
+    var F = fmt === 'trivia' ? 'trivia' : 'musical_bingo', A, B;
+    var two = async function (o) {   // A opens a lobby; B opens the lobby over it (o.game: A's round is running; o.only: no B)
+      o = o || {}; await takeover({ blank: true }); NOHOLD = !!o.nohold;
+      A = page(fmt, device('A')); A.openLobby(); await advance(500); A.arm();
+      if (o.game) DB.vp_games.push({ id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', session_id: night().id, seq: 1, format: F, status: 'running', started_at: new Date().toISOString() });
+      if (o.game) { A.G.gameId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'; A.G.status = fmt === 'trivia' ? 'question' : 'running'; }
+      if (!o.only) { B = page(fmt, device('B')); await advance(1000); B.openLobby(); await advance(500); B.arm(); }
+      A.said = []; };
+    await two(); check('control: both lobbies are on the one night, and it is B\'s', B.G.sessionId === A.G.sessionId && liveNight() === 1 && B.PK.isDown() === false && ((night().console_holders || {})[F] || {}).id === B.G.consoleId, night().console_holders);
+    A.tapClose(); await advance(4000);
+    check('Close lobby on A: nothing sent, the night open, A stood down with its notice', !A.said.length && liveNight() === 1 && A.moved === 1, [A.said, liveNight(), A.moved]);
+    await two({ game: true }); A.tapEnd(); await advance(4000);
+    check('End game on A with its round still on: the same', !A.said.length && liveNight() === 1 && A.moved === 1, [A.said, liveNight(), A.moved]);
+    await two(); A.PK.heard(B.G.consoleId); await advance(1000);
+    check('A hears B\'s console: it stands down, B does not', A.moved === 1 && !A.said.length && B.moved === 0, [A.moved, B.moved]);
+    await two(); await A.night.closeOpenSessions(); await advance(300);
+    check('A signs out, never asked: the night stays open', liveNight() === 1, liveNight());
+    await two(); A = page(fmt, A.d, A); A.answer = false; A.restore(); await advance(1000);
+    check('A reloads: asked, Leave it: a setup screen, nothing sent, the night still B\'s', A.asked === 1 && A.G.status === 'setup' && !A.said.length && night().console_holders[F].id === B.G.consoleId, [A.asked, A.G.status, A.said]);
+    await two(); A = page(fmt, A.d, A); A.answer = true; A.restore(); await advance(1000); A.arm();
+    check('A reloads: Open the lobby here: its lobby is back and the night is A\'s', A.asked === 1 && A.G.status === 'lobby' && A.said.indexOf('mode') >= 0 && night().console_holders[F].id === A.G.consoleId, [A.asked, A.G.status, A.said]);
+    A.tapClose(); await advance(4000);
+    check('...and its Close lobby closes the night: never locked out', liveNight() === 0 && A.moved === 0, [liveNight(), A.moved]);
+    for (var m2 of ['normal', 'before migration 110', 'the server not answering']) {
+      await two({ only: true, nohold: m2 === 'before migration 110' }); if (m2 === 'the server not answering') SLOW['/host/night'] = SLOW['/host/running'] = DEAD;
+      A = page(fmt, A.d, A); A.restore(); await advance(4000); A.arm(); A.PK.check(); await advance(16000);
+      check(m2 + ', one device: a reloaded lobby comes back with no question', A.asked === 0 && A.G.status === 'lobby' && A.moved === 0, [A.asked, A.G.status, A.moved]);
+      A.tapClose(); await advance(4000);
+      check(m2 + ', one device: Close lobby closes the night, once', liveNight() === 0 && A.said.filter(function (t) { return t === 'idle'; }).length === 1, [liveNight(), A.said]); SLOW = {}; NOHOLD = false;
+    }
+    /* a reload with a round on, whose new page has a new console id: the same device is never "another device" */
+    await two({ only: true, game: true }); var run = null; A = page(fmt, A.d, A);
+    A.PK.find(A.post, VENUE, F).then(function (x) { run = x; }); await advance(500);
+    check('one device, a reload mid-round under a new console id: restored, not asked', !!run && run.holder !== A.G.consoleId && A.PK.decide({ sessionId: night().id, cid: A.G.consoleId }, run) === 'restore', run);
+    var other = page(fmt, device('C'));
+    check('CONTROL: on another device it is asked', other.PK.decide({ sessionId: night().id, cid: 'cZZZZZZZZZ' }, run) === 'ask');
+  }
 
   print('');
   print(PASS + ' passed, ' + FAILN + ' failed');

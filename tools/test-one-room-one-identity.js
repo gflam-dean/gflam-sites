@@ -154,10 +154,10 @@ print('\n== a second console is asked before it takes the room ==');
 print('\n== a console re-opening its own night says which game it is ==');
 [['trivia', find('venueplay/app/trivia/host.html')], ['musical', find('venueplay/app/musical/host.html')]].forEach(function (c) {
   var posted = [];
-  var G = { sessionId: 's1', joinCode: 'ABC', venueId: 'v1' };
+  var G = { sessionId: 's1', joinCode: 'ABC', venueId: 'v1' }, window = {};
   function apiPost(path, body) { posted.push(path + ':' + body.format); var c = { catch: function () {} }; return { then: function () { return c; }, catch: function () {} }; }
   var Promise = { resolve: function (v) { return v; } };
-  eval(lift(c[1], 'openSession', c[0] + ' host'));
+  eval(lift(c[1], 'sayWho', c[0] + ' host') + '\n' + lift(c[1], 'openSession', c[0] + ' host'));
   var r = openSession();
   ok(c[0] + ': an owned night tells the server its format again', posted.join() === '/session:' + c[0], posted.join());
   ok(c[0] + ': and still hands back the same session', r && r.session_id === 's1');

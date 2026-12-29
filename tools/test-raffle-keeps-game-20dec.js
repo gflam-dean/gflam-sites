@@ -118,7 +118,7 @@ var done = false;
   var netUp = false, opens = 0;
   var Gs = { caller: true, status: 'running', drawId: null, drawOpening: null, drawRefused: false, halt: false, undo: null, gen: 7, sessionId: S };
   var callerDrawAgain = (function () {
-    var G = Gs, __ctx = { venue: { id: VENUE } }, DRAW_CALL_MS = 4000, saveGame = function () {}, showRoundPin = function () {};
+    var G = Gs, __ctx = { venue: { id: VENUE } }, DRAW_CALL_MS = 4000, saveGame = function () {}, showRoundPin = function () {}, oursNow = function () {};
     var pubTermsAnswer = function () { return false; }, pubTermsUndo = function () {}, isRefusal = function (r) { return !!r && r.status >= 400 && r.status < 500; }, serverRefused = function () {};
     var window = { VP: { gameApiCall: function (path, b) {
       opens++;
@@ -215,7 +215,7 @@ var done = false;
   var cn = liftFrom(rh, 'closeNight');
   show('z. raffle End game closes the night as the raffle', /VP\.closeSession\(sid, "raffle"\)/.test(cn), cn);
   show('aa. bingo End game (through VP.closeSession, so its record goes with the answer) and Close lobby close the night as bingo', /if\(VP\.closeSession\) VP\.closeSession\(G\.sessionId, "bingo"\); else VP\.gameApiPost\("\/session\/close", \{ session_id: G\.sessionId, format: "bingo" \}\)/.test(ix) && /VP\.closeSession\(_sid, "bingo"\)/.test(liftFrom(ix, 'cancelLobby')), '');
-  show('ab. bingo and raffle note the night they open with their format (every noteOpenSession on both pages)', (ix.match(/VP\.noteOpenSession\([^)]*\)/g) || []).length === 3 && (ix.match(/VP\.noteOpenSession\([^)]*\)/g) || []).every(function (c) { return /, "bingo"\)$/.test(c); }) && /VP\.noteOpenSession\(r\.session_id, G\.venueId, "raffle"\)/.test(rh), JSON.stringify(ix.match(/VP\.noteOpenSession\([^)]*\)/g)));
+  show('ab. bingo and raffle note the night they open with their format (every noteOpenSession on both pages)', (ix.match(/VP\.noteOpenSession\([^)]*\)/g) || []).length === 3 && (ix.match(/VP\.noteOpenSession\([^)]*\)/g) || []).every(function (c) { return /, "bingo", bingoCid\(\)$/.test(c); }) && /VP\.noteOpenSession\(r\.session_id, G\.venueId, "raffle"\)/.test(rh), JSON.stringify(ix.match(/VP\.noteOpenSession\([^)]*\)/g)));
   show('ac. the raffle question focuses Not now (Enter is the safe answer)', /no:"Not now", focusNo:true/.test(liftFrom(rh, 'gameOnAsk')) && /else if \(opts\.focusNo && no\) no\.focus\(\);/.test(readFile('venueplay/app/vp-ask.js')), '');
   var sd = liftFrom(rh, 'startDraw');
   show('ad. the raffle asks BEFORE it takes the TV or spins: ensureRaffleGame runs before the TV claim, the announce and the spin', sd.indexOf('    if(!startDraw._ready && !(G.gameId && G.gameSig===raffleSig())){\n      G.busy=true; drawBtnBusy();\n      ensureRaffleGame().then(function(){ G.busy=false; drawBtnIdle(); startDraw._ready=true;') > 0 && sd.indexOf('ensureRaffleGame().then(function(){ G.busy=false;') < sd.indexOf('TVC.whenShowing') && sd.indexOf('TVC.whenShowing') < sd.indexOf('sendDrawing()'), '');
@@ -226,8 +226,8 @@ var done = false;
   var OPEN_KEY = 'vpOpenSessions', LEGACY_KEY = 'vpOpenSession', GAME_API = 'https://game', HELD_FOR_MS = 60000, _mine = {}, _ctx = null;
   var getClient = function () { return { auth: { getSession: function () { return Promise.resolve({ data: { session: { access_token: 't', user: { id: 'u' } } } }); } } }; };
   var fetch = function (u, o) { sent.push([u, JSON.parse(o.body)]); return Promise.resolve({ status: 200 }); };
-  var STAMP_EVERY_MS = 20000, _stampIv = 1;
-  ['readOpenSessions', 'writeOpenSessions', 'currentUid', 'heldByAnotherPage', 'noteOpenSession', 'closeOpenSessions', 'closeSession'].forEach(function (n) { eval(liftFrom(vs, n).replace(/^function (\w+)/, '$1 = function')); });
+  var _devId = '', consoleDevice, closeBody, STAMP_EVERY_MS = 20000, _stampIv = 1;
+  ['readOpenSessions', 'writeOpenSessions', 'currentUid', 'heldByAnotherPage', 'consoleDevice', 'closeBody', 'noteOpenSession', 'closeOpenSessions', 'closeSession'].forEach(function (n) { eval(liftFrom(vs, n).replace(/^function (\w+)/, '$1 = function')); });
   closeSession('S-1', 'raffle'); drainMicrotasks();
   show('bb. VP.closeSession(id, "raffle") posts { session_id, format: "raffle" }', sent.length === 1 && sent[0][1].session_id === 'S-1' && sent[0][1].format === 'raffle', JSON.stringify(sent));
   sent = []; closeSession('S-2'); drainMicrotasks();

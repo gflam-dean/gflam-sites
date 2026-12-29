@@ -40,10 +40,10 @@ print('\n== 1. vp-session.js: who is holding a night, and the ghost "other devic
 function world() {
   var W = { store: {}, fetched: [], now: 1000000, uid: 'u1', live: { live: false }, closeStatus: 200, order: [] };
   var src = ['readOpenSessions', 'writeOpenSessions', 'currentUid', 'noteOpenSession', 'stampMine', 'heldByAnotherPage',
-             'closeOpenSessions', 'closeSession', 'retryPendingCloses', 'drainPendingCloses', 'confirmTakeoverOnce']
+             'closeBody', 'consoleDevice', 'closeOpenSessions', 'closeSession', 'retryPendingCloses', 'drainPendingCloses', 'confirmTakeoverOnce']
     .map(function (n) { return lift(SESSION, n, 'vp-session.js'); }).join('\n');
   var f = new Function('W', 'var OPEN_KEY="vpOpenSessions", LEGACY_KEY="vpOpenSession", GAME_API="https://w", HELD_FOR_MS=60000, STAMP_EVERY_MS=20000;' +
-    'var _mine={}, _stampIv=null, _ctx={ user:{ id:W.uid } };' +
+    'var _mine={}, _stampIv=null, _devId="", root={}, _ctx={ user:{ id:W.uid } };' +
     'var localStorage={ getItem:function(k){ return k in W.store ? W.store[k] : null; }, setItem:function(k,v){ W.store[k]=String(v); }, removeItem:function(k){ delete W.store[k]; } };' +
     'var Date={ now:function(){ return W.now; } };' +
     'function setInterval(){ return 1; } function clearInterval(){} function setTimeout(f){ return 1; } function clearTimeout(){}' +
@@ -114,7 +114,8 @@ print('\n== 2. the bingo console says "bingo" again on a session it remembers (f
   var window = { VP: VP };
   function sendState() {} function seatSoon() {} function saveGame() { saved++; } function renderJoinCounts() {} function bingoRoad() { return 'supabase'; }
   var overageRate = null;   // the console keeps the Worker's rate from the /session answer (main 1157 (2), 5 Dec 2026): lifted beside it
-  eval(lift(BINGO_CONSOLE, 'noteOverageRate', 'index.html') + '\n' + lift(BINGO_CONSOLE, 'openServerSession', 'index.html'));
+  eval(lift(BINGO_CONSOLE, 'noteOverageRate', 'index.html') + '\n' + lift(BINGO_CONSOLE, 'openServerSession', 'index.html') + '\n' + lift(BINGO_CONSOLE, 'whoAmI', 'index.html') + '\n' + lift(BINGO_CONSOLE, 'bingoCid', 'index.html'));
+  var _takeAt = 0; function oursNow() {}
   openServerSession(); settle();
   ok('a remembered session is told "bingo" to the server again', posted.join() === '/session:bingo', posted.join());
   ok('and a different session coming back is adopted, noted and saved', G.sessionId === 'S-NEW' && adopted === 'S-NEW' && saved >= 1, JSON.stringify(G));

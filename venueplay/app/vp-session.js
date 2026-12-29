@@ -785,6 +785,13 @@
     return gameApiCall("/host/night", { session_id: sessionId, console_id: q.cid || d, device: d, format: q.format, take: q.take === true ? true : undefined }, 3000)
       .then(function (r) { return (r && r.status === 200 && r.json && typeof r.json.hold === "string") ? r.json.hold : ""; }, function () { return ""; });
   }
+  /* The /session body, with who is asking. take: the host tapped (Open lobby, Start); without it a console is only coming back
+     after a reload, and never takes a night another device has opened since. */
+  function nightSay(body, cid, take) {
+    var d = consoleDevice(); if (!d || !cid) return body;
+    body.console_id = cid; body.device = d; if (take) body.take = true;
+    return body;
+  }
   // What a close says about who is closing: nothing for a console that never named itself (the raffle, a record from before this).
   function closeBody(id, fmt, cid) {
     var o = { session_id: id }; if (fmt) o.format = fmt;
@@ -2015,6 +2022,7 @@
     forgetSession: forgetSession,
     consoleDevice: consoleDevice,
     nightHold: nightHold,
+    nightSay: nightSay,
     retryPendingCloses: retryPendingCloses,
     enforceShift: enforceShift,
     guardShift: guardShift,

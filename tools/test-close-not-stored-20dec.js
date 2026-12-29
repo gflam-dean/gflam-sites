@@ -33,6 +33,7 @@ var getClient = function () { return { auth: { getSession: function () { return 
 var fetch = function (u, o) { sent.push([u, JSON.parse(o.body), o.keepalive === true]); return Promise.resolve({ status: status }); };
 var names = ['readOpenSessions', 'writeOpenSessions', 'currentUid', 'heldByAnotherPage', 'noteOpenSession', 'closeOpenSessions', 'closeSession'];
 if (/function closeNotStored\s*\(/.test(vs)) names.push('closeNotStored');
+['closeBody', 'consoleDevice'].forEach(function (n) { if (new RegExp('function ' + n + '\\s*\\(').test(vs)) names.push(n); });   // who is closing (29 Dec 2026)
 names.forEach(function (n) { eval(liftFrom(vs, n).replace(/^function (\w+)/, '$1 = function')); });   // the shipped functions, run here with the stubs above (test harness, not product code)
 function run(p) { var out = null; p.then(function (v) { out = v; }, function (e) { out = 'threw ' + e; }); drainMicrotasks(); return out; }
 
