@@ -26077,6 +26077,10 @@ async function vpbRestartQuote(request, env, json) {
 async function vpbRestartCheckout(env, o, p, nowMs) {
   const site = (env.SITE_URL || 'https://venueplay.com.au').replace(/\/+$/, '');
   const nowS = Math.floor(nowMs / 1000);
+  /* The close time counts from the top of the hour, as the key does (29 Dec 2026): Stripe refuses the same key with other words, so a
+     second tap a minute later got no page at all. The last half hour of the 90 days moves by the second, so it is in the key. */
+  const topS = Math.floor(nowS / 3600) * 3600, lastS = nowS + 31 * 60;
+  const expS = (p.bill_owing && !(nowMs < p.deadlineMs)) ? topS + 23 * 3600 : Math.max(lastS, Math.min(topS + 23 * 3600, Math.floor(p.deadlineMs / 1000)));
   const form = {
     mode: 'subscription',
     'line_items[0][price]': p.price_id, 'line_items[0][quantity]': String(p.players),
@@ -26089,7 +26093,7 @@ async function vpbRestartCheckout(env, o, p, nowMs) {
     'subscription_data[metadata][tier]': p.offer ? 'founding' : 'standard',
     /* Open no longer than the 90 days allow (Stripe: 30 minutes to 24 hours): the previous price is never paid after them. */
     /* A failed-card ending past its 90 days (INBOX 1032: no last day to come back; it is on the standard rate by then): 23 hours. */
-    expires_at: String((p.bill_owing && !(nowMs < p.deadlineMs)) ? nowS + 23 * 3600 : Math.max(nowS + 31 * 60, Math.min(nowS + 23 * 3600, Math.floor(p.deadlineMs / 1000)))),
+    expires_at: String(expS),
     success_url: site + '/app/billing.html?restarted=1',
     cancel_url: site + '/app/billing.html',
   };
@@ -26098,7 +26102,7 @@ async function vpbRestartCheckout(env, o, p, nowMs) {
   /* Their ongoing discount, kept (Stripe takes discounts OR allow_promotion_codes, never both). */
   if (p.coupon) { delete form.allow_promotion_codes; form['discounts[0][coupon]'] = p.coupon; }
   const hour = Math.floor(nowMs / 3600000);
-  const s = await vpbStripePost(env, 'checkout/sessions', form, 'restartcs:' + p.venue.id + ':' + p.clockMs + ':' + p.price_id + ':' + (p.coupon || '') + ':' + hour);
+  const s = await vpbStripePost(env, 'checkout/sessions', form, 'restartcs:' + p.venue.id + ':' + p.clockMs + ':' + p.price_id + ':' + (p.coupon || '') + ':' + hour + (expS === lastS ? ':' + expS : ''));
   return (s && !s.error && s.url) ? s.url : null;
 }
 

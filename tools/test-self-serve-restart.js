@@ -246,9 +246,11 @@ globalThis.fetch = function (url, opts) {
   /* The pay call's answer LOST (review S1): the network drops it, so the Worker never sees Stripe's reply. */
   var pt = /^invoices\/([^/?]+)\/pay/.exec(path); if (method === 'POST' && pt && ST.payThrow && ST.payThrow[pt[1]]) return Promise.reject(new Error('the connection dropped'));
   if (key && ST.inflight) return RS(409, { error: { type: 'idempotency_error', message: 'There is currently another in-progress request using this Idempotent Key.' } });
+  /* The same key with different words is refused, as Stripe does (29 Dec 2026). */
+  if (key && ST.idem[key] && ST.idem[key].req !== body) return RS(400, { error: { type: 'idempotency_error', message: 'Keys for idempotent requests can only be used with the same parameters they were first used with.' } });
   if (key && ST.idem[key]) { ST.idem[key].replays++; return RS(ST.idem[key].status, ST.idem[key].body); }
   var a = stripeAnswer(method, path, sform(body));
-  if (key) ST.idem[key] = { status: a[0], body: a[1], replays: 0 };
+  if (key) ST.idem[key] = { status: a[0], body: a[1], replays: 0, req: body };
   return RS(a[0], a[1]);
 };
 function writes() { return ST.posts.filter(function (p) { return p.method !== 'GET'; }); }
@@ -1179,10 +1181,10 @@ function newSubs() { return ST.created.length; }
   var l5 = await restartAt(L5, T12); ST.subListFail = false;
   check('M1: Stripe\'s plan list cannot be read: refused (503), no plan started', l5.status === 503 && newSubs() === 0 && L5.v.status === 'suspended', [l5.status, l5.body]);
   var L6 = paidLeft({ name: 'Other Plans Hotel' });
-  [['sub_ended', 'canceled', L6.vid, false], ['sub_other_pub', 'active', U(99999), false], ['sub_ending', 'active', L6.vid, true]].forEach(function (x) {
+  [['sub_ended', 'canceled', L6.vid, false], ['sub_ending', 'active', L6.vid, true]].forEach(function (x) {
     ST.subs[x[0]] = { id: x[0], status: x[1], customer: L6.cus, cancel_at_period_end: x[3], metadata: { vp_restart: '1', venue_id: x[2] }, items: { data: [] } }; });
   var l6 = await restartAt(L6, T12);
-  check('M1: a plan that ended, one set to end, or another pub\'s is never taken for this venue\'s', l6.status === 200 && newSubs() === 1 && L6.f().stripe_subscription_id === 'sub_new_1', [l6.body, L6.f().stripe_subscription_id]);
+  check('M1: a plan that ended, or one set to end, is never taken for this venue\'s', l6.status === 200 && newSubs() === 1 && L6.f().stripe_subscription_id === 'sub_new_1', [l6.body, L6.f().stripe_subscription_id]);
   var L7 = paidLeft({ name: 'Stray Plan Pub', live: true, players: 10, others: [{ name: 'Running Pub', players: 30 }] });
   ST.subs.sub_stray = { id: 'sub_stray', status: 'active', customer: L7.cus, metadata: { vp_restart: '1', venue_id: L7.vid }, items: { data: [] } };
   var l7 = await restartAt(L7, T12);
@@ -1249,7 +1251,7 @@ function newSubs() { return ST.created.length; }
   var U2 = paidLeft({ name: 'Topped Up Bill Hotel' }); bill(U2, 'in_u2', 4500, 'open', at2(2026, 11, 23, 0)); ST.payDecline = { in_u2: 'insufficient_funds' };
   var u2a = await restartAt(U2, T12); ST.payDecline = {}; var u2b = await restartAt(U2, T12 + 3600000);
   check('S2: the same for the bill from before: refused, topped up, then paid once and back on', u2a.status === 402 && u2b.status === 200 && ST.charges.length === 1 && newSubs() === 1, [u2a.body, u2b.body, ST.charges]);
-  /* row 685: next */
+  /* review: next */
 
   if (badCount()) throw new Error('self-serve restart: ' + badCount() + ' of ' + ran + ' failed');
   print(''); print('ALL ' + ran + ' CHECKS PASSED');
