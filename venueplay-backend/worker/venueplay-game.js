@@ -7787,7 +7787,7 @@ async function handleHostGame(request, env, json) {
            themselves with a calendar month while this Worker counts a fixed 30 days, so a venue
            created on 1 March got no consent screen on 31 March and was billed anyway, against a
            terms page that promises nothing is charged without that confirmation. */
-        const freeMonth = await venueInFreeMonth(env, session.venue_id);
+        const freeMonth = await venueInFreeMonth(env, session.venue_id, session.opened_at || session.started_at || null);   // as the charge reads it
         return json({ error: 'overage_approval_required', needs_overage_ack: true,
           players: count, plan_cap: planCap, extra: count - planCap, free_month: freeMonth,
           /* The per-player price the screen prints ("$2 each, charged tonight"), from the one
@@ -15084,15 +15084,22 @@ async function venueNoPlayerLimit(env, venueId) {
   } catch (e) { return ''; }
 }
 
-async function venueInFreeMonth(env, venueId) {
+/* JUDGED WHEN THE NIGHT OPENED, NOT NOW (F1, 29 Dec 2026). It read the clock at the start AND at the close, so a pub
+   turning 30 days old during the night was "free" at the start (the console OKs that itself, no box) and charged at the
+   close: money nobody was shown (terms.html section 3 and 12.4). Every caller hands in the session's own opening time, so one night
+   gets one answer. Never later than now, so this can only make a night free, never charge one that was free before.
+   The charge hands in the venue row it already read (venueRow): a second read that failed at the close answered "bill it"
+   on a night the start had called free. */
+async function venueInFreeMonth(env, venueId, openedAt, venueRow) {
   try {
-    const rows = await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=created_at&limit=1');
+    const rows = venueRow ? [venueRow] : await sbGet(env, 'vp_venues', 'id=eq.' + enc(venueId) + '&select=created_at&limit=1');
     const created = rows && rows[0] && rows[0].created_at;
     if (!created) return false;
     const t = Date.parse(created);
     if (!isFinite(t)) return false;
-    return (Date.now() - t) < 30 * 24 * 60 * 60 * 1000;
-  } catch (e) { return false; }   // cannot tell: bill it, and the consent screen was shown
+    const at = Math.min(Date.now(), Date.parse(openedAt || '') || Date.now());   // the night's opening; none: now
+    return (at - t) < 30 * 24 * 60 * 60 * 1000;
+  } catch (e) { return false; }   // cannot tell (the start's read only): the consent screen is shown
 }
 
 /* The most a night can be billed for on one host approval.
@@ -15283,7 +15290,7 @@ async function applyOverageCharge(env, o) {
 
   const venues = await sbGet(env, 'vp_venues',
     'id=eq.' + enc(venueId) +
-    '&select=id,name,founding_id,max_players,pending_players,overage_streak,overage_streak_peaks,overage_streak_day');
+    '&select=id,name,founding_id,max_players,pending_players,overage_streak,overage_streak_peaks,overage_streak_day,created_at');
   const venue = venues && venues[0];
   if (!venue) return;
 
@@ -15293,7 +15300,7 @@ async function applyOverageCharge(env, o) {
   // Free first month: the consoles promise no charge and show no consent screen, so honour that
   // here rather than invoice it. The streak is left alone too, or a venue could be moved onto a
   // bigger plan by nights they were told were free.
-  if (overage > 0 && await venueInFreeMonth(env, venue.id)) {
+  if (overage > 0 && await venueInFreeMonth(env, venue.id, o.openedAt, venue)) {
     console.log('[overage] free first month, not charging venue ' + venue.id);
     return;
   }
@@ -15347,7 +15354,7 @@ async function applyOverageCharge(env, o) {
   } catch (e) { tier = ''; }
 
   /* THE FREE MONTH HAD FOUR DIFFERENT DEFINITIONS AND STRIPE'S IS THE REAL ONE.
-     venueInFreeMonth reads vp_venues.created_at + 30 days. The billing Worker asks
+     venueInFreeMonth reads vp_venues.created_at + 30 days (at the night's opening). The billing Worker asks
      Stripe whether the subscription is trialing. The bingo console counts a
      CALENDAR month. And Stripe's own trial_end is set when the card is added.
 
@@ -19284,7 +19291,7 @@ async function paperCap(env, session, kind) {
   if (kind !== 'trivia') return PAPER_MAX;
   const plan = Number(session.plan_cap_at_start || 0);
   if (plan <= PAPER_MAX) return PAPER_MAX;
-  return (await venueInFreeMonth(env, session.venue_id)) ? plan : PAPER_MAX;
+  return (await venueInFreeMonth(env, session.venue_id, session.opened_at || session.started_at || null)) ? plan : PAPER_MAX;
 }
 
 async function handlePaperPrint(request, env, json) {

@@ -280,8 +280,8 @@ venue a second free month, and it works — but only on the Stripe *trial*:
 `const trialTs = returning ? MIN_TRIAL : launchTs` (`:360`).
 
 The game Worker has a second, independent free-month rule. `venueInFreeMonth`
-(`venueplay-game.js:5931`) returns true when `Date.now() - Date.parse(vp_venues.created_at)
-< 30 days`, and `chargeNightOverage` / the consoles use it to skip the overage consent
+(`venueplay-game.js:5931`) returns true when the night opened less than 30 days after
+`vp_venues.created_at`, and `chargeNightOverage` / the consoles use it to skip the overage consent
 screen and the charge entirely. A returning venue is provisioned as a **brand new
 `vp_venues` row** (new `founding_id`, so the find-by-founding_id lookup in
 `vpaProvisionFromCheckout:2535` misses the old one), so `created_at` is today and they get

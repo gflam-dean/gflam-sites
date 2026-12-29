@@ -140,7 +140,7 @@ eval("var OVERAGE_ACK_MARGIN = " + consts[1] + "; var OVERAGE_ABSOLUTE_MAX = " +
 var ENV = { STRIPE_SECRET_KEY: "sk_test_fake", SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_KEY: "k" };
 var VENUE = "85af218f-cc7f-45c3-a0ab-4213ab332943", FOUNDING = "16699b83-2217-4dcd-8d9d-e33d2feaa681";
 var SESSION = "00e5daab-e52b-41b2-b596-6720f566db70", GAMEID = "3ab65c93-7516-4b93-8f69-d1691229f1c9";
-var OLD = new Date(Date.now() - 45 * 86400000).toISOString();   // venue created 45 days ago: out of the free month
+var OLD = "2026-01-01T00:00:00.000Z";   // long before every night here, so out of the free month (judged when the night opened, 29 Dec 2026)
 
 function night(o) {
   o = o || {};
@@ -320,7 +320,7 @@ scenario("control: a 50% discount is still a paying venue", function () {
   });
 });
 scenario("venue created 10 days ago", function () {
-  reset(night({ createdAt: new Date(Date.now() - 10 * 86400000).toISOString() }));
+  reset(night({ createdAt: "2026-09-01T00:00:00.000Z" }));
   return run(mkSession(), "free month").then(function () {
     pass("nothing POSTed to Stripe", posts.length === 0);
     pass("streak untouched", venuePatch().length === 0);
@@ -490,7 +490,7 @@ scenario("Example 8: a venue in a group (no billing account of its own), 30 on a
   });
 });
 scenario("Example 8: first free month, 30 come on a plan of 20", function () {
-  reset(night({ players: 30, createdAt: new Date(Date.now() - 10 * 86400000).toISOString() }));
+  reset(night({ players: 30, createdAt: "2026-09-01T00:00:00.000Z" }));
   return run(mkSession({ cap: 20, approvedCount: 30 }), "example 8, free month").then(function () {
     pass("$0, and the night does not count towards three in a row", posts.length === 0 && venuePatch().length === 0);
   });
