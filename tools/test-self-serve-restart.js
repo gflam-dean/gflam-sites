@@ -253,7 +253,7 @@ globalThis.fetch = function (url, opts) {
   if (key && ST.idem[key] && ST.idem[key].req !== body) return RS(400, { error: { type: 'idempotency_error', message: 'Keys for idempotent requests can only be used with the same parameters they were first used with.' } });
   if (key && ST.idem[key]) { ST.idem[key].replays++; return RS(ST.idem[key].status, ST.idem[key].body); }
   var a = stripeAnswer(method, path, sform(body));
-  if (key) ST.idem[key] = { status: a[0], body: a[1], replays: 0, req: body };
+  if (key) ST.idem[key] = { status: a[0], body: JSON.parse(JSON.stringify(a[1])), replays: 0, req: body };
   return RS(a[0], a[1]);
 };
 function writes() { return ST.posts.filter(function (p) { return p.method !== 'GET'; }); }
@@ -1364,6 +1364,33 @@ function newSubs() { return ST.created.length; }
   var R56 = joinPub('Join Next Morning Pub'); await patchFails(SWITCH_ON, function () { return restartAt(R56, T12); });
   var r56 = await restartAt(R56, T12 + 15 * 3600000);
   check('S1: undone, then tapped the next morning inside 24 hours: back on, that day\'s part month once', r56.status === 200 && JSON.stringify(lines()) === '[1500]', [r56.status, r56.body, lines()]);
+  /* THE SECOND REVIEW (29 Dec 2026, head 6b278cf38). N1: Stripe repeats its stored "active" answer for a plan since cancelled by hand. */
+  var accountFails = function (fn) { return patchFails(/venueplay_founding/, fn); };
+  var D21 = paidLeft({ name: 'Cancelled By Hand Hotel' }); await accountFails(function () { return restartAt(D21, T12); }); ST.subs.sub_new_1.status = 'canceled';
+  var d21 = await withClock(T12 + 3600000, function () { return Promise.all([call('/account/restart', { venue_id: D21.vid }, AS(D21.owner, D21.vid)), call('/account/restart', { venue_id: D21.vid }, AS(D21.owner, D21.vid))]); });
+  check('N1: its plan was cancelled by hand, tapped again (twice at once) inside 24 hours: a real new plan, one, never the dead one', d21[0].status === 200 && d21[1].status === 200 && D21.v.status === 'active' && JSON.stringify(liveSubs()) === '["' + D21.f().stripe_subscription_id + '"]' && newSubs() === 2, [d21[0].body, d21[1].body, liveSubs(), D21.f().stripe_subscription_id]);
+  var D22 = paidLeft({ name: 'Unread New Plan Hotel' }), real22 = stripeAnswer; stripeAnswer = function (m, p, f) { if (m === 'GET' && /^subscriptions\/sub_new_/.test(p)) return [500, { error: { type: 'api_error', message: 'x' } }]; return real22(m, p, f); };
+  var d22 = await restartAt(D22, T12); stripeAnswer = real22;
+  check('N1: the new plan cannot be read back: not switched on, said plainly, HQ told', d22.status === 502 && /Your plan has started/.test(d22.body.error || '') && D22.v.status === 'suspended' && madeAudit(D22, 'venue_restart_half_done').length === 1, [d22.status, d22.body]);
+  var d22b = await restartAt(D22, T12 + 60000);
+  check('N1: and the next tap finishes it, no second plan', d22b.status === 200 && newSubs() === 1 && D22.v.status === 'active', d22b.body);
+  var D23 = await halfDone({ name: 'Cancelled Mid Tap Hotel' }), pre23 = globalThis.fetch, reads23 = 0;
+  globalThis.fetch = function (u, o) { if (/v1\/subscriptions\/sub_new_1/.test(String(u)) && (!o || !o.method || o.method === 'GET') && ++reads23 === 2) ST.subs.sub_new_1.status = 'canceled'; return pre23(u, o); };
+  var d23 = await restartAt(D23, T12 + 60000); globalThis.fetch = pre23;
+  check('N1: a running plan cancelled while the tap is worked on: not switched on', d23.status === 409 && D23.v.status === 'suspended', [d23.status, d23.body]);
+  var D24 = paidLeft({ name: 'Cancelled Right After Hotel' }), pre24 = globalThis.fetch; sent.length = 0;
+  globalThis.fetch = function (u, o) { if (o && o.method === 'PATCH' && SWITCH_ON.test(String(u) + ' ' + String(o.body))) ST.subs.sub_new_1.status = 'canceled'; return pre24(u, o); };
+  await restartAt(D24, T12); globalThis.fetch = pre24;
+  check('N1: cancelled just as it is switched on: the check after says so to HQ', sent.some(function (m) { return /plan not set right/.test(m.subject || '') && /canceled/.test(m.html || ''); }), subj12());
+  /* the card page's message, sent again late */
+  var D25 = paidLeft({ name: 'Late Message Hotel' }), ses25 = pageFor(D25, D25.v, 'sub_late');
+  await withClock(T12, function () { return vpbRestartFromCheckout(ENV, ses25); });
+  ST.subs.sub_late.status = 'canceled'; D25.v.status = 'suspended'; D25.v.suspended_reason = 'cancelled'; D25.v.closed_at = new Date(T12 + DAY).toISOString();
+  await withClock(T12 + 2 * DAY, function () { return vpbRestartFromCheckout(ENV, ses25); });
+  check('N1: a card page\'s message sent again after its plan ended and the venue left: stays off', D25.v.status === 'suspended' && !!D25.v.closed_at, D25.v);
+  var D26 = paidLeft({ name: 'Dead Page Hotel' }), ses26 = pageFor(D26, D26.v, 'sub_dead'); ST.subs.sub_dead.status = 'canceled'; sent.length = 0;
+  await withClock(T12, function () { return vpbRestartFromCheckout(ENV, ses26); }); await withClock(T12, function () { return vpbRestartFromCheckout(ENV, ses26); });
+  check('N1: a paid page whose plan is already cancelled: not switched on, HQ told once, nothing refunded by guess', D26.v.status === 'suspended' && D26.f().stripe_subscription_id === D26.oldSub && sent.length === 1 && refunds12().length === 0, [D26.v.status, subj12(), refunds12()]);
   /* review: next */
 
   if (badCount()) throw new Error('self-serve restart: ' + badCount() + ' of ' + ran + ' failed');

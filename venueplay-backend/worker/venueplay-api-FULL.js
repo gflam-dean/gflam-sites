@@ -26116,6 +26116,13 @@ async function vpbRestartCheckout(env, o, p, nowMs) {
   return (s && !s.error && s.url) ? s.url : null;
 }
 
+/* THE PLAN AS STRIPE HOLDS IT NOW (second review N1, 29 Dec 2026): a create answered from Stripe's memory still says "active" for a plan
+   since cancelled. -> { sub, live, dead } ; null when it could not be read. dead: cancelled, expired or gone. */
+async function vpbRestartFresh(env, subId) {
+  const s = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(subId)).catch(() => null);
+  if (!s || typeof s !== 'object' || (s.error && s.error.code !== 'resource_missing') || (!s.error && !s.status)) return null;
+  return { sub: s, live: s.status === 'active' || s.status === 'trialing' || s.status === 'past_due', dead: !!s.error || s.status === 'canceled' || s.status === 'incomplete_expired' };
+}
 /* THIS COME-BACK'S PART-MONTH LINES STILL WAITING FOR THE NEXT BILL (review B5, 29 Dec 2026): one left by a try that stopped half way, found
    by the mark it carries, whatever day it was. -> [items], or null when Stripe could not be read (then no line is added). */
 async function vpbRestartLines(env, customer, mark) {
@@ -26139,6 +26146,7 @@ async function vpbRestartPlanRight(env, foundingId, subId) {
   try {
     const info = await vpbSubItem(env, subId);
     if (!info || !info.itemId) return 'the plan could not be read';
+    if (info.sub.status !== 'active' && info.sub.status !== 'trialing' && info.sub.status !== 'past_due') return 'the plan is not running: ' + info.sub.status;
     const total = await vpbAccountTotal(env, foundingId);   // every pub on the account, never just the one that tapped (review B3)
     if (!(total > 0)) return 'no players to bill were found';
     if (Number(info.quantity) === total && info.sub.cancel_at_period_end !== true) return null;
@@ -26371,12 +26379,22 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
   /* ONE COME-BACK AT A TIME PER ACCOUNT (review B1, 29 Dec 2026): the key is the account's and the plan it had, never the pub's or the
      card's, so two pubs tapped at once are one plan: Stripe answers the first and refuses the other, which then joins it. */
   const planKey = 'restart:' + o.account.id + ':' + (o.account.stripe_subscription_id || 'none');
-  let sub = p.running || null, tryNo = 0;
+  let sub = p.running || null, tryNo = 0, unread = false;
   if (!sub) {
     tryNo = await vpbRefusedTries(env, 'venue_restart_card_refused', 'plan_key', planKey);
     try {
-      sub = await vpbStripePost(env, 'subscriptions', subForm,
-        planKey + (tryNo ? ':try' + tryNo : ''));
+      let key = planKey + (tryNo ? ':try' + tryNo : '');
+      for (let n = 0; n < 5; n++) {
+        sub = await vpbStripePost(env, 'subscriptions', subForm, key);
+        if (!sub || sub.error || !sub.id) break;
+        const now = await vpbRestartFresh(env, sub.id);
+        unread = !now;
+        if (!now) break;
+        if (!now.dead) { sub = now.sub; break; }
+        /* Made by an earlier tap and cancelled since: a new plan, on a key named after the dead one, so two taps still make one. */
+        key = planKey + (tryNo ? ':try' + tryNo : '') + ':after:' + sub.id;
+        sub = null;
+      }
     } catch (_) { sub = null; }   // the answer was lost: Stripe may have made and charged it
     /* NO CLEAR ANSWER (row 685 M1): lost, or Stripe's own server error. Stripe is asked what it holds; found: that is the plan.
        Not found or not readable: never "nothing has been charged", and HQ is told. */
@@ -26411,7 +26429,15 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
     return json({ ok: false, card_failed: true, error: (oldBillPaid ? 'Thanks, the bill from before is paid. Your card was not accepted for your first month, so that has not been charged.' : 'Your card was not accepted, so nothing has been charged.') + ' Use another card to come back.', card_url: url, mode: 'card' }, 402);
   }
   /* THE PLAN IS PAID, SO A FAILED WRITE HERE IS SAID AS THAT (row 685 M1): the next tap finds this plan and finishes. */
-  try { await vpbRestartSwitchOn(env, o.account.id, p.venue.id, 'new_sub', sub.id, null, o.account.stripe_subscription_id || null); }
+  if (p.running) {   // read again: the old bill was paid in between, and the plan can have been cancelled (second review N1)
+    const now = await vpbRestartFresh(env, sub.id);
+    if (now && !now.live) return json({ error: (oldBillPaid ? 'Thanks, the bill from before is paid. ' : '') + 'Your billing changed just now, so this venue is not back on yet. Please refresh this page and try again.' }, 409);
+    unread = !now;
+  }
+  try {
+    if (unread) throw new Error('the plan could not be read back from Stripe');
+    await vpbRestartSwitchOn(env, o.account.id, p.venue.id, 'new_sub', sub.id, null, o.account.stripe_subscription_id || null);
+  }
   catch (e) {
     if (e && e.moved) {
       await audit('venue_restart_second_plan', { subscription: sub.id });
@@ -26421,7 +26447,7 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
     }
     await audit('venue_restart_half_done', { subscription: sub.id, why: String((e && e.message) || e).slice(0, 160) });
     await vpbRestartPlanAlert(env, p.venue, o.account, p.clockMs, 'Come-back plan started, venue not switched on', (p.venue.name || 'A venue') + '\'s plan is running at Stripe (' + sub.id
-      + ') but our database did not take the change, so it may still be off. Their next tap on the Account page finishes it with no second charge. Check it is on.');
+      + ') but the switch-on did not finish, so it may still be off. Their next tap on the Account page finishes it with no second charge. Check it is on.');
     return json({ error: 'Your plan has started, but we could not switch your games on just now. Please try again in a minute. You will not be charged again.' }, 502);
   }
   if (p.running) {
@@ -26647,6 +26673,18 @@ async function vpbRefundOverlap(env, o) {
   } catch (e) { return await fail('the automatic refund stopped (' + String((e && e.message) || e).slice(0, 100) + ')', claimed); }
 }
 
+/* A PAID COME-BACK PAGE WHOSE PLAN HAS ALREADY ENDED: nothing is switched on and nothing refunded by guess (its month may have been used).
+   HQ is told once, unless the account was on that plan (a late copy of a message already dealt with). A read that fails THROWS. */
+async function vpbRestartDeadPage(env, v, s, subId, wasOurs) {
+  if (wasOurs) return;
+  const seen = await vpaSelect(env, 'vp_admin_audit', 'action=in.(venue_restarted,venue_restart_dead_page,venue_restart_duplicate)&target=eq.' + encodeURIComponent('venue:' + v.id) + '&select=id,action,detail&limit=200', true);
+  if ((seen || []).some((a) => a && a.detail && (a.detail.duplicate || a.detail.subscription) === subId)) return;
+  await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_dead_page', target: 'venue:' + v.id,
+    detail: { subscription: subId, session: s.id || null, charged_cents: Number(s.amount_total || 0) } }, false);
+  await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject('action', (v.name || 'A venue') + ' paid a come-back page whose plan has ended'),
+    '<p>' + vpaEsc(v.name || 'A venue') + ' paid ' + vpaEsc('$' + (Number(s.amount_total || 0) / 100).toFixed(2)) + ' on a come-back page, but that plan (subscription ' + vpaEsc(subId)
+    + ') has already ended in Stripe. Nothing was switched on and nothing was refunded automatically. Check in Stripe whether that payment was refunded or its month was used, and refund it by hand if it is owed.</p>').catch(() => false);
+}
 /* The webhook's half: a restart Checkout (metadata vp_restart) has been paid. Signed by Stripe before it gets
    here. Switches the venue on with the new subscription, once. Never provisions anything new and never sends
    a welcome. A second restart paid while the venue is already back on another live subscription is NOT
@@ -26668,11 +26706,18 @@ async function vpbRestartFromCheckout(env, s) {
   const fr = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(foundingId) + '&select=id,stripe_subscription_id,contact_email&limit=1');
   const f = fr && fr[0];
   if (!f) throw new Error('restart webhook: could not read account ' + foundingId);
+  const restartOn = vpbRestartOn(env);
+  /* THE PAGE'S PLAN AS IT IS NOW (second review N1): an old message sent again must not switch a venue on with a plan that has ended.
+     A read that fails, or a payment still going through, THROWS (Stripe sends it again). With the switch off: as before, not asked. */
+  if (restartOn && v.status !== 'active') {
+    const now = await vpbRestartFresh(env, subId);
+    if (!now || (!now.live && !now.dead)) throw new Error('restart webhook: the page\'s subscription ' + subId + ' could not be read as running or ended');
+    if (now.dead) { await vpbRestartDeadPage(env, v, s, subId, f.stripe_subscription_id === subId); return; }
+  }
   if (f.stripe_subscription_id === subId) { await vpbRestartSwitchOn(env, foundingId, venueId, 'new_sub', null); await vpbOverlapNoteOnResend(env, v, venueId, subId); return; }   // a redelivery
   let keptEnding = null;   // review r1 S4: the first plan was already set to end, so this page is the venue coming back, not a duplicate
   /* THE PAYING PUB CAN BE OFF WHILE THE ACCOUNT IS BACK (review B1, 29 Dec 2026): another pub came back while this page was open. Its plan is
      the account's, so this page's plan is stopped and refunded below, never written over it. Only with the switch on: off, as before. */
-  const restartOn = vpbRestartOn(env);
   let backOn = v.status === 'active';
   if ((backOn || restartOn) && f.stripe_subscription_id) {
     const cur = await vpbStripeGet(env, 'subscriptions/' + encodeURIComponent(f.stripe_subscription_id));
