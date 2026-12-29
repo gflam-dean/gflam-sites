@@ -81,9 +81,9 @@ async function setup(how, o) {
   if (how === 'won') { one.h.G.lastWins = [{ pid: ann.P.pid, name: 'Ann', cardNo: 1, pattern: 'one' }]; one.h.finishGame(); await advance(500); }
   if (!o.awake) gone(one);
   if (!o.only) {
-    await boot(two); await advance(500);
+    if (o.stay) await advance(o.stay); await boot(two); await advance(o.stay ? 5000 : 500);
     two.h.$('prizeInput').value = '$99'; two.h.$('patternSel').value = 'one'; two.h.$('cardsSel').value = '1'; two.h.$('paidSel').value = '';
-    two.h.openLobby(); await advance(1500); ann.join(); await advance(3000);
+    two.h.openLobby(); if (o.stay) return { one: one, two: two, ann: ann }; await advance(1500); ann.join(); await advance(3000);
   }
   return { one: one, two: two, ann: ann };
 }
@@ -390,6 +390,17 @@ async function endTwice(d) { d.h.tapEndGame(); await advance(1000); if (!d.q.len
   z = await quizOver('musical', 'game'); z.Q.answer = false; z.Q.tapEnd(); await advance(4000); check('a musical host too', /^Bingo is open/.test(z.Q.words || ''), z.Q.words);
   await takeover({ blank: true }); A = page('trivia', device('A')); A.openLobby(); await advance(500); A.arm(); B = page('musical', device('B')); await advance(500); B.openLobby(); await advance(500); A.answer = false; A.tapClose(); await advance(4000);
   check('musical bingo is named as musical bingo', /^Musical bingo is open/.test(A.words || ''), A.words);
+
+  /* 30 Dec 2026, builds/two-device-30dec fault 2: every case above had the phone join again by hand. Here nobody touches it. */
+  print('\nThe phone is already in the room, and nobody touches it');
+  for (how of ['running', 'lobby']) {
+    r = await setup(how, { stay: 25000, awake: true }); at = LOG.length; await advance(12000);
+    check(how + ': device 2 counts the phone in its lobby', r.two.h.G.status === 'lobby' && Object.keys(r.two.h.G.players).length === 1, [r.two.h.G.status, Object.keys(r.two.h.G.players).length]);
+    var roll = LOG.slice(at).map(function (x) { return x.from + ':' + (x.p || {}).t; }).indexOf('two:rollcall'), late = LOG.slice(at + Math.max(0, roll)).filter(function (x) { return x.from === 'one' && ROOMTALK.indexOf((x.p || {}).t) >= 0; });
+    check(how + ': device 1 is asked first, so it does not answer the phones with its old game', roll >= 0 && asked(r.one) && !late.length, [roll, r.one.q.length, late.map(function (x) { return x.p.t; })]);
+    await goesOn(how + ', phone untouched', r);
+  }
+  r = await setup('running', { stay: 1, awake: true }); await advance(1500); await goesOn('Start tapped straight away', r);
 
   print('');
   print(PASS + ' passed, ' + FAILN + ' failed');

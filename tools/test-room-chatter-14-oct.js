@@ -72,9 +72,10 @@ ok('phones re-join on rollcall only, never on host_here', /if\(m\.t==="rollcall"
 })();
 /* Three since 15 Oct 2026: the room-server open, the Supabase subscribe, and resumeAfterClaim, which
    says connect's hellos again once a tab has claimed its bingo night from the other tabs (vp-onetab). Four since
-   29 Dec 2026: the host answered "Keep playing here" (askStillOurs). Every one is guarded. */
+   29 Dec 2026: the host answered "Keep playing here" (askStillOurs). Five since 30 Dec 2026:
+   Open lobby calls in the phones another tablet left in the room (callRoomIn). Every one is guarded. */
 ok('a console still in setup calls no roll call on connect',
-   (CONSOLE.match(/if\(gameOpenHere\(\)\) send\(\{ t:"rollcall" \}\)/g) || []).length === 4 && !/\n\s*send\(\{ t:"rollcall" \}\);/.test(CONSOLE));
+   (CONSOLE.match(/if\(gameOpenHere\(\)\) send\(\{ t:"rollcall" \}\)/g) || []).length === 5 && !/\n\s*send\(\{ t:"rollcall" \}\);/.test(CONSOLE));
 ok('and sends no state when a phone joins it', /if\(gameOpenHere\(\)\) sendState\(\);/.test(CONSOLE));
 
 print('\n== partyplay: a guest\'s vote is not the host\'s prompt ==');

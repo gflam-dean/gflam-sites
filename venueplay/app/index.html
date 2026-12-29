@@ -3585,7 +3585,16 @@
     send({ t:"mode", mode:"bingo", caller:!!G.caller });   // TV switches from ads to the join screen (on a real-balls night, the board)
     sendState();                         // active:false -> TV shows the lobby (QR)
     saveGame(); renderConsole();
-    openServerSession();
+    Promise.resolve(openServerSession()).then(callRoomIn);
+  }
+  /* PHONES ALREADY IN THE ROOM (30 Dec 2026). They joined another tablet's lobby or game and only announce themselves when asked,
+     so this one showed 0 players and dealt them no ticket until it was refreshed. Asked once the Worker has this console on the
+     record: opened:1 makes a replaced console check now (not 20 s after its last look) and go quiet, so it does not answer the phones with its old game. */
+  var ROOM_CALL_MS=4000;
+  function callRoomIn(){
+    if(!gameOpenHere()) return;
+    send({ t:"host_here", opened:1 });
+    setTimeout(function(){ if(gameOpenHere()) send({ t:"rollcall" }); }, ROOM_CALL_MS);
   }
 
   /* EDITS IN THE LOBBY GO OUT. The pattern, prize and cards were read once, when the lobby opened,
@@ -3789,7 +3798,7 @@
         sendState(); seatSoon();
         try{ VP.noteOpenSession(G.sessionId, v.id, "bingo", bingoCid()); }catch(e){}
         if(window.VP && VP.gameApiPost){
-          VP.gameApiPost("/session", whoAmI({ venue_id: v.id, caller: !!G.caller, format: "bingo", road: bingoRoad(), keep: (keep===true) ? true : undefined }, true)).then(function(r){
+          return VP.gameApiPost("/session", whoAmI({ venue_id: v.id, caller: !!G.caller, format: "bingo", road: bingoRoad(), keep: (keep===true) ? true : undefined }, true)).then(function(r){
             _takeAt=0; oursNow();
             if(r && /^(host_pub_not_on_plan|host_plan_not_running)$/.test(String(r.code||""))){ pubTermsSeen(r); return; }   // row 856: the host refused the pub's bingo
             if(r && (r.code==="pub_terms_first" || r.code==="pub_host_gone")){ pubTermsSeen(r); return; }
@@ -3809,7 +3818,7 @@
       }
       if(!(window.VP && VP.gameApiPost)) return;
       // caller says whether tonight is real balls: the Worker then tells every phone to use its paper book.
-      VP.gameApiPost("/session", whoAmI({ venue_id: v.id, format: "bingo", caller: !!G.caller, road: bingoRoad() }, true)).then(function(r){
+      return VP.gameApiPost("/session", whoAmI({ venue_id: v.id, format: "bingo", caller: !!G.caller, road: bingoRoad() }, true)).then(function(r){
         _takeAt=0;
         if(r && /^(host_pub_not_on_plan|host_plan_not_running)$/.test(String(r.code||""))){ pubTermsSeen(r); return; }   // row 856: the host refused the pub's bingo
         if(r && (r.code==="pub_terms_first" || r.code==="pub_host_gone")){ pubTermsSeen(r); return; }
@@ -5123,7 +5132,7 @@
     if(!m||!m.t) return;
     if(m.t==="tv_here"){ tvHere(m); return; }
     if(m.t==="ball"){ ifStillOurs(function(){}, 20000); return; }   // another console is calling numbers in this room: is this game still the one?
-    if(m.t==="host_here"){ ifStillOurs(function(){}, 20000); return; }   // another console has a lobby or a game open here (said every 30 s). Only the Worker's answer counts
+    if(m.t==="host_here"){ ifStillOurs(function(){}, m.opened ? 3000 : 20000); return; }   // another console has a lobby or a game open here (said every 30 s). Only the Worker's answer counts
     if(m.t==="join"){
       // Shape-check the id itself. randId() mints these, so anything else is not a real phone and
       // has no business becoming a DOM attribute or a localStorage key.
