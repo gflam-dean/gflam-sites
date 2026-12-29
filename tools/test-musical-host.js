@@ -352,7 +352,7 @@ print("8. ONE PHONE IS ONE PLAYER, WHICHEVER PAGE IT IS ON (live play test, 24 O
    under them. The real endGameNow, endGameAsked, endBtnHold and afterWin run here, with timers the test
    fires and an apiPost that records every End. */
 (function(){
-  var names9 = ["endGameNow", "endGameAsked", "afterWin", "winnerMsg", "notePaid"], src = "";
+  var names9 = ["endGameNow", "endGameAsked", "afterWin", "winnerMsg", "notePaid"], src = "function nightGuard(f){ f(); }\n";   // nobody else holds the night here; the guard itself is test-lobby-takeover-29dec.js
   for (var i = 0; i < names9.length; i++) { var f = grab(names9[i], host); pass(names9[i] + " is where this test lifts it from", !!f); if (!f) return; src += f + "\n"; }
   // the button hold is checked by what it does (c, d), so a console without one fails there, not here
   src += (grab("endBtnHold", host) || "function endBtnHold(){}") + "\n";
@@ -411,7 +411,7 @@ print("8. ONE PHONE IS ONE PLAYER, WHICHEVER PAGE IT IS ON (live play test, 24 O
    (Test Charlie, "Audit Two won!" left over the setup page after End game). The real afterWin, carryOn,
    endGameAsked, endGameNow, syncCarry, nextPat and nextPatOptions run here. */
 (function(){
-  var need = ["nextPat", "nextPatOptions", "syncCarry", "afterWin", "winnerMsg", "showWonBox", "holdWin", "notePaid", "sayCarryOn", "carryOn", "endGameAsked", "endGameNow", "endBtnHold", "musicalPrizeCap"], src = "var MUSICAL_PRIZE_MAX = 48;\n";
+  var need = ["nextPat", "nextPatOptions", "syncCarry", "afterWin", "winnerMsg", "showWonBox", "holdWin", "notePaid", "sayCarryOn", "carryOn", "endGameAsked", "endGameNow", "endBtnHold", "musicalPrizeCap"], src = "var MUSICAL_PRIZE_MAX = 48;\nfunction nightGuard(f){ f(); }\n";
   for (var i = 0; i < need.length; i++) { var f = grab(need[i], host); pass(need[i] + " is where the carry-on test lifts it from", !!f); if (!f) return; src += f + "\n"; }
   src += grab("wallPrize", host) + "\n";   // the prize the screens are told (row 1141)
   src += 'var CARRY_LABELS={two:"Two lines",full:"Full house"};\n';
