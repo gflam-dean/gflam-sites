@@ -1415,6 +1415,10 @@
   "checks": 9,
   "counted_by": "lines"
  },
+ "tools/test-lobby-open-ask-29dec.js": {
+  "checks": 41,
+  "counted_by": "lines"
+ },
  "tools/test-lobby-poll-cache.js": {
   "checks": 42,
   "counted_by": "lines"

@@ -74,16 +74,20 @@ function posts() { return BODIES.filter(function (b) { return b.p === '/session'
     check(N + 'its own game still marked running is not "another game"', q.asked === 0 && q.G.status === 'lobby', [q.asked, q.words]);
 
     print('\n' + N + 'a reload that was already asked is not asked twice');
-    z = await setQ(fmt, {}); q = z.Q; q.openLobby(); await advance(500); z.P2 = page(fmt, device('P')); z.P2.openLobby(); await advance(500); var q2 = page(fmt, q.d, q); q2.answer = true; q2.restore(); await advance(4000);
+    z = await setQ(fmt, {}); q = z.Q; q.openLobby(); await advance(500); z.P2 = page(fmt, device('P')); z.P2.openLobby(); await advance(500); var q2 = page(fmt, q.d, q); q2.answer = true;
+    var w9 = worker, drop = true; worker = function (p, b, h, w) { return drop && p === '/host/night' && b.take ? Promise.resolve({ status: 503, body: {} }) : w9(p, b, h, w); };   // the take is lost on the way: the record still says the other device
+    q2.restore(); await advance(4000); worker = w9;
     check(N + 'one question, and the lobby is back', q2.asked === 1 && q2.G.status === 'lobby' && night().console_holders[z.F].id === q2.G.consoleId, [q2.asked, q2.G.status]);
   }
   print('\nTwo taps, and a venue that refuses');
   z = await setQ('trivia', { by: 'bingo' }); q = z.Q; var res; q.answer = new Promise(function (ok) { res = ok; });
   var oa = q.PK.openHere(q.G.sessionId, q.G.consoleId, 'trivia', 'trivia'), ob = q.PK.openHere(q.G.sessionId, q.G.consoleId, 'trivia', 'trivia'); await advance(1500); res(false);
   check('two taps: one question, both get its answer', (await oa) === 'no' && (await ob) === 'no' && q.asked === 1, q.asked);
-  z = await setQ('trivia', { by: 'bingo' }); q = z.Q; var w0 = worker; worker = function (p, b, h, w) { return p === '/session' ? Promise.resolve({ status: 409, body: { error: 'The host is running a game here.' } }) : w0(p, b, h, w); };
+  for (fmt of ['trivia', 'musical']) {
+  z = await setQ(fmt, { by: 'bingo' }); q = z.Q; var w0 = worker; worker = function (p, b, h, w) { return p === '/session' ? Promise.resolve({ status: 409, body: { error: 'The host is running a game here.' } }) : w0(p, b, h, w); };
   q.openLobby(); await advance(4000); worker = w0;
-  check('Yes, but the venue refuses: the host is told, and no lobby opens on this tablet alone', q.G.status === 'setup' && /host is running/.test(q.err || '') && running('bingo90'), [q.G.status, q.err]);
+  check(fmt + ': Yes, but the venue refuses: the host is told, and no lobby opens on this tablet alone', q.G.status === 'setup' && /host is running/.test(q.err || '') && running('bingo90'), [q.G.status, q.err]);
+  }
 
   print('\nThe Worker');
   z = await setQ('trivia', { by: 'bingo' }); var b0 = { session_id: night().id, console_id: 'cAAAAAAAAAAAA', format: 'trivia' };
