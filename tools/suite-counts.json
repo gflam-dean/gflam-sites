@@ -1044,7 +1044,7 @@
   "counted_by": "lines"
  },
  "tools/test-caller-mode.js": {
-  "checks": 128,
+  "checks": 129,
   "counted_by": "lines"
  },
  "tools/test-cancel-confirm-450.js": {

@@ -31,7 +31,7 @@
 var CONSOLE_SRC = readFile('venueplay/app/index.html');
 load('tools/rig-game-worker.js');
 load('tools/rig-bingo-room.js');
-var PASS = 0, FAILN = 0, EXPECT = 128;   // 126 -> 128, 29 Dec 2026: the 44px number height (row 891). 121 -> 126, 8 Dec 2026: the five BLIND prove rows pinned
+var PASS = 0, FAILN = 0, EXPECT = 129;   // 128 -> 129, 29 Dec 2026: no dead gap between the phone cells. 126 -> 128, 29 Dec 2026: the 44px number height (row 891). 121 -> 126, 8 Dec 2026: the five BLIND prove rows pinned
 function check(name, cond, saw) {
   if (cond) { PASS++; print('  ok   ' + name); }
   else { FAILN++; print('  FAIL ' + name + (saw !== undefined ? '   saw: ' + JSON.stringify(saw) : '')); }
@@ -540,6 +540,10 @@ shuffle1to90 = function () { SHUFFLES++; return _shuffle(); };
   var base = (CONSOLE_SRC.match(/\n  \.callergrid \.cg\{([^}]*)\}/) || [])[1] || '';
   check('each of the 90 numbers is at least 44px tall at every width, the phone rule too', /(^|;)min-height:44px/.test(base) && minH && minH[0] >= 44, { base: base, minH: minH });
   check('the 44px height never widens a cell past its column (width:100%, min-width:0)', /(^|;)width:100%(;|$)/.test(base) && /(^|;)min-width:0(;|$)/.test(base), base);
+  /* At 320px a column is only 28px, so each cell's tap area reaches over its half of the gap (30px, tools/tap-sizes-2-in-chrome.test.py).
+     An absolute ::after is placed from INSIDE the border, so the reach is the border plus half the gap: more would take a neighbour's tap. */
+  var reach = px(/\.callergrid \.cg::after\{content:"";position:absolute;inset:-(\d+)px\}/);
+  check('on a phone a tap in the gap between two numbers lands on the nearer one, and never takes a neighbour\'s', /\.callergrid \.cg\{[^}]*position:relative/.test(mq) && !!reach && !!gridG && reach[0] === border + gridG[0] / 2, { reach: reach, grid: gridG });
 
   print('the Worker, directly');
   var nd = await worker('/host/bingo/draw', { venue_id: VENUE });

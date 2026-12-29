@@ -296,7 +296,8 @@
     .wrap:has(#bingoView.callermode:not(.hidden)){padding:10px 6px}
     #bingoView.callermode .panel{padding:12px 10px}
     #bingoView.callermode .callergrid{gap:2px;margin:0 -10px}
-    #bingoView.callermode .callergrid .cg{min-height:44px;border-radius:6px;font-size:14px}
+    #bingoView.callermode .callergrid .cg{min-height:44px;border-radius:6px;font-size:14px;position:relative}
+    #bingoView.callermode .callergrid .cg::after{content:"";position:absolute;inset:-2px}   /* the tap area takes its half of the 2px gap (1px border + 1px), no dead strips; the look is unchanged */
     .callerhead{gap:8px}
   }
 
