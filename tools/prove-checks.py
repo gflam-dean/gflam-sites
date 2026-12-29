@@ -41861,6 +41861,9 @@ MUTATIONS = [
     ('musical-console-fits-phone-in-chrome.test.py', 'venueplay/app/musical/host.html',
      '  @media (max-width:340px){\n    body.vp-live .nowbar{padding:8px 10px', '  @media (max-width:1px){\n    body.vp-live .nowbar{padding:8px 10px',
      'at 320 wide the musical Claims heading starts under the fold (three-line Play box)'),
+    ('musical-console-fits-phone-in-chrome.test.py', 'venueplay/app/musical/host.html',
+     '    body.vp-live #tvAudioNote{row-gap:4px;line-height:1.3}', '    ',
+     'at 320x568 the first claim starts under the fold while the TV-sound question (44px Yes and No) is up'),
     # A LONG PATTERN NAME ON A NORMAL PHONE (queue/bingo-pattern-names, 27 Nov 2026). Each mutation puts back CSS a Chrome run measured RED.
     # Rows 2 and 3 remove a GROUP of lines: each line alone saves 2 to 8 px and the margin left is 4 to 6 px, so a one-line row would be blind.
     ('bingo-console-fits-phone-in-chrome.test.py', 'venueplay/app/index.html',
