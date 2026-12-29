@@ -1199,6 +1199,20 @@ function newSubs() { return ST.created.length; }
   var w12 = restartView(l2q.body), w12b = restartView(l9q.body);
   check('M1: the page says nothing is charged today, and never "$0.00"', /^Switch .* back on$/.test(w12.label) && /nothing is charged today/.test(w12.note) && !/\$0\.00/.test(w12.label + w12.note), w12);
   check('M1: and with a bill owing, only the bill', /^Pay \$87\.50 today/.test(w12b.label) && /nothing else is charged today/.test(w12b.note) && !/\$0\.00/.test(w12b.label + w12b.note), w12b);
+  var H1 = paidLeft({ name: 'Half Written Hotel' }), snapH = keptSnap(); FAIL['vp_venues:PATCH'] = 1;
+  var realPatch = vpaPatch, blip = 1; FAIL = {};   // only the venue's own switch-on write fails, once
+  vpaPatch = function (e, t, f, o) { if (blip && t === 'vp_venues' && o && o.status === 'active') { blip = 0; return Promise.reject(new Error('vp_venues update failed: blip')); } return realPatch(e, t, f, o); };
+  var h1 = await restartAt(H1, T12);
+  check('M2: the plan number saved, the switch-on failed: 502, still off, the account on the new plan', h1.status === 502 && H1.v.status === 'suspended' && H1.f().stripe_subscription_id === 'sub_new_1', [h1.status, h1.body]);
+  var h1q = await quoteAt(H1, T12 + 60000), h1r = await restartAt(H1, T12 + 120000);
+  check('M2: the next quote: the plan is running, $0 today, no part month', h1q.body.plan_running === true && h1q.body.today_cents === 0 && !('stub' in h1q.body), h1q.body);
+  check('M2: the next tap only switches it on: no extra line, one plan, 20 players, the lists untouched', h1r.status === 200 && ST.items.length === 0 && newSubs() === 1 && H1.v.status === 'active' && H1.v.closed_at === null && ST.subs.sub_new_1.items.data[0].quantity === 20 && keptSnap() === snapH, [h1r.body, ST.items]);
+  var H2 = paidLeft({ name: 'Left Again Hotel', others: [{ name: 'Joined Later Pub', players: 30, status: 'suspended', reason: 'ended' }] });
+  await restartAt(H2, T12); await restartAt(H2, T12 + 60000, null, H2.others[0].id); var before12 = ST.items.length;
+  H2.v.status = 'suspended'; H2.v.suspended_reason = 'cancelled'; H2.v.closed_at = new Date(T12 + 5 * DAY).toISOString(); H2.v.cancel_at_period_end = true;
+  var h2 = await restartAt(H2, T12 + 10 * DAY);
+  check('M2: a venue that came back, left again and returns to the running plan still pays its part month', h2.status === 200 && h2.body.kind === 'group' && before12 === 1 && ST.items.length === 2 && ST.items[1].amount === 3387, [h2.body, ST.items]);
+  vpaPatch = realPatch;
   /* row 685: next */
 
   if (badCount()) throw new Error('self-serve restart: ' + badCount() + ' of ' + ran + ' failed');

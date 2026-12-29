@@ -25879,6 +25879,15 @@ async function vpbRestartPlan(env, o, venueId, nowMs) {
     if (!info.itemId) return refuse(503, 'We could not reach our payment provider just now. Nothing has been charged. Please try again in a minute.');
     const rate = vpbRateStrict(env, info.priceId, plan);
     if (rate == null) return refuse(503, 'We could not check your price just now. Nothing has been charged. Please try again in a minute.');
+    /* THE RUNNING PLAN IS THIS VENUE'S OWN COME-BACK, MADE SINCE IT LEFT (row 685 M2, 29 Dec 2026): it paid its month, and only the
+       switch-on failed. Nothing more to pay, so no part month: just switch it on. closed_at itself, never a stand-in clock: a venue
+       that came back and left again has a later one, and joins with its part month as any pub does. */
+    const smd = info.sub.metadata || {}, leftMs = Date.parse(venue.closed_at || '');
+    if (smd.vp_restart === '1' && smd.venue_id === venueId && Number(info.sub.created) * 1000 + 999 >= leftMs) {
+      return Object.assign(base, { kind: 'new_sub', mode: 'confirm', running: info.sub, extra_plans: [], plan: plan, rate: rate, price_id: info.priceId,
+        offer: vpbIsFoundingPrice(env, info.priceId), deal: smd.vp_restart_deal || null, kept_previous: false, coupon: null, customer: info.sub.customer, card: null,
+        today_cents: 0, owing: null, first_month_cents: null, monthly_cents: Math.round(rate * 100) * players });
+    }
     const nowS = Math.floor(nowMs / 1000);
     const endS = Number(info.periodEnd) || 0, startS = Number(info.periodStart) || 0;
     if (!(endS > nowS) || !(startS > 0)) return refuse(503, 'We could not read your billing dates just now. Nothing has been charged. Please try again in a minute.');
@@ -26241,6 +26250,7 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
     'metadata[vp_restart]': '1', 'metadata[venue_id]': p.venue.id, 'metadata[row_id]': o.account.id,
     'metadata[venue]': p.venue.name || '', 'metadata[tier]': p.offer ? 'founding' : 'standard',
   };
+  if (p.deal) subForm['metadata[vp_restart_deal]'] = p.deal;   // so a finish on a later tap still tells support@ (row 685 M2)
   if (p.coupon) subForm['discounts[0][coupon]'] = p.coupon;   // their ongoing discount, kept (INBOX 142)
   let sub = p.running || null;
   if (!sub) {

@@ -25325,6 +25325,14 @@ MUTATIONS = [
      '    if (q.plan_running) return { label: "Switch "',
      '    if (false) return { label: "Switch "',
      'M1: the page says $0.00 is charged now instead of nothing'),
+    ('test-self-serve-restart.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "    if (smd.vp_restart === '1' && smd.venue_id === venueId && Number(info.sub.created) * 1000 + 999 >= leftMs) {",
+     '    if (false) {',
+     'M2: a venue whose switch-on failed after it paid is charged the month again'),
+    ('test-self-serve-restart.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     'smd.venue_id === venueId && Number(info.sub.created) * 1000 + 999 >= leftMs) {',
+     'smd.venue_id === venueId) {',
+     'M2: a venue that came back, left again and returns pays no part month'),
     # THE venueplay.com.au CANCEL PAGE ASKS THE WORKER IN JSON (31 Oct 2026, fix/no-workersdev-links-31oct): the Ozemail
     # bounce of a workers.dev cancel link. The Worker's side, through the real router, with CORS for our origin.
     ('test-prospect-free-month.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
