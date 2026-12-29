@@ -423,7 +423,7 @@ function newSubs() { return ST.created.length; }
   check('and NOTHING was provisioned or welcomed: no new venue, no email', DB.vp_venues.length === venuesBefore && sent.length === sentBefore, [DB.vp_venues.length, sent.length - sentBefore]);
   var aud1 = DB.vp_admin_audit.filter(function (x) { return x.action === 'venue_restarted' && x.target === 'venue:' + F.vid; }).length;
   await withClock(at2(2026, 12, 4, 10, 6), function () { return vpaHandleStripeEvent(ENV, ev); });
-  check('the same webhook again (a Stripe redelivery): nothing changes, no second audit row', F.v.status === 'active' && F.f().stripe_subscription_id === 'sub_paid_page' &&
+  check('the same webhook again (a Stripe redelivery): nothing changes, no second audit row, its own plan never stopped', F.v.status === 'active' && ST.subs.sub_paid_page.status === 'active' && !DB.vp_admin_audit.some(function (x) { return x.action === 'venue_restart_duplicate'; }) && F.f().stripe_subscription_id === 'sub_paid_page' &&
     DB.vp_admin_audit.filter(function (x) { return x.action === 'venue_restarted' && x.target === 'venue:' + F.vid; }).length === aud1);
   check('the members list, slides and draws survived the decline and the page', keptSnap() === before4);
   ST.subs.sub_paid_page = { id: 'sub_paid_page', status: 'active', customer: F.cus, items: { data: [] } };
