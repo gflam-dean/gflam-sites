@@ -26116,6 +26116,22 @@ async function vpbRestartCheckout(env, o, p, nowMs) {
   return (s && !s.error && s.url) ? s.url : null;
 }
 
+/* THIS COME-BACK'S PART-MONTH LINES STILL WAITING FOR THE NEXT BILL (review B5, 29 Dec 2026): one left by a try that stopped half way, found
+   by the mark it carries, whatever day it was. -> [items], or null when Stripe could not be read (then no line is added). */
+async function vpbRestartLines(env, customer, mark) {
+  try {
+    const out = [];
+    let after = null;
+    for (let page = 0; ; page++) {
+      if (page >= VPB_OWING_PAGES) return null;
+      const r = await vpbStripeGet(env, 'invoiceitems?customer=' + encodeURIComponent(customer) + '&pending=true&limit=100' + (after ? '&starting_after=' + encodeURIComponent(after) : ''));
+      if (!r || r.error || !Array.isArray(r.data)) return null;
+      for (const x of r.data) if (x && x.id && x.metadata && x.metadata.vp_restart_line === mark) out.push(x);
+      if (!r.has_more || !r.data.length) return out;
+      after = r.data[r.data.length - 1].id;
+    }
+  } catch (_) { return null; }
+}
 /* THE PLAN AGREES WITH THE PUBS ONCE A COME-BACK IS ON (review B2, 29 Dec 2026): not set to end, and its player count right. Nothing is
    sent to Stripe when it already is. -> null when right, else why not (HQ is told by the caller). Never on a total of 0: that call
    would end the plan. */
@@ -26220,20 +26236,32 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
     /* THE STUB FIRST, keyed, so a double tap is one line; then the venue and the quantity. If the quantity
        cannot be set, the line is taken off again and the venue put back, so nothing is half done. */
     let item = null;
-    if (p.stub_cents > 0) {
+    const mark = p.venue.id + ':' + p.clockMs, notNow = () => json({ error: 'We could not update your billing just now, so nothing has changed. Please try again in a minute.' }, 502);
+    /* A line an earlier try left on the bill: today's amount, it is the one used; another day's, it comes off first (review B5). */
+    const waiting = await vpbRestartLines(env, p.info.sub.customer, mark);
+    if (!waiting) return notNow();
+    for (const w of waiting) {
+      if (!item && p.stub_cents > 0 && Number(w.amount) === p.stub_cents) { item = w.id; continue; }
+      const off = await vpbStripeDelete(env, 'invoiceitems/' + encodeURIComponent(w.id)).catch(() => null);
+      if (!off || (off.error && off.error.code !== 'resource_missing')) return notNow();
+    }
+    if (p.stub_cents > 0 && !item) {
       const line = {
         customer: p.info.sub.customer, currency: 'aud', amount: String(p.stub_cents),
         description: (p.venue.name || 'Venue') + ' - back on from ' + vpbBrisDMY(Math.floor(nowMs / 1000)) + ': ' + p.players + ' player' + (p.players === 1 ? '' : 's') + ', ' + p.stub_words + ' of this cycle',
+        'metadata[vp_restart_line]': mark,
       };
       /* A LINE AN EARLIER TRY TOOK OFF AGAIN (row 685 S1, 29 Dec 2026): Stripe answers the same key with that dead line, so the part month
          was shown and never billed. Its own id makes the next key, so two taps at once still make one line. A line we cannot read is kept. */
-      let key = 'restart:' + p.venue.id + ':' + p.clockMs, ir = null;
+      /* The day is in the key: the words and the amount change with it, and Stripe refuses a key with other words (review S1). */
+      const lineKey = 'restart:' + mark + ':' + vpbBrisDays(Math.floor(nowMs / 1000));
+      let key = lineKey, ir = null;
       for (let n = 0; n < 8; n++) {
         ir = await vpbStripePost(env, 'invoiceitems', line, key);
         if (!ir || ir.error || !ir.id) break;
         const now = await vpbStripeGet(env, 'invoiceitems/' + encodeURIComponent(ir.id)).catch(() => null);
         if (!now || !(now.deleted === true || (now.error && now.error.code === 'resource_missing'))) break;
-        key = 'restart:' + p.venue.id + ':' + p.clockMs + ':after:' + ir.id;
+        key = lineKey + ':after:' + ir.id;
         ir = null;
       }
       if (!ir || ir.error) {
@@ -26244,13 +26272,31 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
     }
     const before = { status: 'suspended', suspended_reason: p.venue.suspended_reason, closed_at: p.venue.closed_at,
                      cancel_at_period_end: !!p.venue.cancel_at_period_end };
-    await vpbRestartSwitchOn(env, o.account.id, p.venue.id, 'group', null);
-    const info = await vpaSyncAccountQuantity(env, o.account.id, o.account.stripe_subscription_id);
+    /* BOTH STEPS OR NEITHER (review B5): a write or a read that fails, not only Stripe's refusal, takes the line off and puts the venue back.
+       Whatever cannot be put back is told to HQ, and the page never says nothing changed. */
+    let info = null;
+    try {
+      await vpbRestartSwitchOn(env, o.account.id, p.venue.id, 'group', null);
+      info = await vpaSyncAccountQuantity(env, o.account.id, o.account.stripe_subscription_id);
+    } catch (_) { info = null; }
     if (!info || info.syncFailed) {
-      await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(p.venue.id), before).catch(() => {});
-      if (item) await vpbStripeDelete(env, 'invoiceitems/' + encodeURIComponent(item)).catch(() => {});
-      await vpaSyncAccountQuantity(env, o.account.id, o.account.stripe_subscription_id).catch(() => {});
-      return json({ error: 'We could not update your billing just now, so nothing has changed. Please try again in a minute.' }, 502);
+      const left = [];
+      await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(p.venue.id), before).catch(() => { left.push('the venue may be switched on'); });
+      if (p.venue.nonpayment_since) await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(p.venue.id), { nonpayment_since: p.venue.nonpayment_since }).catch(() => {});
+      if (item) {
+        const off = await vpbStripeDelete(env, 'invoiceitems/' + encodeURIComponent(item)).catch(() => null);
+        if (!off || (off.error && off.error.code !== 'resource_missing')) left.push('the part-month line ' + item + ' (' + vpbRestartMoney(p.stub_cents) + ') is still on the next bill');
+      }
+      const now = await vpbSubItem(env, o.account.stripe_subscription_id).catch(() => null);
+      if (!now || !now.itemId || now.quantity !== p.info.quantity) {
+        const back = await vpaSyncAccountQuantity(env, o.account.id, o.account.stripe_subscription_id).catch(() => null);
+        if (!back || back.syncFailed) left.push('the plan\'s player count may be wrong');
+      }
+      if (!left.length) return notNow();
+      await audit('venue_restart_half_done', { subscription: o.account.stripe_subscription_id, invoice_item: item, why: left.join('; ') });
+      await vpbRestartPlanAlert(env, p.venue, o.account, p.clockMs, 'Come-back half done', (p.venue.name || 'A venue') + ' tried to come back to its account\'s plan (' + o.account.stripe_subscription_id
+        + ') and it stopped half way. Not put back: ' + left.join('; ') + '. If they come back from the Account page it is put right; if not, fix it by hand.');
+      return json({ error: 'We could not bring this venue back just now. Please refresh this page in a minute to see where it is up to, then try again. You will not be charged twice.' }, 502);
     }
     await audit('venue_restarted', { stub_cents: p.stub_cents, stub_days: p.stub_days, cycle_days: p.cycle_days, invoice_item: item });
     return json({ ok: true, restarted: true, kind: 'group', stub: vpbRestartMoney(p.stub_cents), next_bill_words: p.next_bill_words });

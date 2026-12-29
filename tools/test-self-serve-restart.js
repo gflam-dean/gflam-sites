@@ -227,7 +227,10 @@ function stripeAnswer(method, path, f) {
   }
   if (method === 'POST' && (m = /^subscriptions\/([^/]+)$/.exec(p))) { var s = ST.subs[m[1]]; if (!s) return [404, { error: { message: 'No such subscription' } }]; if (f.default_payment_method) s.default_payment_method = f.default_payment_method; if ('cancel_at_period_end' in f) s.cancel_at_period_end = f.cancel_at_period_end === 'true'; return [200, s]; }
   if (method === 'POST' && (m = /^subscription_items\/([^/]+)$/.exec(p))) { var hit = null; for (var sid in ST.subs) ST.subs[sid].items.data.forEach(function (it) { if (it.id === m[1]) hit = it; }); if (!hit) return [404, { error: { message: 'No such item' } }]; hit.quantity = Number(f.quantity); return [200, hit]; }
-  if (method === 'POST' && p === 'invoiceitems') { var ii = { id: 'ii_' + (++ST.n), amount: Number(f.amount), customer: f.customer, description: f.description, deleted: false }; ST.items.push(ii); return [200, ii]; }
+  if (method === 'POST' && p === 'invoiceitems') { var ii = { id: 'ii_' + (++ST.n), amount: Number(f.amount), customer: f.customer, description: f.description, deleted: false, metadata: {} }; for (var ik in f) { var im = /^metadata\[(.+)\]$/.exec(ik); if (im) ii.metadata[im[1]] = f[ik]; } ST.items.push(ii); return [200, ii]; }
+  /* The lines waiting for a customer's next bill. */
+  if (method === 'GET' && p === 'invoiceitems') { if (ST.itemListFail) return [500, { error: { type: 'api_error', message: 'Stripe is down' } }]; var ic = (/[?&]customer=([^&]+)/.exec(path) || [])[1];
+    return [200, { object: 'list', has_more: false, data: ST.items.filter(function (x) { return !x.deleted && x.customer === ic; }) }]; }
   if (method === 'GET' && (m = /^invoiceitems\/([^/]+)$/.exec(p))) { var gii = ST.items.filter(function (x) { return x.id === m[1] && !x.deleted; })[0]; return gii ? [200, gii] : [404, { error: { type: 'invalid_request_error', code: 'resource_missing', message: 'No such invoiceitem' } }]; }
   if (method === 'DELETE' && (m = /^invoiceitems\/([^/]+)$/.exec(p))) { ST.items.forEach(function (x) { if (x.id === m[1]) x.deleted = true; }); return [200, { id: m[1], deleted: true }]; }
   if (method === 'DELETE' && (m = /^subscriptions\/([^/]+)$/.exec(p))) { if (ST.subs[m[1]]) ST.subs[m[1]].status = 'canceled'; return [200, ST.subs[m[1]] || {}]; }
@@ -459,7 +462,7 @@ function newSubs() { return ST.created.length; }
   var gr = await restartAt(G, at2(2026, 12, 4, 10, 0));
   var gi = ST.items.filter(function (x) { return !x.deleted; });
   check('restarted: ONE stub line on the account\'s next bill, keyed on the venue, naming the venue and the days', gr.status === 200 && gi.length === 1 && gi[0].amount === 1583 && /Group Comeback Hotel - back on from 04\/12\/2026: 10 players, 19 of 30 days/.test(gi[0].description) &&
-    ST.posts.filter(function (p) { return p.path === 'invoiceitems'; })[0].key === 'restart:' + G.vid + ':' + LEFT0, [gr.body, gi]);
+    ST.posts.filter(function (p) { return p.path === 'invoiceitems'; })[0].key.indexOf('restart:' + G.vid + ':' + LEFT0 + ':') === 0, [gr.body, gi]);
   check('the venue is on and the ONE subscription now bills 40 players, no proration, no new subscription', G.v.status === 'active' && G.v.cancel_at_period_end === false && ST.subs[G.oldSub].items.data[0].quantity === 40 && newSubs() === 0 &&
     ST.posts.some(function (p) { return /^subscription_items\//.test(p.path) && p.form.proration_behavior === 'none'; }), ST.subs[G.oldSub].items.data[0]);
   var gr2 = await restartAt(G, at2(2026, 12, 4, 10, 1));
@@ -1331,6 +1334,36 @@ function newSubs() { return ST.created.length; }
   var N13 = paidLeft({ name: 'Unread Plan Page Hotel' }), sesN3 = pageFor(N13, N13.v, 'sub_pageN3'); ST.subs.sub_pageN3.items = { data: [] }; sent.length = 0;
   await withClock(T12, function () { return vpbRestartFromCheckout(ENV, sesN3); });
   check('B4: a paid card page whose plan cannot be read: on, and HQ is told to check it', N13.v.status === 'active' && sent.some(function (m) { return /plan not set right/.test(m.subject || ''); }), subj12());
+  /* R5, R5b */
+  var joinPub = function (n) { return paidLeft({ name: n, live: true, players: 10, others: [{ name: 'Busy Pub', players: 30 }] }); };
+  var planQty = function (A) { return ST.subs[A.oldSub].items.data[0].quantity; };
+  var R51 = joinPub('Join Write Fails Pub'); R51.v.closed_at = new Date(LEFT0).toISOString();
+  var r51 = await patchFails(SWITCH_ON, function () { return restartAt(R51, T12); });
+  check('B5: the switch-on write fails: the line comes off, the pub is off as it was, the plan still 30, plain words', r51.status === 502 && lines().length === 0 && R51.v.status === 'suspended' && R51.v.suspended_reason === 'cancelled' && !!R51.v.closed_at && planQty(R51) === 30 && /nothing has changed/.test(r51.body.error || ''), [r51.status, r51.body, lines(), planQty(R51)]);
+  ST.idem = {}; var r51b = await restartAt(R51, NEXTDAY);
+  check('B5: back the next day: that day\'s part month, once ($15.00)', r51b.status === 200 && JSON.stringify(lines()) === '[1500]' && planQty(R51) === 40, [r51b.body, lines()]);
+  var R52 = joinPub('Join Count Fails Pub'), pre52 = globalThis.fetch;
+  globalThis.fetch = function (u, o) { if (/select=max_players,pending_players,cancel_at_period_end$/.test(String(u))) return RS(503, 'blip'); return pre52(u, o); };
+  sent.length = 0; var r52 = await restartAt(R52, T12); globalThis.fetch = pre52;
+  check('B5: the player count cannot be read: all put back (off, no line, 30 players), nobody needs telling', r52.status === 502 && R52.v.status === 'suspended' && lines().length === 0 && planQty(R52) === 30 && sent.length === 0, [r52.status, r52.body, R52.v.status, lines(), subj12()]);
+  var R53 = joinPub('Join Undo Fails Pub'), real53 = stripeAnswer; sent.length = 0;
+  stripeAnswer = function (m, p, f) { if (m === 'DELETE' && /^invoiceitems\//.test(p)) return [500, { error: { type: 'api_error', message: 'x' } }]; return real53(m, p, f); };
+  var r53 = await patchFails(SWITCH_ON, function () { return restartAt(R53, T12); }); stripeAnswer = real53;
+  check('B5: the line cannot be taken off: never "nothing has changed", and HQ is told', r53.status === 502 && !/nothing has changed/.test(r53.body.error || '') && lines().length === 1 && sent.some(function (m) { return /half done/.test(m.subject || '') && /ii_/.test(m.html || ''); }), [r53.body, subj12()]);
+  ST.idem = {}; var r53b = await restartAt(R53, NEXTDAY);
+  check('B5: and the next day the left-over line is replaced, never added to', r53b.status === 200 && JSON.stringify(lines()) === '[1500]' && r53b.body.stub === '$15.00', [r53b.body, lines()]);
+  var R54 = joinPub('Join Left Over Pub'); stripeAnswer = function (m, p, f) { if (m === 'DELETE' && /^invoiceitems\//.test(p)) return [500, { error: { type: 'api_error', message: 'x' } }]; return real53(m, p, f); };
+  await patchFails(SWITCH_ON, function () { return restartAt(R54, T12); }); ST.idem = {};
+  var r54 = await restartAt(R54, NEXTDAY); stripeAnswer = real53; var r54q = lines().length;
+  check('B5: the left-over line still cannot be taken off: no second line, still off', r54.status === 502 && r54q === 1 && R54.v.status === 'suspended', [r54.body, lines()]);
+  ST.idem = {}; var r54b = await restartAt(R54, T12 + 3600000);
+  check('B5: the same day, the left-over line is the one used', r54b.status === 200 && JSON.stringify(lines()) === '[1583]' && ST.items.length === 1, [r54b.body, ST.items]);
+  var R55 = joinPub('Join List Down Pub'); ST.itemListFail = true; var r55 = await restartAt(R55, T12); ST.itemListFail = false;
+  check('B5: Stripe\'s waiting lines cannot be read: nothing added, still off', r55.status === 502 && ST.items.length === 0 && R55.v.status === 'suspended', [r55.body, ST.items]);
+  /* R10: undone, then the next day inside Stripe's 24 hours */
+  var R56 = joinPub('Join Next Morning Pub'); await patchFails(SWITCH_ON, function () { return restartAt(R56, T12); });
+  var r56 = await restartAt(R56, T12 + 15 * 3600000);
+  check('S1: undone, then tapped the next morning inside 24 hours: back on, that day\'s part month once', r56.status === 200 && JSON.stringify(lines()) === '[1500]', [r56.status, r56.body, lines()]);
   /* review: next */
 
   if (badCount()) throw new Error('self-serve restart: ' + badCount() + ' of ' + ran + ' failed');
