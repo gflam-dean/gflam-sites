@@ -213,7 +213,7 @@ print("7. A REFUSED START STAYS ON SCREEN (live play test, 24 Oct 2026)");
      apiPost cleared the bar on every reply that worked, and the /session re-say that openSession
      fires (not awaited) answered 200 just after. The real beginRound, openSession, apiPost,
      hostError, clearHostError and clearErrForAction run here against a fake Worker. */
-  var fns = ["hostError", "clearHostError", "clearErrForAction", "apiPost", "openSession", "beginRound", "wallPrize", "gameOnAsk"].map(function(n){ return grab(n, host); });
+  var fns = ["hostError", "clearHostError", "clearErrForAction", "apiPost", "openSession", "beginRound", "wallPrize", "gameOnAsk", "sayWho"].map(function(n){ return grab(n, host); });
   pass("the start path is where this test lifts it from", !!fns[0] && !!fns[1] && !!fns[3] && !!fns[4] && !!fns[5]);
   var bar = { cls: {}, style: {}, parentNode: null, classList: { add: function(c){ bar.cls[c] = 1; }, remove: function(c){ delete bar.cls[c]; } } };
   var txt = { textContent: "" }, btn = { disabled: false, textContent: "" };
@@ -298,6 +298,7 @@ print("8. ONE PHONE IS ONE PLAYER, WHICHEVER PAGE IT IS ON (live play test, 24 O
     Date: { now: function(){ return t; } },
     setTimeout: function(f, ms){ timers.push({ f: f, ms: ms }); return timers.length; }, clearTimeout: function(){},
     vpAsk: function(){ prompts++; return { then: function(){ return this; } }; },
+    nightGuard: function(f){ f(); },   // the night is this console's: tools/test-lobby-takeover-29dec.js runs the real one
     endGameAsked: function(){ ended++; G.status = "setup"; G.gameId = ""; } };
   var names = Object.keys(env);
   var api = (new Function(names.join(","), decl + "\n" + rs + "\n" + fn + "\n return { end: endGame };")).apply(null, names.map(function(k){ return env[k]; }));
@@ -351,7 +352,7 @@ print("8. ONE PHONE IS ONE PLAYER, WHICHEVER PAGE IT IS ON (live play test, 24 O
    under them. The real endGameNow, endGameAsked, endBtnHold and afterWin run here, with timers the test
    fires and an apiPost that records every End. */
 (function(){
-  var names9 = ["endGameNow", "endGameAsked", "afterWin", "winnerMsg", "notePaid"], src = "";
+  var names9 = ["endGameNow", "endGameAsked", "afterWin", "winnerMsg", "notePaid"], src = "function nightGuard(f){ f(); }\n";   // nobody else holds the night here; the guard itself is test-lobby-takeover-29dec.js
   for (var i = 0; i < names9.length; i++) { var f = grab(names9[i], host); pass(names9[i] + " is where this test lifts it from", !!f); if (!f) return; src += f + "\n"; }
   // the button hold is checked by what it does (c, d), so a console without one fails there, not here
   src += (grab("endBtnHold", host) || "function endBtnHold(){}") + "\n";
@@ -410,7 +411,7 @@ print("8. ONE PHONE IS ONE PLAYER, WHICHEVER PAGE IT IS ON (live play test, 24 O
    (Test Charlie, "Audit Two won!" left over the setup page after End game). The real afterWin, carryOn,
    endGameAsked, endGameNow, syncCarry, nextPat and nextPatOptions run here. */
 (function(){
-  var need = ["nextPat", "nextPatOptions", "syncCarry", "afterWin", "winnerMsg", "showWonBox", "holdWin", "notePaid", "sayCarryOn", "carryOn", "endGameAsked", "endGameNow", "endBtnHold", "musicalPrizeCap"], src = "var MUSICAL_PRIZE_MAX = 48;\n";
+  var need = ["nextPat", "nextPatOptions", "syncCarry", "afterWin", "winnerMsg", "showWonBox", "holdWin", "notePaid", "sayCarryOn", "carryOn", "endGameAsked", "endGameNow", "endBtnHold", "musicalPrizeCap"], src = "var MUSICAL_PRIZE_MAX = 48;\nfunction nightGuard(f){ f(); }\n";
   for (var i = 0; i < need.length; i++) { var f = grab(need[i], host); pass(need[i] + " is where the carry-on test lifts it from", !!f); if (!f) return; src += f + "\n"; }
   src += grab("wallPrize", host) + "\n";   // the prize the screens are told (row 1141)
   src += 'var CARRY_LABELS={two:"Two lines",full:"Full house"};\n';

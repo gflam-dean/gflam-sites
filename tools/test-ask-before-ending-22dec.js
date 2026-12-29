@@ -146,10 +146,10 @@ var done = false;
 
   print('The raffle is unchanged; the pages carry the same component');
   show('x. the raffle words with two games on: plural all through, a name capitalised only at the start (R13 words, 23 Dec 2026)', gameOnWords(['trivia', 'musical']) === 'Trivia and musical bingo are still on. Starting the raffle now ends them. Finish them with End game first, or end them and start the raffle.', gameOnWords(['trivia', 'musical']));
-  show('y. trivia console: Open lobby and Start both go through gameOnAsk', /return gameOnAsk\("\/session",\{ venue_id:G\.venueId, format:"trivia"/.test(th) && /return gameOnAsk\("\/host\/game",\{\s*session_id:G\.sessionId, format:"trivia"/.test(th), '');
-  show('z. musical console: Open lobby and Start both go through gameOnAsk', /return gameOnAsk\("\/session",\{ venue_id:G\.venueId, format:"musical"/.test(mh) && /return gameOnAsk\("\/host\/game",\{\s*session_id:G\.sessionId, format:"musical"/.test(mh), '');
+  show('y. trivia console: Open lobby and Start both go through gameOnAsk', /return gameOnAsk\("\/session",(?:sayWho\()?\{ venue_id:G\.venueId, format:"trivia"/.test(th) && /return gameOnAsk\("\/host\/game",\{\s*session_id:G\.sessionId, format:"trivia"/.test(th), '');
+  show('z. musical console: Open lobby and Start both go through gameOnAsk', /return gameOnAsk\("\/session",(?:sayWho\()?\{ venue_id:G\.venueId, format:"musical"/.test(mh) && /return gameOnAsk\("\/host\/game",\{\s*session_id:G\.sessionId, format:"musical"/.test(mh), '');
   show('aa. both consoles carry the Worker\'s code on the error (e.code)', /e\.status=res\.status; e\.code=\(data&&data\.code\)\|\|"";/.test(th) && /e\.status=res\.status; e\.code=\(data&&data\.code\)\|\|"";/.test(mh), '');
-  show('ab. the "already ours" re-say of the format (fire and forget) stays a plain apiPost: it must never raise a box on its own', (th.match(/apiPost\("\/session",\{ venue_id:G\.venueId, format:"trivia"/g) || []).length === 1 && (mh.match(/apiPost\("\/session",\{ venue_id:G\.venueId, format:"musical"/g) || []).length === 1, '');
+  show('ab. the "already ours" re-say of the format (fire and forget) stays a plain apiPost: it must never raise a box on its own', (th.match(/apiPost\("\/session",(?:sayWho\()?\{ venue_id:G\.venueId, format:"trivia"/g) || []).length === 1 && (mh.match(/apiPost\("\/session",(?:sayWho\()?\{ venue_id:G\.venueId, format:"musical"/g) || []).length === 1, '');
   done = true;
 })().catch(function (e) { print('  FAIL the test itself threw: ' + e + '\n' + e.stack); bad++; });
 drainMicrotasks();

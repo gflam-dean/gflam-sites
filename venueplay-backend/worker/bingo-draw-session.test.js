@@ -78,7 +78,7 @@ var stubs = {
   venueHostPubGameHold: async function () { return null; },   // row 856: the host's own rule at a host-plan pub, not this suite's subject (host-raffles-draws-856-17dec judges it)
 };
 var names = Object.keys(stubs);
-var code = constLine('UUID_RE') + lift('assertUuid') + lift('handleBingoDrawStart') + lift('handleBingoDrawStartForVenue') +
+var code = constLine('UUID_RE') + lift('assertUuid') + lift('consoleIdOf') + lift('handleBingoDrawStart') + lift('handleBingoDrawStartForVenue') +
   'return handleBingoDrawStartForVenue;';
 var route = new Function(names.join(','), code).apply(null, names.map(function (n) { return stubs[n]; }));
 function json(o, s) { return { body: o, status: s || 200 }; }

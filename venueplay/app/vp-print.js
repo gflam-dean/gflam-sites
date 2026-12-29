@@ -35,6 +35,21 @@
     '.box{display:inline-block;width:10mm;height:6mm;border:1.5px solid #111;border-radius:2px;margin-right:4mm;text-align:center;font-weight:700;line-height:6mm;font-size:9pt}' +
     '';
 
+  function waitWords(title) { return 'Getting your ' + title.toLowerCase() + ' ready...'; }
+  /* THE PRINT TAB OPENS IN FRONT OF THE CONSOLE (review 29 Dec 2026), so a question the console asks first ("Bingo is still on. End
+     it?") was behind it and this page said "ready..." for ever. While it waits it looks for one and says where to go. It stops
+     when the sheets, or a failure, replace the waiting line. */
+  function watchForQuestion(w, title) {
+    if (typeof setInterval !== 'function') return;
+    var iv = setInterval(function () {
+      try {
+        var el = !w.closed && w.document.getElementById('vpWait');
+        if (!el) { clearInterval(iv); return; }
+        var t = document.querySelector('[role="alertdialog"]') ? 'venueplay has a question for you. Go back to the console tab and answer it, then this page carries on.' : waitWords(title);
+        if (el.textContent !== t) el.textContent = t;
+      } catch (e) { clearInterval(iv); }
+    }, 500);
+  }
   function open(title) {
     var w = null;
     try { w = window.open('', '_blank'); } catch (e) {}
@@ -42,8 +57,9 @@
     try {
       w.document.open();
       w.document.write('<!doctype html><html lang="en-AU"><head><meta charset="utf-8"><title>' + esc(title) +
-        '</title><style>' + CSS + '</style></head><body><div class="wait">Getting your ' + esc(title.toLowerCase()) + ' ready...</div></body></html>');
+        '</title><style>' + CSS + '</style></head><body><div class="wait" id="vpWait">' + esc(waitWords(title)) + '</div></body></html>');
       w.document.close();
+      watchForQuestion(w, title);
     } catch (e) {}
     return w;
   }

@@ -207,8 +207,8 @@ var NAMES = ['oneTabOn', 'oneTabKey', 'standingDown', 'rawSend', 'send', 'flushQ
              // 26 Nov 2026 (INBOX 836): connQuiet takes the lost signal bar down
              'lostArm', 'lostClear',
              // 29 Dec 2026: a running game is asked about before this device speaks for it (tools/test-bingo-old-device-29dec.js)
-             'askDraw', 'ifStillOurs', 'leaveDeadGame', 'endArmReset'];
-var SRC = 'var OURS_ASK_MS = 3000, _oursOk = { id: "", at: 0 }, _oursWait = null, _oursFor = "", END_LABEL = "End game"; var gLostT = null, gLostShown = false; function hostError() {} function clearHostErrorIf() {}\n' + NAMES.map(function (n) { return lift(CONSOLE, n, 'index.html'); }).join('');
+             'askDraw', 'ifStillOurs', 'oursAbout', 'oursNow', 'askNight', 'bingoCid', 'askStillOurs', 'leaveDeadGame', 'endArmReset'];
+var SRC = 'var OURS_ASK_MS = 3000, _oursOk = { id: "", at: 0 }, _oursWait = null, _oursFor = "", _takeAt = 0, TAKE_MS = 20000, END_BOUNCE_MS = 600, END_LABEL = "End game"; var gLostT = null, gLostShown = false; function hostError() {} function clearHostErrorIf() {}\n' + NAMES.map(function (n) { return lift(CONSOLE, n, 'index.html'); }).join('');
 var ROOM = [];   // every broadcast that left any tab: { tab, t }
 function makeConsole(name, win) {
   var els = {};

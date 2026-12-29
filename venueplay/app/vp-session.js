@@ -761,8 +761,66 @@
   function heldByAnotherPage(rec) {
     return !_mine[rec.id] && !rec.closing && typeof rec.seen === 'number' && (Date.now() - rec.seen) < HELD_FOR_MS;
   }
-  // Called when a console opens a night. Idempotent per session id.
-  function noteOpenSession(id, venueId, format) {
+  /* WHICH DEVICE THIS IS, AND WHETHER A NIGHT IS STILL ITS (29 Dec 2026). "Open the lobby here" on a second tablet reuses the
+     venue's one night, so the first tablet could still close it or put its old game back on the TV. The Worker now keeps the
+     console that opened it (vp_sessions.console_holders) and a console asks before it speaks for the night or ends it.
+     consoleDevice(): one id for this browser, kept in localStorage; one for this page when storage is blocked. */
+  var _devId = "";
+  function consoleDevice() {
+    if (_devId) return _devId;
+    var v = ""; try { v = localStorage.getItem("vpConsoleDevice") || ""; } catch (e) {}
+    if (!/^[A-Za-z0-9_-]{8,64}$/.test(v)) {
+      var b = new Uint8Array(12); v = "d";
+      try { root.crypto.getRandomValues(b); } catch (e) { return ""; }   // no id: nothing is ever asked, as before
+      for (var i = 0; i < b.length; i++) v += ("0" + b[i].toString(16)).slice(-2);
+      try { localStorage.setItem("vpConsoleDevice", v); } catch (e) {}
+    }
+    _devId = v; return v;
+  }
+  /* Resolves "mine", "other", "new_night", "closed", or "" when it cannot tell (an older Worker, no network, no answer in
+     3 s): "" is never a no. take: the host said "keep it here", which always wins; tapped: when they said it, for a take that is
+     sent again later. saw(answer): the whole answer, for a console that says what else is running. ask: what would opening a
+     lobby here end (on, in that answer). Never rejects. */
+  function nightHold(sessionId, o) {
+    var d = consoleDevice(), q = o || {};
+    if (!sessionId || !d) return Promise.resolve("");
+    /* THE 3 SECONDS COVER THE SIGN-IN TOKEN TOO (third review, 29 Dec 2026): gameApiCall's limit starts with the request, so a token
+       read that never came back left Sign out, and End it here, waiting for ever. */
+    var late = new Promise(function (ok) { setTimeout(function () { ok(""); }, 3000); });
+    return Promise.race([late, gameApiCall("/host/night", { session_id: sessionId, console_id: q.cid || d, device: d, format: q.format, take: q.take === true ? true : undefined, ask: q.ask === true ? true : undefined, tapped_ms: (q.take === true && q.tapped) ? Math.max(0, Date.now() - q.tapped) : undefined }, 3000)
+      .then(function (r) { if (!(r && r.status === 200 && r.json && typeof r.json.hold === "string")) return ""; if (q.saw) q.saw(r.json); return r.json.hold; }, function () { return ""; })]);
+  }
+  // The question before ending a night another device holds. by: the game that device has open, as the Worker names it.
+  function nightWords(by) {
+    var g = ({ bingo: "Bingo", trivia: "Trivia", musical: "Musical bingo" })[by] || "This night";
+    return { title: g + " is open on another device too. End the night from here?",
+             text: "Ending it here puts the venue ads back on the TV and ends the night for every phone. If the other device is running a game, tap Leave it on." };
+  }
+  /* SIGN OUT ASKS TOO (re-review 29 Dec 2026). The nights a sign-out here would close that another device holds: the Worker keeps
+     those open, and the host was told nothing. Resolves the first, { id, format, by }, or null (none, or nobody can say). */
+  function nightHeld() {
+    var u = currentUid();
+    return Promise.all(readOpenSessions().filter(function (r) { return r.cid && !r.closing && (!r.uid || !u || r.uid === u) && !heldByAnotherPage(r); }).map(function (r) {
+      var by = "";
+      return nightHold(r.id, { cid: r.cid, format: r.format, saw: function (j) { by = j.by; } }).then(function (h) { return h === "other" ? { id: r.id, format: r.format, by: by } : null; });
+    })).then(function (a) { return a.filter(Boolean)[0] || null; }).catch(function () { return null; });
+  }
+  /* The /session body, with who is asking. take: the host tapped (Open lobby, Start); without it a console is only coming back
+     after a reload, and never takes a night another device has opened since. */
+  function nightSay(body, cid, take) {
+    var d = consoleDevice(); if (!d || !cid) return body;
+    body.console_id = cid; body.device = d; if (take) body.take = true;
+    return body;
+  }
+  // What a close says about who is closing: nothing for a console that never named itself (the raffle, a record from before this).
+  // tapped: when the host tapped End game or Close lobby (closeSession), so the Worker knows it from a sign-out or a late retry.
+  function closeBody(id, fmt, cid, tapped) {
+    var o = { session_id: id }; if (fmt) o.format = fmt;
+    if (cid) { o.console_id = cid; o.device = consoleDevice(); if (tapped) o.tapped_ms = Math.max(0, Date.now() - tapped); }
+    return JSON.stringify(o);
+  }
+  // Called when a console opens a night. Idempotent per session id. cid: the console, as it told /session (optional).
+  function noteOpenSession(id, venueId, format, cid) {
     if (!id) return;
     /* format: the console that opened it (raffle, bingo; games breaker review 20 Dec). Every close from this tablet, sign-out and
        the 4 hour sign-out included, then says which console it is, so the Worker never ends another console's running quiz. The
@@ -771,10 +829,13 @@
     _mine[id] = true;
     if (!_stampIv && typeof setInterval === 'function') { _stampIv = setInterval(stampMine, STAMP_EVERY_MS); }
     var list = readOpenSessions();
-    for (var i = 0; i < list.length; i++) { if (list[i].id === id) { list[i].closing = false; list[i].seen = Date.now(); if (fmt) list[i].format = fmt; else delete list[i].format; writeOpenSessions(list); return; } }
+    for (var i = 0; i < list.length; i++) { if (list[i].id === id) { list[i].closing = false; list[i].seen = Date.now(); if (fmt) list[i].format = fmt; else delete list[i].format; if (cid) list[i].cid = cid; else delete list[i].cid; writeOpenSessions(list); return; } }
     // uid so a shared bar tablet does not try to close the previous host's night with the
     // current host's token (the Worker correctly refuses, and the id would be lost doing it).
-    list.push(fmt ? { id: id, venue: venueId || null, uid: currentUid(), closing: false, seen: Date.now(), format: fmt } : { id: id, venue: venueId || null, uid: currentUid(), closing: false, seen: Date.now() });
+    var rec = { id: id, venue: venueId || null, uid: currentUid(), closing: false, seen: Date.now() };
+    if (fmt) rec.format = fmt;
+    if (cid) rec.cid = cid;
+    list.push(rec);
     writeOpenSessions(list);
   }
 
@@ -817,7 +878,7 @@
         return fetch(GAME_API + "/session/close", {
           method: "POST", keepalive: true,
           headers: { "Content-Type": "application/json", "Authorization": "Bearer " + tok },
-          body: JSON.stringify(rec.format ? { session_id: rec.id, format: rec.format } : { session_id: rec.id })   // format: which console is closing (games breaker 20 Dec): the Worker never ends another console's running game
+          body: closeBody(rec.id, rec.format, rec.cid, rec.closing ? rec.tapped : 0)   // format: which console is closing (games breaker 20 Dec): the Worker never ends another console's running game
         }).then(function (res) {
           // Any answer below 500 is final: closed, already closed, or refused. Only a network
           // failure or a server error is worth keeping, because only those can succeed later.
@@ -842,8 +903,8 @@
     if (!id) return Promise.resolve(0);
     delete _mine[id];
     var fmt = (typeof format === "string" && /^[a-z_]{3,20}$/.test(format)) ? format : null;   // the closing console's game, or none (as before)
-    var list = readOpenSessions(), found = false;
-    for (var i = 0; i < list.length; i++) { if (list[i].id === id) { list[i].closing = true; found = true; if (fmt) list[i].format = fmt; } }
+    var list = readOpenSessions(), found = false, cid = "";
+    for (var i = 0; i < list.length; i++) { if (list[i].id === id) { list[i].closing = true; list[i].tapped = Date.now(); found = true; cid = list[i].cid || ""; if (fmt) list[i].format = fmt; } }
     if (!found) list.push(fmt ? { id: id, venue: null, uid: currentUid(), closing: true, format: fmt } : { id: id, venue: null, uid: currentUid(), closing: true });
     writeOpenSessions(list);
     /* NOT WRITTEN DOWN, STILL SENT (games breaker review r2 S5, 20 Dec 2026). A store that throws on write, or a shared
@@ -851,11 +912,11 @@
        so closeOpenSessions never sent it and the night stayed live until the 3am sweep. Such a close is posted at once,
        with its format; it cannot be retried later (nothing holds it), which is how the bingo console always posted. */
     if (!readOpenSessions().some(function (r) { return r.id === id && r.closing; })) {
-      return Promise.all([closeNotStored(id, fmt), closeOpenSessions(true)]).then(function (a) { return a[0] + a[1]; });
+      return Promise.all([closeNotStored(id, fmt, cid), closeOpenSessions(true)]).then(function (a) { return a[0] + a[1]; });
     }
     return closeOpenSessions(true);
   }
-  function closeNotStored(id, fmt) {
+  function closeNotStored(id, fmt, cid) {
     var c; try { c = getClient(); } catch (e) { return Promise.resolve(0); }
     return c.auth.getSession().then(function (r) {
       var tok = (r && r.data && r.data.session && r.data.session.access_token) || "";
@@ -863,7 +924,7 @@
       return fetch(GAME_API + "/session/close", {
         method: "POST", keepalive: true,
         headers: { "Content-Type": "application/json", "Authorization": "Bearer " + tok },
-        body: JSON.stringify(fmt ? { session_id: id, format: fmt } : { session_id: id })
+        body: closeBody(id, fmt, cid, Date.now())
       }).then(function (res) { return (res && res.status < 500) ? 1 : 0; });
     }).catch(function () { return 0; });
   }
@@ -1980,6 +2041,9 @@
     closeOpenSessions: closeOpenSessions,
     closeSession: closeSession,
     forgetSession: forgetSession,
+    consoleDevice: consoleDevice,
+    nightHold: nightHold, nightWords: nightWords, nightHeld: nightHeld,
+    nightSay: nightSay,
     retryPendingCloses: retryPendingCloses,
     enforceShift: enforceShift,
     guardShift: guardShift,
