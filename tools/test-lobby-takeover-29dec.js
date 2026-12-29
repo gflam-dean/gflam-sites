@@ -247,10 +247,10 @@ async function endTwice(d) { d.h.tapEndGame(); await advance(1000); if (!d.q.len
       if (!o.only) { B = page(fmt, device('B')); await advance(1000); B.openLobby(); await advance(500); B.arm(); }
       A.said = []; };
     await two(); check('control: both lobbies are on the one night, and it is B\'s', B.G.sessionId === A.G.sessionId && liveNight() === 1 && B.PK.isDown() === false && ((night().console_holders || {})[F] || {}).id === B.G.consoleId, night().console_holders);
-    A.tapClose(); await advance(4000);
-    check('Close lobby on A: nothing sent, the night open, A stood down with its notice', !A.said.length && liveNight() === 1 && A.moved === 1, [A.said, liveNight(), A.moved]);
-    await two({ game: true }); A.tapEnd(); await advance(4000);
-    check('End game on A with its round still on: the same', !A.said.length && liveNight() === 1 && A.moved === 1, [A.said, liveNight(), A.moved]);
+    A.answer = false; A.tapClose(); await advance(4000);
+    check('Close lobby on A: it asks; No: nothing sent, the night open', !A.said.length && liveNight() === 1 && A.asked === 1, [A.said, liveNight(), A.asked]);
+    await two({ game: true }); A.answer = false; A.tapEnd(); await advance(4000);
+    check('End game on A with its round still on: the same', !A.said.length && liveNight() === 1 && A.asked === 1, [A.said, liveNight(), A.moved]);
     await two(); A.PK.heard(B.G.consoleId); await advance(1000);
     check('A hears B\'s console: it stands down, B does not', A.moved === 1 && !A.said.length && B.moved === 0, [A.moved, B.moved]);
     await two(); await A.night.closeOpenSessions(); await advance(300);
@@ -277,6 +277,64 @@ async function endTwice(d) { d.h.tapEndGame(); await advance(1000); if (!d.q.len
     var other = page(fmt, device('C'));
     check('CONTROL: on another device it is asked', other.PK.decide({ sessionId: night().id, cid: 'cZZZZZZZZZ' }, run) === 'ask');
   }
+
+  /* ---- review of 29 Dec: MUST 1 and SHOULD 1 to 4 ---- */
+  async function quizOver(fmt, how) {   // B's bingo (how: 'game' | 'lobby'), then the quiz host's lobby and round on Q, then B: Keep playing here
+    await takeover({ blank: true }); BODIES = []; var B = await boot(device('one')), F = fmt === 'trivia' ? 'trivia' : 'musical_bingo'; await advance(300);
+    B.h.$('prizeInput').value = '$50'; B.h.$('patternSel').value = 'one'; B.h.$('cardsSel').value = '1'; B.h.openLobby(); await advance(1500);
+    if (how === 'game') { B.h.startGame(); await advance(4000); await call(B, 1); }
+    gone(B); await advance(1000); var Q = page(fmt, device('Q')); Q.openLobby(); await advance(500); Q.arm();
+    var g = { id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', session_id: night().id, seq: 9, format: F, status: 'running', started_at: new Date().toISOString() }; DB.vp_games.push(g);
+    Q.G.gameId = g.id; Q.G.status = fmt === 'trivia' ? 'question' : 'running'; await advance(1000);
+    await reload(B); var words = (B.q[0] || {}).words || ''; await answer(B, false); await advance(3000); Q.said = [];
+    return { B: B, Q: Q, g: g, words: words };
+  }
+  for (fmt of ['trivia', 'musical']) for (how of ['game', 'lobby']) {
+    var lab = fmt + ', a leftover bingo ' + how + ' kept, its tablet then flat: ';
+    print('\nMUST 1. ' + lab);
+    var z = await quizOver(fmt, how);
+    check(lab + 'the box said a quiz is on', (fmt === 'trivia' ? /Trivia is running/ : /Musical bingo is running/).test(z.words), z.words.slice(-160));
+    check(lab + 'Keep playing here did not end the running round', z.g.status === 'running', z.g.status);
+    gone(z.B); z.Q.answer = false; z.Q.tapEnd(); await advance(4000);
+    check(lab + 'End game asks the quiz host; No leaves everything alone', z.Q.asked === 1 && !z.Q.said.length && liveNight() === 1 && z.Q.moved === 0, [z.Q.asked, z.Q.said, liveNight(), z.Q.moved]);
+    z.Q.answer = true; z.Q.tapEnd(); await advance(4000);
+    check(lab + 'Yes: End game ends the night', z.Q.asked === 2 && z.Q.said.indexOf('idle') >= 0 && liveNight() === 0, [z.Q.asked, z.Q.said, liveNight()]);
+    z = await quizOver(fmt, how); gone(z.B); SLOW['/host/night'] = DEAD; z.Q.tapEnd(); await advance(8000); SLOW = {};
+    check(lab + 'nobody can say whose night it is: End game still ends it', liveNight() === 0 && z.Q.asked === 0, [liveNight(), z.Q.asked]);
+    z = await quizOver(fmt, how); gone(z.B); await z.Q.night.closeOpenSessions(); await advance(300);
+    check(lab + 'signing out where the round is running ends the night, as the page says it will', liveNight() === 0, liveNight());
+  }
+  await quizOver('trivia', 'lobby'); z = await quizOver('trivia', 'lobby'); z.g.status = 'finished'; z.Q.PK.check(); await advance(1000);
+  check('a quiz the other device has really ended: its console is told', z.Q.moved === 1, z.Q.moved);
+  r = await setup('running'); await reload(r.one); SLOW['/host/night'] = DEAD; await advance(3000); r.one.q = []; await endTwice(r.one); SLOW = {}; await advance(500);
+  check('bingo: the same, a host who is told nothing is not refused in silence', r.one.h.G.status !== 'setup' || liveNight() === 0, [r.one.h.G.status, liveNight()]);
+  /* a close that waited: tapped before the other device came, sent after */
+  await takeover({ blank: true }); A = page('trivia', device('A')); A.openLobby(); await advance(500); SLOW = {}; var w1 = worker, lost = true;
+  worker = function (p, b, h, w) { return lost && p === '/session/close' ? Promise.resolve({ status: 503, body: {} }) : w1(p, b, h, w); };
+  A.tapClose(); await advance(4000); lost = false; await advance(5000); B = page('trivia', device('B')); B.openLobby(); await advance(500);
+  await A.night.closeOpenSessions(true); await advance(300); worker = w1;
+  check('a lost Close lobby, retried after another device opened its own: that lobby is not closed', liveNight() === 1, liveNight());
+
+  print('\nSHOULD 4. A round started with its /session lost');
+  await takeover({ blank: true }); A = page('trivia', device('A')); A.openLobby(); await advance(500); A.arm(); B = page('trivia', device('B')); B.openLobby(); await advance(500);
+  DB.vp_games.push({ id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', session_id: night().id, seq: 9, format: 'trivia', status: 'running', started_at: new Date().toISOString() }); A.G.gameId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc'; A.G.status = 'question'; A.said = [];
+  A.tapEnd(); await advance(4000);
+  check('End game asks, and ends the night', A.asked === 1 && liveNight() === 0 && A.moved === 0, [A.asked, liveNight(), A.moved]);
+
+  print('\nSHOULD 1. Keep playing here that reached nobody, and then another device took the night');
+  r = await setup('running'); await reload(r.one); SLOW['/host/night'] = DEAD; await answer(r.one, false); await advance(5000);
+  await advance(3000); r.two.h.startGame(); await advance(5000); SLOW = {}; var had2 = holder(); await wakeUp(r.one); await advance(1000);
+  check('the old tap does not take the night from the device that has started since', had2 === r.two.h.sb.VP.consoleDevice() && holder() === had2 && r.two.q.length === 0, [had2, holder(), r.two.q.length]);
+  check('...and device 1 is asked again', asked(r.one), r.one.q.length);
+
+  print('\nSHOULD 2. Let go never takes');
+  r = await setup('running'); await reload(r.one); at = LOG.length; r.one.h.G.drawId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee'; await answer(r.one, true);
+  check('the draw id changed under the box: Let go still lets go', r.one.h.G.status === 'setup' && roomTalk('one', at).length === 0 && holder() === r.two.h.sb.VP.consoleDevice(), [r.one.h.G.status, roomTalk('one', at), holder()]);
+
+  print('\nSHOULD 3. Two guarded taps close together');
+  await takeover({ blank: true }); A = page('trivia', device('A')); A.openLobby(); await advance(500); A.arm(); var ran = [];
+  A.PK.guard(function () { ran.push(1); }); await advance(2800); SLOW['/host/night'] = SLOW['/host/running'] = DEAD; A.PK.guard(function () { ran.push(2); }); await advance(4000); SLOW = {};
+  check('each runs its own action, once', ran.join() === '1,2', ran.join());
 
   print('');
   print(PASS + ' passed, ' + FAILN + ' failed');
