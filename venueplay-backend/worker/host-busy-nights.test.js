@@ -17,6 +17,7 @@
      9. the 402 at a host venue: the host's teams, billed_to host; switch off and paying venues unchanged
     10. (review S2) the session's games cannot be read: nobody billed, an alert; (review S3) the ONE fork on its own: a
         venue with its own account handed a host payer directly still pays on its own card and nothing goes on the host
+    11. (F1, 29 Dec 2026) a pub that turns 30 days old during the night: judged when the night opened, at the start and the close
 
    Run from the repo root:  jsc venueplay-backend/worker/host-busy-nights.test.js */
 load('tools/rig-game-worker.js');
@@ -291,6 +292,58 @@ async function call(fn, body) {
   var fkItems = stripeCalls().filter(function (x) { return /invoiceitems$/.test(x.url); });
   show('a paying venue with o.host set: NO host row, its own card charged 10 x $2.00, as today', hostRows().length === 0 && fkItems.length === 1 && /quantity=10/.test(fkItems[0].body) && /customer=cus_1/.test(fkItems[0].body),
     JSON.stringify([hostRows().length, fkItems]));
+
+  print('');
+  print('11. The pub turns 30 days old DURING the night: nobody is charged for players no box ever showed (F1, 29 Dec 2026)');
+  /* 30 days are up at 8:30pm Brisbane on 18 Dec. The console OKs a free_month answer by itself, with no box, so an answer
+     of true at the start must still be true at the close. Real start, real OK, real close; only the clock moves. */
+  var TURN = '2026-11-18T10:30:00.000Z', NOW0 = NOWMS;
+  async function straddle(v, openedAt, startAt, closeAt, created) {
+    world(true); NOWMS = Date.parse(startAt);
+    DB.vp_venues.filter(function (x) { return x.id === v; })[0].created_at = created || TURN;
+    var s = night(v, 20, { approved: false, openedAt: openedAt }); s.status = 'lobby'; DB.vp_games = [];
+    var body = { session_id: s.id, format: 'trivia', question_set_id: SET, question_count: 20 };
+    var ask = await call(handleHostGame, body);
+    var ok = await call(handleOverageAck, { session_id: s.id });
+    var go = await call(handleHostGame, body);
+    NOWMS = Date.parse(closeAt);
+    var row = DB.vp_sessions.filter(function (x) { return x.id === s.id; })[0];
+    await close(row); await close(row);   // the host's close, then the sweep
+    var v1 = DB.vp_venues.filter(function (x) { return x.id === v; })[0];
+    return { asked: ask.status === 402 && ok.status === 200 && go.status === 200, free: ask.body.free_month, hostCents: hostRows().map(function (e) { return e.detail.amount_cents; }),
+      items: stripeCalls().filter(function (x) { return /invoiceitems$/.test(x.url); }).map(function (x) { return (/quantity=(\d+)/.exec(x.body) || [])[1]; }), streak: v1.overage_streak, alerts: DB.vp_admin_audit.length };
+  }
+  var OPEN = '2026-12-18T09:00:00.000Z', T8 = '2026-12-18T10:00:00.000Z', T845 = '2026-12-18T10:45:00.000Z', T10 = '2026-12-18T12:00:00.000Z', z;
+  z = await straddle(H1, OPEN, T8, T10);
+  show('HOST: started before the turn (no box), closed after: no row, no Stripe, no alert', z.asked && z.free === true && !z.hostCents.length && !z.items.length && !z.alerts, JSON.stringify(z));
+  z = await straddle(PAY, OPEN, T8, T10);
+  show('PAYING VENUE: the same night: its card is not charged and no big night is counted', z.asked && z.free === true && !z.items.length && !z.hostCents.length && z.streak === 0, JSON.stringify(z));
+  z = await straddle(H1, OPEN, T8, '2026-12-18T17:00:00.000Z');
+  show('HOST: the same night left open and closed by the 3am sweep: still free', z.free === true && !z.hostCents.length, JSON.stringify(z));
+  z = await straddle(H1, OPEN, T845, T10);
+  show('HOST: opened before the turn, the game started after it: free at the start and at the close', z.asked && z.free === true && !z.hostCents.length, JSON.stringify(z));
+  z = await straddle(PAY, OPEN, T845, T10);
+  show('PAYING VENUE: the same: free at the start and at the close', z.asked && z.free === true && !z.items.length, JSON.stringify(z));
+  z = await straddle(H1, T845, T845, T10);
+  show('HOST: a night OPENED after the turn: the box is shown, and 8 x $2 goes on the host once', z.asked && z.free === false && JSON.stringify(z.hostCents) === '[1600]' && !z.items.length, JSON.stringify(z));
+  z = await straddle(PAY, T845, T845, T10);
+  show('PAYING VENUE: the same: the box is shown, and 10 x $2 is charged', z.asked && z.free === false && z.items.length > 0 && z.items.every(function (q) { return q === '10'; }) && !z.hostCents.length && z.streak === 1, JSON.stringify(z));
+  z = await straddle(H1, OPEN, OPEN, T10, '2026-11-18T09:00:00.000Z');
+  show('the edge: opened at exactly 30 days is not the free month: box shown, charged', z.free === false && JSON.stringify(z.hostCents) === '[1600]', JSON.stringify(z));
+  /* The start said free; at the close every read of created_at ALONE fails. */
+  world(true); NOWMS = Date.parse(T8); DB.vp_venues[0].created_at = '2026-12-08T00:00:00.000Z';
+  var fC = fetch; fetch = async function (url, opts) { return /\/vp_venues\?.*select=created_at(&|$)/.test(String(url)) ? resp(503, { message: 'down' }) : fC(url, opts); };
+  await close(night(H1, 20, { openedAt: OPEN })); fetch = fC;
+  show('a free-month night whose created_at read fails at the close is still not charged', hostRows().length === 0 && stripeCalls().length === 0, JSON.stringify(hostRows().length));
+  /* Never more than before: an opening time later than now, or one that cannot be read, is judged on now. */
+  world(true); NOWMS = Date.parse(T8); DB.vp_venues[0].created_at = TURN;
+  var fr = [await venueInFreeMonth(ENV, H1, '2026-12-20T00:00:00.000Z'), await venueInFreeMonth(ENV, H1, 'nonsense'), await venueInFreeMonth(ENV, H1, null)];
+  NOWMS = Date.parse(T10);
+  fr.push(await venueInFreeMonth(ENV, H1, 'nonsense'), await venueInFreeMonth(ENV, H1, null), await venueInFreeMonth(ENV, H1, OPEN));
+  show('an opening time in the future or unreadable is judged on now, as before', JSON.stringify(fr) === '[true,true,true,false,false,true]', JSON.stringify(fr));
+  show('paper sheets: a room in its free month at the open keeps a trivia sheet per player all night', (await paperCap(ENV, { venue_id: H1, plan_cap_at_start: 40, opened_at: OPEN }, 'trivia')) === 40 &&
+    (await paperCap(ENV, { venue_id: H1, plan_cap_at_start: 40, opened_at: T845 }, 'trivia')) === 10);
+  NOWMS = NOW0;
 
   print('');
   print(bad ? ('FAILED ' + bad + ' of ' + ran) : ('ALL ' + ran + ' CHECKS PASSED'));

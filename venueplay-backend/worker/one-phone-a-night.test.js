@@ -137,7 +137,7 @@ eval("var OVERAGE_ACK_MARGIN = " + consts[1] + "; var OVERAGE_ABSOLUTE_MAX = " +
 
 var ENV = { STRIPE_SECRET_KEY: "sk_test_fake", SUPABASE_URL: "https://x.supabase.co", SUPABASE_SERVICE_KEY: "k" };
 var VENUE = "6b1d4c2e-1f0a-4d7b-9c55-0a1b2c3d4e5f", FOUNDING = "a9e8d7c6-b5a4-4321-8fed-cba987654321";
-var OLD = new Date(Date.now() - 45 * 86400000).toISOString();   // out of the free month
+var OLD = "2026-01-01T00:00:00.000Z";   // long before every night here, so out of the free month (judged when the night opened, 29 Dec 2026)
 /* Thursday 12 Nov 2026, Brisbane: trivia opens 19:00, musical bingo 20:15, bingo 21:30, then Friday 19:00. */
 var T_TRIVIA = "2026-11-12T09:00:00.000+00:00", T_MUSICAL = "2026-11-12T10:15:00.000+00:00",
     T_BINGO = "2026-11-12T11:30:00.000+00:00", T_NEXT = "2026-11-13T09:00:00.000+00:00",
