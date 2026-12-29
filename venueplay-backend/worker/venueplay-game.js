@@ -1141,13 +1141,8 @@ async function sweepRetention(env) {
         const batch = rosterIds.slice(i, i + 50).map(enc).join(',');
         await purgeMembers(env, batch);
       }
-      // And the winners' names, which are copied onto each result at draw time.
-      const draws = await sbGetAll(env, 'vp_member_draws', 'venue_id=eq.' + enc(v.id) + '&select=id&order=id.asc');
-      const drawIds = (draws || []).map(function (x) { return x.id; });
-      for (let i = 0; i < drawIds.length; i += 50) {
-        const batch = drawIds.slice(i, i + 50).map(enc).join(',');
-        await sbPatch(env, 'vp_member_draw_results', 'draw_id=in.(' + batch + ')', { winner_name: null });
-      }
+      /* WHO WON STAYS (29 Dec 2026): winner_name on the draw results is not touched. privacy.html keeps "who won" with the
+         venue's records, and the draw record download tells the venue to keep it 7 years. This used to null it. */
       /* THE VENUE'S VIDEO SLIDES GO ON THE SAME CLOCK (job 256, review 18 Nov 2026): every file in its folder of the
          video bucket (vpvSweep, the VIDEO STORE block, the one copy of how a video is deleted), then the video slides
          off its screen row so nothing points at a file that is gone. Only when the bucket is bound here too

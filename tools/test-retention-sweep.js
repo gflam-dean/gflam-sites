@@ -201,8 +201,10 @@ var mem = patches.filter(function (p) { return p.table === 'vp_members'; })[0];
 check('members: names are blanked, by roster', !!mem && /roster_id=in\.\(r1\)/.test(mem.q)
       && mem.body.first_name === null && mem.body.last_name === null, mem);
 check('members: BLANKED not deleted, the number stays', !!mem && !('member_number' in mem.body), mem && mem.body);
-var res = patches.filter(function (p) { return p.table === 'vp_member_draw_results'; })[0];
-check('draw results: the winner name goes', !!res && res.body.winner_name === null && /draw_id=in\.\(d1\)/.test(res.q), res);
+/* WHO WON STAYS (29 Dec 2026): privacy.html keeps "who won" with the venue's records. The venue is still cleared and stamped. */
+var res = patches.filter(function (p) { return p.table === 'vp_member_draw_results' || 'winner_name' in p.body; });
+check('draw results: who won STAYS, and the venue is still cleared and stamped', res.length === 0 && rm.venues === 1
+      && patches.some(function (p) { return p.table === 'vp_venues' && !!p.body.player_data_purged_at; }), [rm, res]);
 
 /* 4b2. MIGRATION 200 (Dean, 16 Nov 2026, Jobs row 445): the member's email, mobile, postcode and offers consent go with the
         names, the list's remembered column headings go, and the database is ASKED afterwards before the venue is stamped. */
