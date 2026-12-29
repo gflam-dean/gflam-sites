@@ -41,6 +41,12 @@ _spec = importlib.util.spec_from_file_location('musical_newlook', os.path.join(H
 MN = importlib.util.module_from_spec(_spec); _spec.loader.exec_module(MN)
 CELLS, ROOM, Page, say, apart = MN.CELLS, MN.ROOM, MN.Page, MN.say, MN.apart
 
+# JOINED: the lobby or the card. The stand-in Worker always has a card to deal, so a phone that joins goes straight to vCard and
+# vWait never shows: waiting for vWait alone sat out its whole 15 s on every page, 47 pages, and the suite (973 s) ran past the
+# gate's 900 s on this Mac (29 Dec 2026).
+IN = '!document.getElementById("vWait").classList.contains("hidden") || !document.getElementById("vCard").classList.contains("hidden")'
+FONTS = 'document.fonts.ready.then(function(){window.__fr=1;}); 1'   # those 15 s also hid a late font: the measuring waits for it by name now
+
 ran = bad = 0
 def ok(name, cond, saw=''):
     global ran, bad
@@ -221,9 +227,10 @@ def spacing(B, base):
                     P.until('document.getElementById("vJoin") && !document.getElementById("vJoin").classList.contains("hidden")', 20); time.sleep(0.6)
                     P.js(say('vp-' + ROOM, [{'t': 'state', 'lobby': True, 'active': False, 'pattern': 'one', 'prize': 'Meat tray', 'played': []}])); time.sleep(0.3)
                     P.js('(function(){ document.getElementById("nameIn").value="Sam"; document.getElementById("joinBtn").click(); return 1; })()')
-                    P.until('!document.getElementById("vWait").classList.contains("hidden")', 15); time.sleep(0.3)
+                    P.until(IN, 15); time.sleep(0.3)
                     P.js(say('vp-' + ROOM, [{'t': 'started', 'pattern': 'one', 'prize': 'Meat tray', 'game_id': 'g1'}]))
-                    P.until('!document.getElementById("vCard").classList.contains("hidden") && document.querySelectorAll("#cardGrid .cc").length===25', 15); time.sleep(1.2)
+                    P.until('!document.getElementById("vCard").classList.contains("hidden") && document.querySelectorAll("#cardGrid .cc").length===25', 15)
+                    P.js(FONTS); P.until('window.__fr===1', 10); time.sleep(1.2)
                     x0 = P.obj(SPACING_PROBE) or {}
                     spacing_checks(tag, x0, w, h, 'short' if cells is SHORT_CARD else 'pub' if cells is PUB_CARD else (cells is keep))
                     for s_ in marks:
@@ -265,7 +272,7 @@ def size_row(B, base):
         P.until('document.getElementById("vJoin") && !document.getElementById("vJoin").classList.contains("hidden")', 20); time.sleep(0.6)
         P.js(say('vp-' + ROOM, [{'t': 'state', 'lobby': True, 'active': False, 'pattern': 'one', 'prize': 'Meat tray', 'played': []}])); time.sleep(0.3)
         P.js('(function(){ document.getElementById("nameIn").value="Sam"; document.getElementById("joinBtn").click(); return 1; })()')
-        P.until('!document.getElementById("vWait").classList.contains("hidden")', 15); time.sleep(0.3)
+        P.until(IN, 15); time.sleep(0.3)
         P.js(say('vp-' + ROOM, [{'t': 'started', 'pattern': 'one', 'prize': 'Meat tray', 'game_id': 'gsize'}]))
         ok('size row: CONTROL the card is dealt', bool(P.until('!document.getElementById("vCard").classList.contains("hidden") && document.querySelectorAll("#cardGrid .cc").length===25', 15)))
         t0 = time.time(); time.sleep(1.2)
@@ -297,7 +304,7 @@ def size_row(B, base):
         P.until('document.getElementById("vJoin") && !document.getElementById("vJoin").classList.contains("hidden")', 20); time.sleep(0.6)
         P.js(say('vp-' + ROOM, [{'t': 'state', 'lobby': True, 'active': False, 'pattern': 'one', 'prize': 'Meat tray', 'played': []}])); time.sleep(0.3)
         P.js('(function(){ document.getElementById("nameIn").value="Sam"; document.getElementById("joinBtn").click(); return 1; })()')
-        P.until('!document.getElementById("vWait").classList.contains("hidden")', 15); time.sleep(0.3)
+        P.until(IN, 15); time.sleep(0.3)
         P.js(say('vp-' + ROOM, [{'t': 'started', 'pattern': 'one', 'prize': 'Meat tray', 'game_id': 'gsize2'}]))
         P.until('!document.getElementById("vCard").classList.contains("hidden") && document.querySelectorAll("#cardGrid .cc").length===25', 15); time.sleep(1.2)
         e = P.obj(SIZE_PROBE) or {}
@@ -331,10 +338,10 @@ def zoom_narrow(B, base):
                     P.until('document.getElementById("vJoin") && !document.getElementById("vJoin").classList.contains("hidden")', 20); time.sleep(0.6)
                     P.js(say('vp-' + ROOM, [{'t': 'state', 'lobby': True, 'active': False, 'pattern': 'one', 'prize': 'Meat tray', 'played': []}])); time.sleep(0.3)
                     P.js('(function(){ document.getElementById("nameIn").value="Sam"; document.getElementById("joinBtn").click(); return 1; })()')
-                    P.until('!document.getElementById("vWait").classList.contains("hidden")', 15); time.sleep(0.3)
+                    P.until(IN, 15); time.sleep(0.3)
                     P.js(say('vp-' + ROOM, [{'t': 'started', 'pattern': 'one', 'prize': 'Meat tray', 'game_id': 'gz'}]))
                     P.until('!document.getElementById("vCard").classList.contains("hidden") && document.querySelectorAll("#cardGrid .cc").length===25', 15)
-                    P.js('document.fonts.ready.then(function(){window.__fr=1;}); 1'); P.until('window.__fr===1', 10); time.sleep(1.2)
+                    P.js(FONTS); P.until('window.__fr===1', 10); time.sleep(1.2)
                     x1 = P.obj(SPACING_PROBE) or {}
                     fs1 = [c['fs'] for c in T_(x1.get('cells') or [])]
                     z = 1.0
