@@ -150,6 +150,13 @@ ok("a game silent for ten minutes IS frozen", gameLooksFrozen() === true);
   calls = [];
   run({ t:"mode", mode:"bingo" }, "embed", 0, function(){ calls.push("bingo"); }, function(g){ calls.push("hold:" + g); }, { info:function(){} });
   ok("and bingo still takes the wall from an embedded game", calls.join(",") === "bingo", calls.join(","));
+  /* TRIVIA OR MUSICAL TAKES OVER A LIVE BINGO (30 Dec 2026, builds/two-device-30dec fault 1). The game's own channel is
+     refused while a ball is under two minutes old, then this copy put the Starting card up and nothing ever loaded the game. */
+  var run2 = new Function("m", "tvMode", "adsHoldUntil", "enterBingo", "enterHolding", "console", "VENUE_SLUG", "enterEmbed", branch);
+  var go = function(mode, was, slug){ calls = []; run2({ t:"mode", mode:mode }, was, 0, function(){ calls.push("bingo"); }, function(g){ calls.push("hold:" + g); }, { info:function(){} }, slug, function(g){ calls.push("embed:" + g); }); return calls.join(","); };
+  ok("a trivia night taking over from bingo loads the trivia screen, not just the Starting card", go("trivia", "bingo", "pub") === "embed:trivia", calls.join(","));
+  ok("and so does musical bingo", go("musical", "bingo", "pub") === "embed:musical", calls.join(","));
+  ok("a game this page has no screen for, or a TV with no venue, still gets the card", go("something", "bingo", "pub") === "hold:something" && go("trivia", "bingo", "") === "hold:trivia", calls.join(","));
 })();
 
 print("");

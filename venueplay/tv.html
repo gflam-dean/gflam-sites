@@ -3325,6 +3325,9 @@
          sat on the card for five minutes, then went to the ads (played at Test Charlie, 30 Sep 2026).
          The router owns every non-bingo embed, so an embed already on screen is left alone. */
       if(m.mode==="bingo"){ if(typeof m.caller==="boolean") state.caller=m.caller; enterBingo(); }
+      /* TRIVIA OR MUSICAL BINGO TAKES OVER A LIVE BINGO (30 Dec 2026): the router below has refused the game's own copy (a ball
+         under two minutes ago), so the card had nothing coming to replace it and sat there five minutes. Load the game. */
+      else if(tvMode==="bingo" && (m.mode==="trivia" || m.mode==="musical") && VENUE_SLUG) enterEmbed(m.mode);
       else if(tvMode!=="embed") enterHolding(m.mode);
       return;
     }

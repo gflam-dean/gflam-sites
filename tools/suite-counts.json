@@ -2816,7 +2816,7 @@
   "counted_by": "lines"
  },
  "venueplay-backend/app/tv-states.test.js": {
-  "checks": 23,
+  "checks": 26,
   "counted_by": "lines"
  },
  "venueplay-backend/app/vp-ask-once.test.js": {
