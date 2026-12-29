@@ -26709,10 +26709,17 @@ async function vpbRestartFromCheckout(env, s) {
   const restartOn = vpbRestartOn(env);
   /* THE PAGE'S PLAN AS IT IS NOW (second review N1): an old message sent again must not switch a venue on with a plan that has ended.
      A read that fails, or a payment still going through, THROWS (Stripe sends it again). With the switch off: as before, not asked. */
-  if (restartOn && v.status !== 'active') {
+  let dead = false;
+  if (restartOn && !(f.stripe_subscription_id === subId && v.status === 'active')) {
     const now = await vpbRestartFresh(env, subId);
     if (!now || (!now.live && !now.dead)) throw new Error('restart webhook: the page\'s subscription ' + subId + ' could not be read as running or ended');
-    if (now.dead) { await vpbRestartDeadPage(env, v, s, subId, f.stripe_subscription_id === subId); return; }
+    /* ENDED BY US, HALF WAY THROUGH STOPPING IT (the row written before our cancel), or ended some other way (second review): only the first is
+       still to be refunded below. A real first come-back whose plan has since ended is never refunded. */
+    if (now.dead) {
+      const ours = await vpaSelect(env, 'vp_admin_audit', 'action=eq.venue_restart_stopping&target=eq.' + encodeURIComponent('venue:' + venueId) + '&detail->>subscription=eq.' + encodeURIComponent(subId) + '&select=id&limit=1', true);
+      if (!ours || !ours.length) { await vpbRestartDeadPage(env, v, s, subId, f.stripe_subscription_id === subId); return; }
+      dead = true;
+    }
   }
   if (f.stripe_subscription_id === subId) { await vpbRestartSwitchOn(env, foundingId, venueId, 'new_sub', null); await vpbOverlapNoteOnResend(env, v, venueId, subId); return; }   // a redelivery
   let keptEnding = null;   // review r1 S4: the first plan was already set to end, so this page is the venue coming back, not a duplicate
@@ -26766,7 +26773,11 @@ async function vpbRestartFromCheckout(env, s) {
          again and the next delivery finishes it; nothing is ever told as stopped that is not. */
       const seen = await vpaSelect(env, 'vp_admin_audit', 'target=eq.' + encodeURIComponent('venue:' + venueId) + '&action=eq.venue_restart_duplicate&select=id,detail&limit=50');
       if ((seen || []).some((a) => a && a.detail && a.detail.duplicate === subId)) return;
+      /* Written first (a failed write THROWS): a resend after we stop half way then knows this plan was running when we cancelled it. */
+      if (restartOn && !dead) await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_stopping', target: 'venue:' + venueId,
+        detail: { subscription: subId, kept: f.stripe_subscription_id } }, false);
       const gone = await vpbStripeDelete(env, 'subscriptions/' + encodeURIComponent(subId)).catch(() => null);
+      if (restartOn && !dead && gone && gone.error && gone.error.code === 'resource_missing') { await vpbRestartDeadPage(env, v, s, subId, false); return; }   // someone else ended it first
       const cancelled = !!(gone && !gone.error) || !!(gone && gone.error && gone.error.code === 'resource_missing');
       if (!cancelled) throw new Error('restart webhook: the second subscription ' + subId + ' could not be cancelled at Stripe (retry)');
       const charged = Number(s.amount_total || 0) > 0;
@@ -26807,6 +26818,7 @@ async function vpbRestartFromCheckout(env, s) {
       return;
     }
   }
+  if (dead) { await vpbRestartDeadPage(env, v, s, subId, false); return; }   // we stopped it, and the plan it gave way to has ended since
   /* Paid-twice days are only for a pub that was on (the old plan set to end was another's otherwise): as before. */
   if (keptEnding && !keptEnding.wasOn) keptEnding = null;
   await vpbRestartSwitchOn(env, foundingId, venueId, 'new_sub', subId, s.customer || null, restartOn ? (f.stripe_subscription_id || null) : undefined);   // moved: thrown, so Stripe sends it again and it is judged above

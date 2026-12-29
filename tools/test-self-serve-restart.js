@@ -427,6 +427,7 @@ function newSubs() { return ST.created.length; }
     DB.vp_admin_audit.filter(function (x) { return x.action === 'venue_restarted' && x.target === 'venue:' + F.vid; }).length === aud1);
   check('the members list, slides and draws survived the decline and the page', keptSnap() === before4);
   ST.subs.sub_paid_page = { id: 'sub_paid_page', status: 'active', customer: F.cus, items: { data: [] } };
+  ST.subs.sub_second_page = { id: 'sub_second_page', status: 'active', customer: F.cus, items: { data: [] } };
   var ev2 = { id: 'evt_restart_2', type: 'checkout.session.completed', data: { object: { id: 'cs_second', client_reference_id: F.fid, customer: F.cus, subscription: 'sub_second_page',
     metadata: { vp_restart: '1', venue_id: F.vid, row_id: F.fid } } } };
   await withClock(at2(2026, 12, 4, 11, 0), function () { return vpaHandleStripeEvent(ENV, ev2); });
@@ -1391,6 +1392,32 @@ function newSubs() { return ST.created.length; }
   var D26 = paidLeft({ name: 'Dead Page Hotel' }), ses26 = pageFor(D26, D26.v, 'sub_dead'); ST.subs.sub_dead.status = 'canceled'; sent.length = 0;
   await withClock(T12, function () { return vpbRestartFromCheckout(ENV, ses26); }); await withClock(T12, function () { return vpbRestartFromCheckout(ENV, ses26); });
   check('N1: a paid page whose plan is already cancelled: not switched on, HQ told once, nothing refunded by guess', D26.v.status === 'suspended' && D26.f().stripe_subscription_id === D26.oldSub && sent.length === 1 && refunds12().length === 0, [D26.v.status, subj12(), refunds12()]);
+  /* The rare wrong refund: only a page's plan that was still running when WE stopped it is refunded. */
+  var V21 = paidLeft({ name: 'Old Event Hotel' }), ses21 = pageFor(V21, V21.v, 'sub_first'), dead12 = function (A) { return madeAudit(A, 'venue_restart_dead_page').length; };
+  await withClock(T12, function () { return vpbRestartFromCheckout(ENV, ses21); });
+  DB.vp_admin_audit = DB.vp_admin_audit.filter(function (a) { return a.action !== 'venue_restarted'; });   // that first message never finished
+  ST.subs.sub_first.status = 'canceled'; V21.v.status = 'suspended'; V21.v.suspended_reason = 'cancelled'; V21.v.closed_at = new Date(T12 + DAY).toISOString();
+  await restartAt(V21, T12 + 2 * DAY); sent.length = 0;
+  for (var oi = 0; oi < 2; oi++) await withClock(T12 + 2 * DAY + 1, function () { return vpbRestartFromCheckout(ENV, ses21); });
+  check('refund: an old message for a first come-back whose plan has ended, the venue on a newer one: never refunded, HQ asked once to look', refunds12().length === 0 && V21.v.status === 'active' && liveSubs().length === 1 && dead12(V21) === 1 && sent.length === 1, [refunds12(), subj12()]);
+  /* the Worker stops between our cancel and our refund, at each step after the cancel; Stripe sends the message again */
+  var resume = [];
+  for (var bOn = 0; bOn < 2; bOn++) for (var ri = 1; ri <= 6; ri++) {
+    var V22 = twoOff('Stopped Half Way Pub'), VB = bOn ? V22.v : V22.others[0]; await restartAt(V22, T12); var ses22 = pageFor(V22, VB, 'sub_half'); sent.length = 0;
+    var preR = globalThis.fetch, cut = false, after22 = 0, clock22 = Date.now;
+    globalThis.fetch = function (u, o) { if (cut && ++after22 >= ri) return new Promise(function () {}); var p = preR(u, o); if (o && o.method === 'DELETE' && /subscriptions\/sub_half/.test(String(u))) cut = true; return p; };
+    withClock(T12 + 60000, function () { return vpbRestartFromCheckout(ENV, ses22); }).catch(function () {});
+    for (var w22 = 0; w22 < 300; w22++) await null;
+    globalThis.fetch = preR; Date.now = clock22;   // that call never came back
+    await withClock(T12 + 120000, function () { return vpbRestartFromCheckout(ENV, ses22); });
+    var keys22 = {}; ST.posts.filter(function (p) { return p.path === 'refunds'; }).forEach(function (p) { keys22[p.key] = 1; });
+    resume.push([cut, Object.keys(keys22).length, liveSubs().join(), VB.status]);
+  }
+  check('refund: stopped half way after our own cancel: the resend still refunds, once (one key), the right plan kept', resume.every(function (x, i) { return x[0] && x[1] === 1 && x[2] === 'sub_new_1' && x[3] === (i < 6 ? 'suspended' : 'active'); }), resume);
+  var V23 = twoOff('Ended As We Stop Pub'); await restartAt(V23, T12); var ses23 = pageFor(V23, V23.others[0], 'sub_gone'), realV = stripeAnswer; sent.length = 0;
+  stripeAnswer = function (m, p, f) { if (m === 'DELETE' && /sub_gone/.test(p)) { ST.subs.sub_gone.status = 'canceled'; return [404, { error: { type: 'invalid_request_error', code: 'resource_missing', message: 'No such subscription' } }]; } return realV(m, p, f); };
+  await withClock(T12 + 60000, function () { return vpbRestartFromCheckout(ENV, ses23); }); stripeAnswer = realV;
+  check('refund: someone else cancelled it a moment before us: not refunded by guess, HQ asked to look', refunds12().length === 0 && dead12({ vid: V23.others[0].id }) === 1 && sent.length === 1, [refunds12(), subj12()]);
   /* review: next */
 
   if (badCount()) throw new Error('self-serve restart: ' + badCount() + ' of ' + ran + ' failed');

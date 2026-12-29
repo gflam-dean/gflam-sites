@@ -2036,7 +2036,7 @@
   "counted_by": "lines"
  },
  "tools/test-self-serve-restart.js": {
-  "checks": 289,
+  "checks": 292,
   "counted_by": "lines"
  },
  "tools/test-session-lifecycle-client.js": {
