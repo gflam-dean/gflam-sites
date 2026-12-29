@@ -228,6 +228,7 @@ function stripeAnswer(method, path, f) {
   if (method === 'POST' && (m = /^subscriptions\/([^/]+)$/.exec(p))) { var s = ST.subs[m[1]]; if (!s) return [404, { error: { message: 'No such subscription' } }]; if (f.default_payment_method) s.default_payment_method = f.default_payment_method; if ('cancel_at_period_end' in f) s.cancel_at_period_end = f.cancel_at_period_end === 'true'; return [200, s]; }
   if (method === 'POST' && (m = /^subscription_items\/([^/]+)$/.exec(p))) { var hit = null; for (var sid in ST.subs) ST.subs[sid].items.data.forEach(function (it) { if (it.id === m[1]) hit = it; }); if (!hit) return [404, { error: { message: 'No such item' } }]; hit.quantity = Number(f.quantity); return [200, hit]; }
   if (method === 'POST' && p === 'invoiceitems') { var ii = { id: 'ii_' + (++ST.n), amount: Number(f.amount), customer: f.customer, description: f.description, deleted: false }; ST.items.push(ii); return [200, ii]; }
+  if (method === 'GET' && (m = /^invoiceitems\/([^/]+)$/.exec(p))) { var gii = ST.items.filter(function (x) { return x.id === m[1] && !x.deleted; })[0]; return gii ? [200, gii] : [404, { error: { type: 'invalid_request_error', code: 'resource_missing', message: 'No such invoiceitem' } }]; }
   if (method === 'DELETE' && (m = /^invoiceitems\/([^/]+)$/.exec(p))) { ST.items.forEach(function (x) { if (x.id === m[1]) x.deleted = true; }); return [200, { id: m[1], deleted: true }]; }
   if (method === 'DELETE' && (m = /^subscriptions\/([^/]+)$/.exec(p))) { if (ST.subs[m[1]]) ST.subs[m[1]].status = 'canceled'; return [200, ST.subs[m[1]] || {}]; }
   if (method === 'POST' && p === 'checkout/sessions') { var cs = { id: 'cs_' + (++ST.n), url: 'https://checkout.stripe.com/c/pay/cs_' + ST.n, form: f }; ST.sessions.push(cs); return [200, cs]; }
@@ -1230,6 +1231,17 @@ function newSubs() { return ST.created.length; }
   check('M3: the off pub cannot be marked: the account is not moved and nothing is switched on', m2a.status === 502 && R2.v.status === 'suspended' && R2.f().stripe_subscription_id === R2.oldSub, [m2a.status, m2a.body, R2.v.status]);
   var m2b = await restartAt(R2, T12 + 60000);
   check('M3: the next tap marks it and finishes: one plan, 20 billed next renewal', m2b.status === 200 && m2b.body.restarted === true && newSubs() === 1 && R2.others[0].cancel_at_period_end === true && (await vpbAccountTotal(ENV, R2.fid)) === 20, [m2b.body, R2.others[0]]);
+  var lines = function () { return ST.items.filter(function (x) { return !x.deleted; }).map(function (x) { return x.amount; }); };
+  var G12 = paidLeft({ name: 'Group Retry Hotel', live: true, players: 10, others: [{ name: 'Busy Pub', players: 30 }] }), realG = stripeAnswer, refuseQ = function (m, p, f) {
+    if (m === 'POST' && /^subscription_items\//.test(p)) return [500, { error: { type: 'api_error', message: 'x' } }]; return realG(m, p, f); };
+  stripeAnswer = refuseQ; var g12a = await restartAt(G12, T12), none12 = lines().length, g12b = await restartAt(G12, T12 + 60000), none12b = lines().length; stripeAnswer = realG;
+  check('S1: the player change is refused, twice: the part-month line is taken off each time, still off', g12a.status === 502 && g12b.status === 502 && none12 === 0 && none12b === 0 && G12.v.status === 'suspended', [g12a.body, ST.items]);
+  var g12c = await restartAt(G12, T12 + 120000);
+  check('S1: the next tap puts a real $15.83 line on the bill, once', g12c.status === 200 && g12c.body.stub === '$15.83' && JSON.stringify(lines()) === '[1583]' && G12.v.status === 'active', [g12c.body, ST.items]);
+  var G13 = paidLeft({ name: 'Group Two Taps Hotel', live: true, players: 10, others: [{ name: 'Busy Pub', players: 30 }] });
+  stripeAnswer = refuseQ; await restartAt(G13, T12); stripeAnswer = realG;
+  await withClock(T12 + 60000, function () { return Promise.all([call('/account/restart', { venue_id: G13.vid }, AS(G13.owner, G13.vid)), call('/account/restart', { venue_id: G13.vid }, AS(G13.owner, G13.vid))]); });
+  check('S1: two taps at once after an undo: still one line', JSON.stringify(lines()) === '[1583]', ST.items);
   /* row 685: next */
 
   if (badCount()) throw new Error('self-serve restart: ' + badCount() + ' of ' + ran + ' failed');

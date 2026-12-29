@@ -25337,6 +25337,14 @@ MUTATIONS = [
      "  if (kind === 'new_sub') {\n    /* The account's other venues that are still off",
      "  if (kind === 'new_sub' && subId) {\n    await sbUpdate(env, foundingId, { stripe_subscription_id: subId, status: 'card_on_file' });\n    await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId), { status: 'active', suspended_reason: null, closed_at: null, cancel_at_period_end: false, pending_players: null });\n  }\n  if (kind === 'new_sub') {\n    /* The account's other venues that are still off",
      'M3: the pubs still off are marked only after the plan and the venue are on, so one can be billed'),
+    ('test-self-serve-restart.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "        key = 'restart:' + p.venue.id + ':' + p.clockMs + ':after:' + ir.id;",
+     '        break;',
+     'S1: a retry after an undo shows the part month and never bills it'),
+    ('test-self-serve-restart.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "        key = 'restart:' + p.venue.id + ':' + p.clockMs + ':after:' + ir.id;",
+     "        key = 'restart:' + key.length + Math.random();",
+     'S1: two taps at once after an undo put the part month on twice'),
     # THE venueplay.com.au CANCEL PAGE ASKS THE WORKER IN JSON (31 Oct 2026, fix/no-workersdev-links-31oct): the Ozemail
     # bounce of a workers.dev cancel link. The Worker's side, through the real router, with CORS for our origin.
     ('test-prospect-free-month.js', 'venueplay-backend/worker/venueplay-api-FULL.js',

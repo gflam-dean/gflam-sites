@@ -26165,10 +26165,21 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
        cannot be set, the line is taken off again and the venue put back, so nothing is half done. */
     let item = null;
     if (p.stub_cents > 0) {
-      const ir = await vpbStripePost(env, 'invoiceitems', {
+      const line = {
         customer: p.info.sub.customer, currency: 'aud', amount: String(p.stub_cents),
         description: (p.venue.name || 'Venue') + ' - back on from ' + vpbBrisDMY(Math.floor(nowMs / 1000)) + ': ' + p.players + ' player' + (p.players === 1 ? '' : 's') + ', ' + p.stub_words + ' of this cycle',
-      }, 'restart:' + p.venue.id + ':' + p.clockMs);
+      };
+      /* A LINE AN EARLIER TRY TOOK OFF AGAIN (row 685 S1, 29 Dec 2026): Stripe answers the same key with that dead line, so the part month
+         was shown and never billed. Its own id makes the next key, so two taps at once still make one line. A line we cannot read is kept. */
+      let key = 'restart:' + p.venue.id + ':' + p.clockMs, ir = null;
+      for (let n = 0; n < 8; n++) {
+        ir = await vpbStripePost(env, 'invoiceitems', line, key);
+        if (!ir || ir.error || !ir.id) break;
+        const now = await vpbStripeGet(env, 'invoiceitems/' + encodeURIComponent(ir.id)).catch(() => null);
+        if (!now || !(now.deleted === true || (now.error && now.error.code === 'resource_missing'))) break;
+        key = 'restart:' + p.venue.id + ':' + p.clockMs + ':after:' + ir.id;
+        ir = null;
+      }
       if (!ir || ir.error) {
         const busy = ir && ir.error && /idempotency/i.test(String(ir.error.type || '') + ' ' + String(ir.error.code || ''));
         return json({ error: busy ? 'That is already on its way. Give it a moment and refresh the page.' : 'We could not update your billing just now, so nothing has changed. Please try again in a minute.' }, busy ? 409 : 502);
