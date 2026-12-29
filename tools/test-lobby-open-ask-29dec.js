@@ -105,8 +105,10 @@ function posts() { return BODIES.filter(function (b) { return b.p === '/session'
     q.openLobby(); await advance(4000); worker = w1;
     check(N + 'the night is closed and a new one cannot be opened: said, no lobby on a dead night', q.G.status === 'setup' && /Something went wrong/.test(q.err || ''), [q.G.status, q.err]);
     q.err = ''; q.openLobby(); await advance(4000); check(N + '...and the next tap opens it', q.G.status === 'lobby' && q.G.sessionId === night().id && liveNight() === 1, [q.G.status, q.err]);
-    z = await setQ(fmt, {}); q = z.Q; was = q.G.sessionId; await worker('/session/close', { session_id: was }, {}, 'host'); q.G.status = fmt === 'trivia' ? 'question' : 'running';
-    q.openLobby(); await advance(4000); check(N + 'a round really running here is never swapped to another night by itself', q.G.sessionId === was, [q.G.sessionId, was]);
+    for (var st of fmt === 'trivia' ? ['question', 'reveal', 'ready', 'ptwait', 'ptanswers', 'handin', 'paperscore', 'roundboard'] : ['running']) {
+      z = await setQ(fmt, {}); q = z.Q; was = q.G.sessionId; await worker('/session/close', { session_id: was }, {}, 'host'); q.G.status = st;
+      q.openLobby(); await advance(4000); check(N + 'a round really running here (' + st + ') is never swapped to another night by itself', q.G.sessionId === was, [q.G.sessionId, was]);
+    }
 
     print('\nSHOULD 2. ' + N + 'Yes, then the server fails');
     z = await setQ(fmt, { by: 'bingo' }); q = z.Q; w1 = worker; worker = function (p, b, h, w) { return p === '/session' ? Promise.resolve({ status: 503, body: { error: 'Something went wrong. Try again.' } }) : w1(p, b, h, w); };
