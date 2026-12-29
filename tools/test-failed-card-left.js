@@ -43,6 +43,7 @@ function stripeAnswer(url, method, body) {
       current_period_start: S.sub.periodStart, billing_cycle_anchor: S.sub.anchor,
       items: { data: [{ id: 'si_1', price: { id: S.sub.price }, quantity: S.sub.quantity }] } }];
   }
+  if (/\/subscriptions\?/.test(url) && method === 'GET') return [200, { object: 'list', has_more: false, data: [] }];   // no come-back plan running (row 685 M1)
   /* The invoice list a restart reads for a bill owing from before (INBOX 1032, 2 Dec 2026): S.invoices, by status. */
   if (/\/invoices\?/.test(url) && method === 'GET') {
     var want = (/[?&]status=([a-z_]+)/.exec(url) || [])[1];
