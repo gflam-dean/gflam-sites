@@ -148,7 +148,7 @@
   var W = null, down = false, lastHeard = 0, iv = null, listening = false;
 
   /* opts: { post, venueId, format, sessionId(), cid(), onMoved(), nightId() }
-     nightId (29 Dec 2026): the night this console has open with NO game running, its lobby or its winners. Another device
+     nightId (29 Dec 2026): the night this console has open, its lobby, its game or its winners. Another device
      can take that over too ("Open the lobby here"), and /host/running only knows about running games, so the Worker is
      asked who holds the night (VP.nightHold). */
   function arm(opts){
@@ -200,15 +200,30 @@
     });
   }
   /* END GAME AND CLOSE LOBBY ASK FIRST (29 Dec 2026): on a replaced console they sent the room to the ads and closed the
-     night under the new lobby. fn runs when the night is still ours, or when nobody can say within 3 seconds. */
-  var guarding = false;
+     night under the new lobby. fn runs when the night is still ours, or when nobody can say within 3 seconds. The question is
+     the one the Worker's close asks, who holds the NIGHT, never who holds this format's game: a leftover bingo tablet's "Keep
+     playing here" left the quiz still "ours" and its End game refused without a word (review 29 Dec 2026, MUST 1). When another
+     device holds it the host is asked here, and End it here is put on the record before the close. */
+  var guarding = null;   // one tap at a time, each with its own token: an old tap's timer never answers a new one
   function guard(fn){
-    if (!W) { fn(); return; }
+    var nid = W && ((W.nightId && W.nightId()) || (W.sessionId && W.sessionId())) || "";
+    if (!nid || !(root.VP && root.VP.nightHold)) { fn(); return; }
     if (down || guarding) return;
-    guarding = true;
-    function go(ok){ if (!guarding) return; guarding = false; if (ok) fn(); }
-    root.setTimeout(function(){ go(!down); }, 3000);
-    check().then(go);
+    var me = guarding = {}, said = false, who = { cid: W.cid && W.cid(), format: W.format };
+    function go(h){
+      if (said || guarding !== me) return;
+      said = true;
+      if (h === "new_night") { guarding = null; moved(null); return; }   // this night is closed already: nothing here to end
+      if (h !== "other" || !root.VP.askOnPage) { guarding = null; if (!down) fn(); return; }
+      root.VP.askOnPage("Another device has this night open too. End it from here?",
+        "It was opened or kept on another device after this one. Ending it here puts the venue ads back on the TV and ends the night for every phone. If the other device is running a game, tap Leave it on.", "End it here", "Leave it on")
+        .then(function(yes){
+          if (!yes) { guarding = null; return; }
+          return root.VP.nightHold(nid, { cid: who.cid, format: who.format, take: true }).then(function(){ guarding = null; if (!down) fn(); });
+        }, function(){ guarding = null; });
+    }
+    root.setTimeout(function(){ go(""); }, 3000);
+    root.VP.nightHold(nid, who).then(go);
   }
   /* A LOBBY COMING BACK AFTER A RELOAD, that another device has opened since: resolves "" (still ours, or cannot tell),
      "take" (the host wants it here) or "leave". */

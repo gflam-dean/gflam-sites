@@ -2159,12 +2159,15 @@ async function handleCreateSession(request, env, json) {
     }
     if (lobbyFormat(b.format) === 'raffle') { const on = await raffleGameOnRefusal(env, json, b, liveNow[0], venueId); if (on) return on; }   // games breaker 20 Dec: ask first
     else if (lobbyFormat(b.format) === 'trivia' || lobbyFormat(b.format) === 'musical_bingo') { const on = await raffleGameOnRefusal(env, json, b, liveNow[0], venueId, lobbyFormat(b.format) === 'trivia' ? 'trivia' : 'musical'); if (on) return on; }   // 22 Dec: trivia and musical ask too, when the console says ask_first
-    if (b.format) await endOtherRunningGames(env, venueId, b.format);
-    if (b.format && lockWhy.owner && !isDemoSession(liveNow[0])) await vphNoteLobbyOwner(env, liveNow[0], b.format, staff, lockWhy);   // S4: the host's lobby is the host's (before the format, so the window is smaller)
-    if (b.format) await noteLobbyFormat(env, liveNow[0].id, b.format);
-    if (b.format) await noteLobbyOpened(env, liveNow[0].id, b.format);
+    /* "Keep playing here" on a lobby (keep) is a console staying where it was, not a new game: with a quiz, musical game or raffle
+       running in this night it takes the night and nothing else (review 29 Dec 2026, MUST 1). Start ends it, as it always has. */
+    const keepOthers = b.keep === true && (await otherGamesRunning(env, liveNow[0].id, b.format)).length > 0;
+    if (b.format && !keepOthers) await endOtherRunningGames(env, venueId, b.format);
+    if (b.format && !keepOthers && lockWhy.owner && !isDemoSession(liveNow[0])) await vphNoteLobbyOwner(env, liveNow[0], b.format, staff, lockWhy);   // S4: the host's lobby is the host's (before the format, so the window is smaller)
+    if (b.format && !keepOthers) await noteLobbyFormat(env, liveNow[0].id, b.format);
+    if (b.format && !keepOthers) await noteLobbyOpened(env, liveNow[0].id, b.format);
     if (b.format && !isDemoSession(liveNow[0])) await noteNightHolder(env, liveNow[0].id, b);
-    if (callerAsked !== null) await noteCallerBingo(env, liveNow[0], callerAsked);
+    if (callerAsked !== null && !keepOthers) await noteCallerBingo(env, liveNow[0], callerAsked);
     const reusedNoLimit = (!isDemoSession(liveNow[0]) && Number(liveNow[0].plan_cap_at_start || 0) > 0) ? await venueNoPlayerLimit(env, venueId) : '';
     return json({ session_id: liveNow[0].id, join_code: liveNow[0].join_code, tv_pairing_code: liveNow[0].tv_pairing_code, plan_cap: (reusedNoLimit ? null : (liveNow[0].plan_cap_at_start != null ? liveNow[0].plan_cap_at_start : null)), reused: true,
                   extra_rate_dollars: OVERAGE_RATE_DOLLARS,   // the bingo console's confirm screen prints this ($2 each), never its own
@@ -14340,14 +14343,29 @@ async function vphEndedByVenue(env, venueId, format, sessionId) {
    format holds the night. Read by /host/night, /session, /session/close and /host/running.
    Every read or write that fails says nothing at all, and nothing said is exactly how it was before. */
 function consoleIdOf(v) { return (typeof v === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(v)) ? v : ''; }
-function nightHold(holders, id, dev) {   // 'mine', 'other', or '' when nobody is on the record
+function nightTop(holders) {
   let top = null;
   if (holders && typeof holders === 'object') for (const k of Object.keys(holders)) {
     const h = holders[k];
     if (h && h.id && (!top || (Date.parse(h.at) || 0) >= (Date.parse(top.at) || 0))) top = h;
   }
+  return top;
+}
+function nightHold(holders, id, dev) {   // 'mine', 'other', or '' when nobody is on the record
+  const top = nightTop(holders);
   if (!top) return '';
   return (top.id === id || (dev && top.dev === dev)) ? 'mine' : 'other';
+}
+/* THE HOST'S TAP, AND WHAT HAPPENED SINCE (review 29 Dec 2026). tapped_ms is how long ago the host tapped End game, Close lobby or
+   Keep playing here, by the console's own clock. The tap counts unless another console took the night AFTER it: a close or a
+   take that waited on bad wifi never lands on a device that has started since. */
+function tappedMs(v) { return (typeof v === 'number' && isFinite(v) && v >= 0) ? v : -1; }   // -1: no tap was named
+function takenSince(holders, ms) { const top = nightTop(holders); return ms >= 0 && !!top && (Date.parse(top.at) || 0) > Date.now() - ms; }
+/* A quiz, musical or bingo game still running whose own entry is this console's: that console may end its night, whoever took it since. */
+async function ownGameRunning(env, session, id, dev) {
+  const h = session.console_holders || {};
+  const mine = Object.keys(h).filter((k) => h[k] && h[k].id && nightHold({ k: h[k] }, id, dev) === 'mine').map(gameRoot);
+  return mine.length ? (await otherGamesRunning(env, session.id, 'none')).some((r) => mine.indexOf(r) >= 0) : false;
 }
 async function nightHolders(env, sessionId) {
   try {
@@ -14378,7 +14396,9 @@ async function noteNightHolder(env, sessionId, b) {
  *   new_night  this night is closed and another device has a new one open at the venue
  *   closed     this night is closed and nothing else is on
  *   ''         nobody is on the record: carry on as before
- * take:true is "Keep playing here": the host's word always wins, so no host is ever locked out.
+ * With other or new_night, running names the other kinds of game on at the venue, so the console can say so before it asks.
+ * take:true is "Keep playing here": the host's word always wins, so no host is ever locked out. With tapped_ms (a take said
+ * again after no answer) it wins only over what was there when the host tapped (takenSince).
  * Auth: host JWT + staff at the session's venue.
  */
 async function handleHostNight(request, env, json) {
@@ -14392,15 +14412,17 @@ async function handleHostNight(request, env, json) {
   if (session.status === 'finished' || session.status === 'cancelled') {
     const live = await sbGet(env, 'vp_sessions', 'venue_id=eq.' + enc(session.venue_id) + '&status=in.(lobby,running,paused)&select=id&order=created_at.desc&limit=1');
     if (!live.length) return json({ hold: 'closed' });
-    return json({ hold: nightHold(await nightHolders(env, live[0].id), id, dev) === 'mine' ? 'mine' : 'new_night' });
+    if (nightHold(await nightHolders(env, live[0].id), id, dev) === 'mine') return json({ hold: 'mine' });
+    return json({ hold: 'new_night', running: await otherGamesRunning(env, live[0].id, b.format) });
   }
-  if (b.take === true) {
+  if (b.take === true && !takenSince(session.console_holders, tappedMs(b.tapped_ms))) {
     /* The host's game or lobby at a host-plan pub is taken back only by the host, their team there or HQ, as in /host/running/take. */
     const theirs = isDemoSession(session) ? false : await venueHostPlanRunningHeld(env, session, authUserId, staff, true);
     if (theirs) return json({ error: HOST_PLAN_RUNNING_MSG, code: 'host_plan_running' }, 403);
     if (await noteNightHolder(env, sessionId, b)) return json({ hold: 'mine' });
   }
-  return json({ hold: nightHold(session.console_holders, id, dev) });
+  const hold = nightHold(session.console_holders, id, dev);
+  return json(hold === 'other' ? { hold: hold, running: await otherGamesRunning(env, sessionId, b.format) } : { hold: hold });
 }
 
 /* The newest running game of this format at this venue, in an open session. Shared by the two
@@ -14747,9 +14769,14 @@ async function handleSessionClose(request, env, json) {
   /* NOR A NIGHT ANOTHER DEVICE HAS TAKEN OVER (29 Dec 2026). "Open the lobby here" on a second tablet reuses this session, so
      End game or a sign-out on the first one closed the night under the new lobby. A console that says who it is and is not
      the one holding the night leaves it open; the console asks its host, whose "Keep playing here" takes the night back
-     (/host/night). No console_id (an older page), or no record: exactly as before. */
-  const closer = consoleIdOf(b.console_id);
-  if (closer && nightHold(session.console_holders, closer, consoleIdOf(b.device)) === 'other') {
+     (/host/night). No console_id (an older page), or no record: exactly as before.
+     NEVER AGAINST THE HOST'S OWN TAP (review 29 Dec 2026, MUST 1). A leftover bingo tablet's "Keep playing here" is newer than the
+     quiz, and the quiz host's End game was refused without a word. The console has asked before it sends End game or Close lobby,
+     so that close (tapped_ms) goes through unless the night was taken after the tap; so does a sign-out on the console whose own
+     game is the one running. What is left out is a sign-out or a late retry from a console that was replaced. */
+  const closer = consoleIdOf(b.console_id), tapAgo = tappedMs(b.tapped_ms);
+  if (closer && nightHold(session.console_holders, closer, consoleIdOf(b.device)) === 'other' &&
+      (tapAgo < 0 || takenSince(session.console_holders, tapAgo)) && !(await ownGameRunning(env, session, closer, consoleIdOf(b.device)))) {
     return json({ session_id: sessionId, status: 'kept', hold: 'other' });
   }
   if (b.format) {

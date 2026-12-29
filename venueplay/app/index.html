@@ -2310,7 +2310,7 @@
           seenN:G.seenN||{},   // so a console reload does not reopen the door to a played-back message
           claims:G.claims, claimIdx:G.claimIdx, lastWins:G.lastWins, won:G.won,
           reportId:G.reportId,
-          oursNight:G.oursNight||null, takeOwed:!!G.takeOwed,   // the same answer for the night, and whether the Worker has yet to hear it
+          oursNight:G.oursNight||null, takeOwed:+G.takeOwed||0,   // the same answer for the night, and whether the Worker has yet to hear it
           oursKept:G.oursKept||null,   // "Keep playing here" was the answer for this draw (askStillOurs)
           drawId:G.drawId||null, drawMode:G.drawMode||"local",
           dealMode:G.dealMode||"server", dealWhy:G.dealWhy||"",   // a game dealt by this tablet in an outage stays that way
@@ -2376,13 +2376,14 @@
     });
   }
   function bingoCid(){ return (window.VP && VP.consoleDevice && VP.nightHold) ? VP.consoleDevice() : ""; }   // one tab a device holds the bingo night (vp-onetab.js), so the device is the console
-  function askNight(id){   // true: another device has the night. A "Keep playing here" the Worker has not answered yet (takeOwed) is said again with it
+  var _nightRuns=[];   // the other games running tonight, as the Worker last said (askStillOurs names them)
+  function askNight(id){   // true: another device has the night. A "Keep playing here" the Worker has not answered yet (takeOwed: when it was tapped) is said again with it, and counts only over what was there then
     if(!id) return Promise.resolve(false);
     return new Promise(function(done){
       setTimeout(function(){ done(""); }, OURS_ASK_MS);
-      VP.nightHold(id, { format:"bingo", take:!!G.takeOwed }).then(done, function(){ done(""); });
+      VP.nightHold(id, { format:"bingo", take:!!G.takeOwed, tapped:G.takeOwed, saw:function(j){ _nightRuns=Array.isArray(j.running) ? j.running : []; } }).then(done, function(){ done(""); });
     }).then(function(h){
-      if(h && G.sessionId===id) G.takeOwed=false;
+      if(h && G.sessionId===id) G.takeOwed=0;
       return h==="other" || (h==="new_night" && G.oursNight!==id);
     });
   }
@@ -2412,16 +2413,17 @@
   }
   /* Quiet until answered (standingDown), the save kept. "Keep playing here" stops the question for this game, reloads included. */
   function askStillOurs(id){
-    var at=Date.now();
+    var at=Date.now(), on=_nightRuns.map(function(r){ return ({ trivia:"Trivia is", musical:"Musical bingo is", raffle:"The raffle is" })[r] || ""; }).filter(Boolean)
+      .map(function(w){ return w+" running at this venue now. Keep playing here does not end it, but starting a new bingo game does."; })[0] || "";
     G._oursAsk=true; G._endWait=0; G._endAsked=0; endArmReset();
-    window.vpAsk("Is this device still running the bingo?\n\nThe game on this device may have been taken over by another device, or the night may have been closed. If another device is running the bingo now, tap Let go: nothing changes on the TV or the phones. If this is the device running it, tap Keep playing here.",
+    window.vpAsk("Is this device still running the bingo?\n\nThe game on this device may have been taken over by another device, or the night may have been closed. If another device is running the bingo now, tap Let go: nothing changes on the TV or the phones. If this is the device running it, tap Keep playing here."+(on ? "\n\n"+on : ""),
       { yes:"Let go", no:"Keep playing here", focusNo:true, id:"vpStillOurs" }).then(function(go){
       if(Date.now()-at<END_BOUNCE_MS){ askStillOurs(id); return; }   // it came up under a tap meant for something else
       G._oursAsk=false;
-      if(go && gameOpenHere() && oursAbout().id===id){ leaveDeadGame(); return; }
+      if(go){ if(gameOpenHere()) leaveDeadGame(); return; }   // whatever changed under the box, Let go never takes the night
       if(G.status==="running" && !G.won && G.drawId) G.oursKept=G.drawId;
       G.oursNight=G.sessionId;
-      if(G.status==="lobby") openServerSession(); else if(bingoCid()){ G.takeOwed=true; askNight(G.sessionId).then(saveGame); }   // the Worker is told this device has it
+      if(G.status==="lobby") openServerSession(true); else if(bingoCid()){ G.takeOwed=Date.now(); askNight(G.sessionId).then(saveGame); }   // the Worker is told this device has it
       oursNow(); saveGame(); renderConsole(); syncNextBtn();
       if(subscribed){ reassertToTv(); if(gameOpenHere()) send({ t:"rollcall" }); }   // asked and answered
     });
@@ -2429,7 +2431,7 @@
   function leaveDeadGame(){
     clearCallGuards();
     if(G.sessionId && window.VP && VP.forgetSession) VP.forgetSession(G.sessionId);   // or signing out here would close the live night
-    G.status="setup"; G.sessionId=null; G.joinCode=null; G.drawId=null; G.reportId=null; G.undo=null; G.halt=null; G.takeOwed=false;
+    G.status="setup"; G.sessionId=null; G.joinCode=null; G.drawId=null; G.reportId=null; G.undo=null; G.halt=null; G.takeOwed=0;
     G.claims=[]; G.claimIdx=-1; G.lastWins=[]; G.won=false; G.callerWin=null; G.draw=[]; G.idx=-1; G.called={};
     endArmReset();
     saveGame(); renderConsole(); syncNextBtn();
@@ -2548,7 +2550,7 @@
   }
   function restoreNightFields(s){
     if(s.sessionId) G.sessionId=s.sessionId;
-    G.oursNight=s.oursNight||null; G.takeOwed=!!s.takeOwed;
+    G.oursNight=s.oursNight||null; G.takeOwed=+s.takeOwed||0;
     if(s.joinCode) G.joinCode=s.joinCode;
     if(s.planCapAtStart!=null) G.planCapAtStart=s.planCapAtStart;
     if(typeof s.peak==="number") G.peak=s.peak;
@@ -3754,7 +3756,7 @@
   /* Which console is asking (29 Dec 2026): the last one to open the lobby or press Start holds the night. The draw's own retries
      (a late open) do not say it: only a tap takes a night. */
   function whoAmI(b, take){ var c=bingoCid(); if(c){ b.console_id=c; b.device=c; if(take) b.take=true; } return b; }
-  function openServerSession(){   // only ever after the host's own tap (Open lobby, Start, Keep playing here), so it takes the night
+  function openServerSession(keep){   // keep: a kept lobby, which never ends another game running tonight.  // only ever after the host's own tap (Open lobby, Start, Keep playing here), so it takes the night
     try{
       var v = __ctx && __ctx.venue; if(!v || !v.id) return;
       _takeAt=Date.now();   // until the Worker has it on the record, its answer about this night is the old one (ifStillOurs)
@@ -3771,7 +3773,7 @@
         sendState(); seatSoon();
         try{ VP.noteOpenSession(G.sessionId, v.id, "bingo", bingoCid()); }catch(e){}
         if(window.VP && VP.gameApiPost){
-          VP.gameApiPost("/session", whoAmI({ venue_id: v.id, caller: !!G.caller, format: "bingo", road: bingoRoad() }, true)).then(function(r){
+          VP.gameApiPost("/session", whoAmI({ venue_id: v.id, caller: !!G.caller, format: "bingo", road: bingoRoad(), keep: (keep===true) ? true : undefined }, true)).then(function(r){
             _takeAt=0; oursNow();
             if(r && /^(host_pub_not_on_plan|host_plan_not_running)$/.test(String(r.code||""))){ pubTermsSeen(r); return; }   // row 856: the host refused the pub's bingo
             if(r && (r.code==="pub_terms_first" || r.code==="pub_host_gone")){ pubTermsSeen(r); return; }

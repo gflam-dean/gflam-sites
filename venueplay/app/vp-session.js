@@ -778,12 +778,13 @@
     _devId = v; return v;
   }
   /* Resolves "mine", "other", "new_night", "closed", or "" when it cannot tell (an older Worker, no network, no answer in
-     3 s): "" is never a no. take: the host said "keep it here", which always wins. Never rejects. */
+     3 s): "" is never a no. take: the host said "keep it here", which always wins; tapped: when they said it, for a take that is
+     sent again later. saw(answer): the whole answer, for a console that says what else is running. Never rejects. */
   function nightHold(sessionId, o) {
     var d = consoleDevice(), q = o || {};
     if (!sessionId || !d) return Promise.resolve("");
-    return gameApiCall("/host/night", { session_id: sessionId, console_id: q.cid || d, device: d, format: q.format, take: q.take === true ? true : undefined }, 3000)
-      .then(function (r) { return (r && r.status === 200 && r.json && typeof r.json.hold === "string") ? r.json.hold : ""; }, function () { return ""; });
+    return gameApiCall("/host/night", { session_id: sessionId, console_id: q.cid || d, device: d, format: q.format, take: q.take === true ? true : undefined, tapped_ms: (q.take === true && q.tapped) ? Math.max(0, Date.now() - q.tapped) : undefined }, 3000)
+      .then(function (r) { if (!(r && r.status === 200 && r.json && typeof r.json.hold === "string")) return ""; if (q.saw) q.saw(r.json); return r.json.hold; }, function () { return ""; });
   }
   /* The /session body, with who is asking. take: the host tapped (Open lobby, Start); without it a console is only coming back
      after a reload, and never takes a night another device has opened since. */
@@ -793,9 +794,10 @@
     return body;
   }
   // What a close says about who is closing: nothing for a console that never named itself (the raffle, a record from before this).
-  function closeBody(id, fmt, cid) {
+  // tapped: when the host tapped End game or Close lobby (closeSession), so the Worker knows it from a sign-out or a late retry.
+  function closeBody(id, fmt, cid, tapped) {
     var o = { session_id: id }; if (fmt) o.format = fmt;
-    if (cid) { o.console_id = cid; o.device = consoleDevice(); }
+    if (cid) { o.console_id = cid; o.device = consoleDevice(); if (tapped) o.tapped_ms = Math.max(0, Date.now() - tapped); }
     return JSON.stringify(o);
   }
   // Called when a console opens a night. Idempotent per session id. cid: the console, as it told /session (optional).
@@ -857,7 +859,7 @@
         return fetch(GAME_API + "/session/close", {
           method: "POST", keepalive: true,
           headers: { "Content-Type": "application/json", "Authorization": "Bearer " + tok },
-          body: closeBody(rec.id, rec.format, rec.cid)   // format: which console is closing (games breaker 20 Dec): the Worker never ends another console's running game
+          body: closeBody(rec.id, rec.format, rec.cid, rec.closing ? rec.tapped : 0)   // format: which console is closing (games breaker 20 Dec): the Worker never ends another console's running game
         }).then(function (res) {
           // Any answer below 500 is final: closed, already closed, or refused. Only a network
           // failure or a server error is worth keeping, because only those can succeed later.
@@ -883,7 +885,7 @@
     delete _mine[id];
     var fmt = (typeof format === "string" && /^[a-z_]{3,20}$/.test(format)) ? format : null;   // the closing console's game, or none (as before)
     var list = readOpenSessions(), found = false, cid = "";
-    for (var i = 0; i < list.length; i++) { if (list[i].id === id) { list[i].closing = true; found = true; cid = list[i].cid || ""; if (fmt) list[i].format = fmt; } }
+    for (var i = 0; i < list.length; i++) { if (list[i].id === id) { list[i].closing = true; list[i].tapped = Date.now(); found = true; cid = list[i].cid || ""; if (fmt) list[i].format = fmt; } }
     if (!found) list.push(fmt ? { id: id, venue: null, uid: currentUid(), closing: true, format: fmt } : { id: id, venue: null, uid: currentUid(), closing: true });
     writeOpenSessions(list);
     /* NOT WRITTEN DOWN, STILL SENT (games breaker review r2 S5, 20 Dec 2026). A store that throws on write, or a shared
@@ -903,7 +905,7 @@
       return fetch(GAME_API + "/session/close", {
         method: "POST", keepalive: true,
         headers: { "Content-Type": "application/json", "Authorization": "Bearer " + tok },
-        body: closeBody(id, fmt, cid)
+        body: closeBody(id, fmt, cid, Date.now())
       }).then(function (res) { return (res && res.status < 500) ? 1 : 0; });
     }).catch(function () { return 0; });
   }

@@ -3448,7 +3448,7 @@
         /* Picked up on another device: stand down (/app/vp-pickup.js). Asks only while a quiz is on. */
         if(window.VP_PICKUP) VP_PICKUP.arm({ post:apiPost, venueId:G.venueId, format:"trivia",
           sessionId:function(){ return (G.gameId && G.status!=="setup" && G.status!=="ended") ? G.sessionId : ""; },
-          nightId:function(){ return (!DEMO && (G.status==="lobby" || G.status==="ended")) ? G.sessionId : ""; },
+          nightId:function(){ return (!DEMO && G.status!=="setup") ? G.sessionId : ""; },
           cid:function(){ return G.consoleId; },
           onEnded:function(w){ hostError(w, true); },   // the venue ended it after no activity (Jobs row 850)
           onMoved:function(){ clearTick(); clearTrivia(); if(window.VP && VP.forgetSession) VP.forgetSession(G.sessionId); VP_PICKUP.standDownNotice("trivia"); } });

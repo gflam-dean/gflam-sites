@@ -2253,7 +2253,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
          celebration (celebrate(9000)) to finish, then release the room. */
       if(window.VPSetupUse && G.setupPrefs) VPSetupUse.round(localStorage, G.venueId, "musical").next();   // that round's prize is won
       var _gidWon=G.gameId;
-      setTimeout(function(){ endGameNow(_gidWon); }, 9000);
+      setTimeout(function(){ if(G.gameId===_gidWon) nightGuard(function(){ endGameNow(_gidWon); }); }, 9000);
     }
   }
   /* fresh: a win just confirmed. After a reload the prize list has already moved on for this win, so it does not move again. */
@@ -3112,7 +3112,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
     var b=e.target && e.target.closest && e.target.closest("[data-carrypat]");
     if(b) carryOn(b.getAttribute("data-carrypat"));
   });
-  $("carryEnd").addEventListener("click", endGameNow);
+  $("carryEnd").addEventListener("click", function(){ nightGuard(endGameNow); });
   /* ONE TAP, ONE STEP (28 Dec 2026, INBOX 1417; the trivia console has had it since 27 Dec). Open lobby becomes Start game as soon
      as /session answers, so a quick double tap dealt the cards to an empty room; Confirm winner opens the carry-on box over the
      console, and the second tap carried on to the next pattern with the prize box untouched. /app/vp-tapguard.js swallows a second
