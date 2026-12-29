@@ -411,6 +411,8 @@ function newSubs() { return ST.created.length; }
   check('the card page closes within Stripe\'s 24 hours (and never after the old rate or the 90 days end)', Number(cs.form.expires_at) === Math.floor(at2(2026, 12, 4, 10, 0) / 1000) + 23 * 3600, cs.form.expires_at);
   check('a refused card is written down for HQ', DB.vp_admin_audit.some(function (x) { return x.action === 'venue_restart_card_refused' && x.detail.decline === 'insufficient_funds'; }));
   var venuesBefore = DB.vp_venues.length, sentBefore = sent.length;
+  /* The paid page's plan is at Stripe, as it always is by the time the message comes (review B4 reads it). */
+  ST.subs.sub_paid_page = { id: 'sub_paid_page', status: 'active', customer: F.cus, items: { data: [{ id: 'si_paid_page', price: { id: 'price_F_M' }, quantity: 20 }] } };
   var ev = { id: 'evt_restart_1', type: 'checkout.session.completed', data: { object: { id: cs.id, client_reference_id: F.fid, customer: F.cus, subscription: 'sub_paid_page',
     metadata: { vp_restart: '1', venue_id: F.vid, row_id: F.fid } } } };
   await withClock(at2(2026, 12, 4, 10, 5), function () { return vpaHandleStripeEvent(ENV, ev); });
@@ -605,6 +607,7 @@ function newSubs() { return ST.created.length; }
   check('a free account that never had Stripe: the card page, at the standard rate, by their email, marked with the deal for the webhook',
     rfq.body.mode === 'card' && rfq.body.rate === 3 && rf2.body.mode === 'card' && csf.form['line_items[0][price]'] === 'price_S_M' && !csf.form.customer &&
     csf.form.customer_email === RF.f().contact_email && csf.form['metadata[vp_restart_deal]'] === 'a free account', [rfq.body, csf.form]);
+  ST.subs.sub_comp_paid = { id: 'sub_comp_paid', status: 'active', customer: 'cus_new_comp', items: { data: [{ id: 'si_comp_paid', price: { id: 'price_S_M' }, quantity: 20 }] } };
   await withClock(at2(2026, 12, 4, 10, 10), function () { return vpaHandleStripeEvent(ENV, { id: 'evt_comp', type: 'checkout.session.completed', data: { object: { id: csf.id, client_reference_id: RF.fid,
     customer: 'cus_new_comp', subscription: 'sub_comp_paid', metadata: { vp_restart: '1', venue_id: RF.vid, row_id: RF.fid, vp_restart_deal: 'a free account' } } } }); });
   check('paid: back on, the account now has its Stripe customer and subscription and is no longer comp, and support@ is told once',
@@ -1253,9 +1256,9 @@ function newSubs() { return ST.created.length; }
   check('S2: the same for the bill from before: refused, topped up, then paid once and back on', u2a.status === 402 && u2b.status === 200 && ST.charges.length === 1 && newSubs() === 1, [u2a.body, u2b.body, ST.charges]);
   /* THE REVIEW'S BLOCKERS, B1 to B5 (builds/review-selfrestart-29dec.md; its probes R1 to R8 as checks). */
   var twoOff = function (n, pl) { return paidLeft({ name: n, reason: 'ended', others: [{ name: 'Second Pub', players: pl || 30, status: 'suspended', reason: 'ended' }] }); };
-  var patchFails = async function (re, fn) { var pre = globalThis.fetch, c = 1; globalThis.fetch = function (u, o) { if (o && o.method === 'PATCH' && re.test(String(u)) && c) { c = 0; return RS(503, 'blip'); } return pre(u, o); };
+  var patchFails = async function (re, fn) { var pre = globalThis.fetch, c = 1; globalThis.fetch = function (u, o) { if (o && o.method === 'PATCH' && re.test(String(u) + ' ' + String(o.body || '')) && c) { c = 0; return RS(503, 'blip'); } return pre(u, o); };
     try { return await fn(); } finally { globalThis.fetch = pre; } };
-  var SWITCH_ON = /vp_venues\?id=eq\.[^&]*&status=eq\.suspended/;
+  var SWITCH_ON = /vp_venues\?id=eq\.[^&]*&status=eq\.suspended .*"status":"active"/;   // the venue's own switch-on write
   var subj12 = function () { return sent.map(function (m) { return m.subject; }); };
   var pageFor = function (A, B, id) { ST.invoices.push({ id: 'in_' + id, customer: A.cus, subscription: id, status: 'paid', amount_paid: 7500, amount_remaining: 0, currency: 'aud', payment_intent: 'pi_' + id });
     ST.subs[id] = { id: id, status: 'active', customer: A.cus, created: Math.floor(T12 / 1000) + 60, latest_invoice: 'in_' + id, metadata: { vp_restart: '1', venue_id: B.id }, items: { data: [{ id: 'si_' + id, price: { id: 'price_F_M' }, quantity: B.max_players }] }, current_period_start: Math.floor(T12 / 1000), current_period_end: Math.floor(T12 / 1000) + 31 * 86400 };
@@ -1288,7 +1291,7 @@ function newSubs() { return ST.created.length; }
   var Y12 = twoOff('Moved Under Us Pub'), YB = Y12.others[0], preY = globalThis.fetch, doneY = false;
   globalThis.fetch = async function (u, o) { if (!doneY && o && o.method === 'PATCH' && /venueplay_founding/.test(String(u))) { doneY = true; Y12.f().stripe_subscription_id = 'sub_pageY'; ST.subs.sub_pageY = { id: 'sub_pageY', status: 'active', customer: Y12.cus, metadata: { vp_restart: '1', venue_id: YB.id }, items: { data: [] } }; } return preY(u, o); };
   sent.length = 0; var y1 = await restartAt(Y12, T12); globalThis.fetch = preY;
-  check('B1: another plan reaches the account first: ours is not written over it, and HQ is told', y1.status === 409 && Y12.f().stripe_subscription_id === 'sub_pageY' && Y12.v.status === 'suspended' && sent.some(function (m) { return /Two come-back plans/.test(m.subject || '') && /sub_new_1/.test(m.html || ''); }), [y1.status, y1.body, Y12.f().stripe_subscription_id, subj12()]);
+  check('B1: another plan reaches the account first: ours is not written over it, and HQ is told', y1.status === 409 && Y12.f().stripe_subscription_id === 'sub_pageY' && Y12.v.status === 'suspended' && Y12.v.cancel_at_period_end === true && sent.some(function (m) { return /Two come-back plans/.test(m.subject || '') && /sub_new_1/.test(m.html || ''); }), [y1.status, y1.body, Y12.f().stripe_subscription_id, subj12()]);
   /* switch off: the webhook asks Stripe nothing new */
   var Z12 = paidLeft({ name: 'Switch Off Page Hotel', off: true }); stripeCalls.length = 0;
   ST.subs.sub_z = { id: 'sub_z', status: 'active', customer: Z12.cus, metadata: {}, items: { data: [] } };
@@ -1307,6 +1310,27 @@ function newSubs() { return ST.created.length; }
   var J12 = await halfDone({ name: 'Joined Meanwhile Hotel', others: [{ name: 'Quick Pub', players: 20, status: 'suspended', reason: 'ended' }] });
   var j1 = await restartAt(J12, T12 + 60000, null, J12.others[0].id), j2 = await restartAt(J12, T12 + 120000);
   check('B3: another pub with the same player count joined while it was half done: both on, 40 billed, one plan', j1.body.kind === 'group' && j2.status === 200 && J12.v.status === 'active' && J12.others[0].status === 'active' && newSubs() === 1 && ST.subs.sub_new_1.items.data[0].quantity === 40 && (await vpbAccountTotal(ENV, J12.fid)) === 40, [j1.body, j2.body, ST.subs.sub_new_1.items.data[0].quantity]);
+  /* R6: the other pub was switched off by HQ with no closed date, so the account does not read as "left". Stripe's "paid" message lands
+     just before each write in turn, on a tap and on a paid card page. */
+  var qty4 = [], zero4 = [];
+  for (var vi = 0; vi < 2; vi++) for (var wj = 1; wj <= 8; wj++) {
+    var K12 = paidLeft({ name: 'HQ Off Sibling Pub', others: [{ name: 'HQ Off', players: 30, status: 'suspended', reason: 'manual' }] }); K12.others[0].closed_at = null;
+    var sesK = null, subK = 'sub_new_1'; if (vi) { subK = 'sub_pageK'; sesK = pageFor(K12, K12.v, subK); }
+    var preK = globalThis.fetch, kn = 0;
+    globalThis.fetch = async function (u, o) { if (o && o.method === 'PATCH' && /\/rest\/v1\//.test(String(u)) && ++kn === wj) await vpbApplyPendingOnInvoice(ENV, { id: 'in_f', subscription: subK, customer: K12.cus, amount_paid: 5000, billing_reason: 'subscription_create' }); return preK(u, o); };
+    ST.posts.length = 0;
+    if (vi) await withClock(T12, function () { return vpbRestartFromCheckout(ENV, sesK); }); else await restartAt(K12, T12);
+    globalThis.fetch = preK; qty4.push([K12.v.status, ST.subs[subK].items.data[0].quantity]);
+    zero4.push(ST.posts.some(function (p) { return /^subscription_items\//.test(p.path) && p.form.quantity === '0'; }));
+  }
+  check('B4: the "paid" message landing before any write, tap or card page: 20 players on the plan every time', qty4.every(function (q) { return q[0] === 'active' && q[1] === 20; }), qty4);
+  check('B4: and the plan is never set to 0, not even for a moment', zero4.every(function (z) { return !z; }), zero4);
+  var N12 = paidLeft({ name: 'Wrong Count Page Hotel' }), sesN = pageFor(N12, N12.v, 'sub_pageN'); ST.subs.sub_pageN.items.data[0].quantity = 0;
+  await withClock(T12, function () { return vpbRestartFromCheckout(ENV, sesN); });
+  check('B4: a new plan whose count is wrong once the venue is on is put right there and then', ST.subs.sub_pageN.items.data[0].quantity === 20 && N12.v.status === 'active', ST.subs.sub_pageN.items.data[0].quantity);
+  var N13 = paidLeft({ name: 'Unread Plan Page Hotel' }), sesN3 = pageFor(N13, N13.v, 'sub_pageN3'); ST.subs.sub_pageN3.items = { data: [] }; sent.length = 0;
+  await withClock(T12, function () { return vpbRestartFromCheckout(ENV, sesN3); });
+  check('B4: a paid card page whose plan cannot be read: on, and HQ is told to check it', N13.v.status === 'active' && sent.some(function (m) { return /plan not set right/.test(m.subject || ''); }), subj12());
   /* review: next */
 
   if (badCount()) throw new Error('self-serve restart: ' + badCount() + ' of ' + ran + ' failed');

@@ -26142,11 +26142,18 @@ async function vpbRestartSwitchOn(env, foundingId, venueId, kind, subId, custome
     await vpaPatch(env, 'vp_venues', 'founding_id=eq.' + encodeURIComponent(foundingId) + '&id=neq.' + encodeURIComponent(venueId)
       + '&status=eq.suspended&cancel_at_period_end=is.false', { cancel_at_period_end: true });
   }
+  /* THIS PUB COUNTS BEFORE THE ACCOUNT MOVES (review B4, 29 Dec 2026): its own "do not bill" mark from when it left goes first, or the "paid"
+     message landing between the writes below reads nobody to bill and sets the plan to 0 players. */
+  if (subId && from !== undefined) await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&status=eq.suspended', { cancel_at_period_end: false });
   const cond = (subId && from !== undefined) ? 'or=(stripe_subscription_id.' + (from ? 'eq.' + encodeURIComponent(vpaOrValue(from)) : 'is.null') + ',stripe_subscription_id.eq.' + encodeURIComponent(vpaOrValue(subId)) + ')' : undefined;
   if (subId) await sbUpdate(env, foundingId, Object.assign({ stripe_subscription_id: subId, status: 'card_on_file' }, customerId ? { stripe_customer_id: customerId } : {}), cond);
   if (cond) {
     const now = await vpaSelect(env, 'venueplay_founding', 'id=eq.' + encodeURIComponent(foundingId) + '&select=id,stripe_subscription_id&limit=1', true);
-    if (!now || !now[0] || now[0].stripe_subscription_id !== subId) throw Object.assign(new Error('the account is on another plan'), { moved: true });
+    if (!now || !now[0] || now[0].stripe_subscription_id !== subId) {
+      /* The account is on another pub's plan and this one is still off: its mark goes back, so that plan never bills it. */
+      await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&status=eq.suspended', { cancel_at_period_end: true });
+      throw Object.assign(new Error('the account is on another plan'), { moved: true });
+    }
   }
   await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&status=eq.suspended',
     { status: 'active', suspended_reason: null, closed_at: null, cancel_at_period_end: false, pending_players: null });
@@ -26375,12 +26382,13 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
     /* The card the page named pays from now on (best effort), the plan is not set to end, and the player count is today's. */
     const held = sub.default_payment_method && (sub.default_payment_method.id || sub.default_payment_method);
     if (p.card && held && held !== p.card.id) await vpbStripePost(env, 'subscriptions/' + encodeURIComponent(sub.id), { default_payment_method: p.card.id }).catch(() => {});
-    const wrong = await vpbRestartPlanRight(env, o.account.id, sub.id);
-    if (wrong) await vpbRestartPlanAlert(env, p.venue, o.account, p.clockMs, 'Come-back plan not set right', (p.venue.name || 'A venue') + ' is back on, but its plan (' + sub.id + ') could not be checked or put right in Stripe ('
-      + wrong + '). Check it is not set to end, and that its player count matches the venues that are on.');
     if (p.extra_plans && p.extra_plans.length) await vpbRestartPlanAlert(env, p.venue, o.account, p.clockMs, 'Two come-back plans running', (p.venue.name || 'A venue') + ' is back on with plan ' + sub.id
       + ', but Stripe also has ' + p.extra_plans.join(', ') + ' running for this account. Cancel and refund the extra in Stripe.');
   }
+  /* EVERY come-back, a new plan too (review B4). */
+  const wrong = await vpbRestartPlanRight(env, o.account.id, sub.id);
+  if (wrong) await vpbRestartPlanAlert(env, p.venue, o.account, p.clockMs, 'Come-back plan not set right', (p.venue.name || 'A venue') + ' is back on, but its plan (' + sub.id + ') could not be checked or put right in Stripe ('
+    + wrong + '). Check it is not set to end, and that its player count matches the venues that are on.');
   if (oldBillPaid) await vpbOldBillNotice(env, o, p, 'They paid it all (' + vpbRestartMoney(oldBillPaid) + ') on their saved card and are back on, on a new subscription (' + sub.id + ').');
   await audit('venue_restarted', { subscription: sub.id, price: p.price_id, offer: p.offer, charged_cents: p.today_cents, deal: p.deal || null,
     kept_previous: !!p.kept_previous, coupon: p.coupon || null, old_bill_paid_cents: oldBillPaid || 0, plan_was_running: !!p.running });
@@ -26711,6 +26719,11 @@ async function vpbRestartFromCheckout(env, s) {
   /* Paid-twice days are only for a pub that was on (the old plan set to end was another's otherwise): as before. */
   if (keptEnding && !keptEnding.wasOn) keptEnding = null;
   await vpbRestartSwitchOn(env, foundingId, venueId, 'new_sub', subId, s.customer || null, restartOn ? (f.stripe_subscription_id || null) : undefined);   // moved: thrown, so Stripe sends it again and it is judged above
+  if (restartOn) {   // the new plan agrees with the pubs that are on (review B4)
+    const wrong = await vpbRestartPlanRight(env, foundingId, subId);
+    if (wrong) await vpbRestartPlanAlert(env, v, f, NaN, 'Come-back plan not set right (' + subId + ')', (v.name || 'A venue') + ' is back on, but its plan (' + subId + ') could not be checked or put right in Stripe ('
+      + wrong + '). Check it is not set to end, and that its player count matches the venues that are on.');
+  }
   /* A saved-card tap whose answer was lost, then this page paid (row 685 M1): two plans. Only told: nothing is stopped by guess. */
   const others = (restartOn && s.customer) ? ((await vpbRestartPlansFor(env, s.customer, null)) || []).filter((x) => x.id !== subId) : [];
   if (others.length) await vpbRestartPlanAlert(env, v, f, NaN, 'Two come-back plans running (' + subId + ')', (v.name || 'A venue') + ' is back on with plan ' + subId + ', but Stripe also has '
