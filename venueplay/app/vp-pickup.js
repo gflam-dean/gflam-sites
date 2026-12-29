@@ -241,6 +241,31 @@
     });
   }
 
+  /* OPEN LOBBY (AND START) ON A NIGHT THIS TABLET STILL REMEMBERS (29 Dec 2026). A tablet between rounds keeps its night, so it was
+     never asked what a fresh one is (VP.confirmTakeover) and its Open lobby ended the bingo another device was calling. Resolves ""
+     (nobody else, or nobody can say in 3 seconds: go on), "yes" or "no". starting: the words for this game. */
+  var opening = null;   // a second tap gets the first one's answer, never a second box
+  function openHere(sessionId, cid, format, starting){
+    if (!opening) opening = openHereOnce(sessionId, cid, format, starting).then(function(w){ opening = null; return w; });
+    return opening;
+  }
+  function openHereOnce(sessionId, cid, format, starting){
+    if (!(root.VP && root.VP.nightHold && root.VP.askOnPage)) return Promise.resolve("");
+    var by = "", on = [];
+    return root.VP.nightHold(sessionId, { cid: cid, format: format, ask: true, saw: function(j){ by = j.by; on = Array.isArray(j.on) ? j.on : []; } }).then(function(h){
+      if (h !== "other" && h !== "new_night" && !on.length) return "";
+      var N = { trivia: "trivia", musical: "musical bingo", bingo: "bingo", raffle: "the raffle" }, many = on.length > 1;
+      var what = on.map(function(r){ return N[r] || "a game"; }).join(" and ") || N[by] || "a game";
+      what = what.charAt(0).toUpperCase() + what.slice(1);
+      var w = on.length
+        ? [what + (many ? " are" : " is") + " still on at this venue. End " + (many ? "them" : "it") + " and open " + starting + " here?",
+           "It may be running on another device. Opening " + starting + " here takes the TV and every phone, and ends " + (many ? "those games" : "that game") + ".", "End " + (many ? "them" : "it") + " and open " + starting]
+        : [what + " is open on another device. Open " + starting + " here?",
+           "Opening " + starting + " here takes the TV and every phone away from that device, and ends any game it is running.", "Open " + starting + " here"];
+      return root.VP.askOnPage(w[0], w[1], w[2], "Leave it on").then(function(yes){ return yes ? "yes" : "no"; });
+    }).catch(function(){ return ""; });
+  }
+
   function heard(cid){
     if (!W || down || !cid) return;
     if (W.cid && cid === W.cid()) return;
@@ -266,7 +291,7 @@
 
   root.VP_PICKUP = {
     newId: newId, find: find, endedWords: endedWords, decide: decide, ask: ask, take: take, words: words, keepAsking: keepAsking, RETRY_MS: RETRY_MS,
-    arm: arm, check: check, guard: guard, lobbyBack: lobbyBack, heard: heard, standDownNotice: standDownNotice,
+    arm: arm, check: check, guard: guard, lobbyBack: lobbyBack, openHere: openHere, heard: heard, standDownNotice: standDownNotice,
     isDown: function(){ return down; }
   };
 })(typeof window !== "undefined" ? window : this);

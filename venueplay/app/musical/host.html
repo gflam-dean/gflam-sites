@@ -1861,25 +1861,34 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
   // Idempotent open: reuse the live session if one already exists (host reload / re-pair).
   /* WHO HOLDS THE NIGHT (29 Dec 2026, vp-pickup.js): the console that last opened the lobby. back: this lobby is only coming back after a reload. */
   function sayWho(b, take){ return (window.VP && VP.nightSay) ? VP.nightSay(b, G.consoleId, take) : b; }
-  function openSession(back){
+  /* sure: the host has been asked about this night already (openHere below, or vp-pickup.js lobbyBack); "yes" is their go-ahead to take it. */
+  function openSession(back, sure){
     if(!G.venueId){ return Promise.reject(new Error("no venue linked to this login")); }
     if(G.sessionId && G.joinCode){
+      /* Another device may have this night now, or another game be on in it: asked before anything is sent (29 Dec 2026). */
+      if(!back && !sure && window.VP_PICKUP && VP_PICKUP.openHere){
+        return VP_PICKUP.openHere(G.sessionId, G.consoleId, "musical_bingo", "musical bingo").then(function(w){
+          if(w==="no"){ var no=new Error("Left as it is. Nothing changed on the TV or the phones."); no.takeoverDeclined=true; throw no; }
+          return openSession(false, w||"free");
+        });
+      }
       /* This night is already ours, but the server may have been told it is something else since
          (a bingo lobby on another tablet). Say "musical" again, or /join/info answers bingo and phones
          off the QR sit on the bingo page through this whole lobby (break test, 14 Oct 2026). The
          server reuses this same session; nothing waits on it. */
-      apiPost("/session",sayWho({ venue_id:G.venueId, format:"musical", road:((typeof VPRoom!=="undefined" && VPRoom.roadFor) ? VPRoom.roadFor(VP_GAME_API, G.slug, "musical") : "supabase") }, !back)).then(function(r){
+      var sent=apiPost("/session",sayWho({ venue_id:G.venueId, format:"musical", road:((typeof VPRoom!=="undefined" && VPRoom.roadFor) ? VPRoom.roadFor(VP_GAME_API, G.slug, "musical") : "supabase") }, !back)).then(function(r){
         if(r && r.session_id){ G.noPlayerLimit = (r.no_player_limit === true); try{ renderJoinCounts(); }catch(e){} }   // no limit, said again after a reload
         /* The server may have closed the night this console remembers (a Close lobby that landed late) and
            opened a fresh one on the same code. Adopt it, or this console runs a night phones cannot join. */
-        if(r && r.session_id && r.session_id!==G.sessionId && !G.gameId){   // never swapped under a round that is running
+        if(r && r.session_id && r.session_id!==G.sessionId && (sure==="yes" || !G.gameId)){   // never swapped under a round that is running, unless the host has just said to take the new night
           G.sessionId=r.session_id; G.joinCode=r.join_code||G.joinCode;
           try{ VP.noteOpenSession(G.sessionId, G.venueId, null, G.consoleId); }catch(e){}
           try{ send({ t:"session", session_id:G.sessionId, join_code:G.joinCode }); }catch(e){}
         }
-      }).catch(function(){});
+      }).catch(function(e){ if(sure==="yes" && e && e.status>=400 && e.status<500) throw e; });   // the venue refused the take: the host is told, no lobby on this tablet alone
       try{ VP.noteOpenSession(G.sessionId, G.venueId, null, G.consoleId); }catch(e){}   // still ours: stamp it so another tab's sign-out does not close it (vp-session.js)
-      return Promise.resolve({ session_id:G.sessionId, join_code:G.joinCode });
+      function same(){ return { session_id:G.sessionId, join_code:G.joinCode }; }
+      return sure==="yes" ? sent.then(same) : Promise.resolve(same());   // a take is waited for: the other game is over, and the night is the open one
     }
     var _slug=(G.venue && G.venue.slug) || "";
     var _ask=(window.VP && VP.confirmTakeover) ? VP.confirmTakeover(_slug) : Promise.resolve(true);
@@ -1938,7 +1947,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
       try{ VP.noteOpenSession(G.sessionId, G.venueId, null, G.consoleId); }catch(e){}
       openGameChannel(G.joinCode);                          // the players' channel; on subscribe it rolls call and the phones answer
       G.status="lobby";
-      openSession(w!=="take");                              // says "musical" again; the server reuses this night (or hands back the one it rolled)
+      openSession(w!=="take", "asked");                              // says "musical" again; the server reuses this night (or hands back the one it rolled)
       bcast({ t:"mode", mode:"musical" });
       sendState();
       saveLobby();

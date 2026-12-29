@@ -779,14 +779,15 @@
   }
   /* Resolves "mine", "other", "new_night", "closed", or "" when it cannot tell (an older Worker, no network, no answer in
      3 s): "" is never a no. take: the host said "keep it here", which always wins; tapped: when they said it, for a take that is
-     sent again later. saw(answer): the whole answer, for a console that says what else is running. Never rejects. */
+     sent again later. saw(answer): the whole answer, for a console that says what else is running. ask: what would opening a
+     lobby here end (on, in that answer). Never rejects. */
   function nightHold(sessionId, o) {
     var d = consoleDevice(), q = o || {};
     if (!sessionId || !d) return Promise.resolve("");
     /* THE 3 SECONDS COVER THE SIGN-IN TOKEN TOO (third review, 29 Dec 2026): gameApiCall's limit starts with the request, so a token
        read that never came back left Sign out, and End it here, waiting for ever. */
     var late = new Promise(function (ok) { setTimeout(function () { ok(""); }, 3000); });
-    return Promise.race([late, gameApiCall("/host/night", { session_id: sessionId, console_id: q.cid || d, device: d, format: q.format, take: q.take === true ? true : undefined, tapped_ms: (q.take === true && q.tapped) ? Math.max(0, Date.now() - q.tapped) : undefined }, 3000)
+    return Promise.race([late, gameApiCall("/host/night", { session_id: sessionId, console_id: q.cid || d, device: d, format: q.format, take: q.take === true ? true : undefined, ask: q.ask === true ? true : undefined, tapped_ms: (q.take === true && q.tapped) ? Math.max(0, Date.now() - q.tapped) : undefined }, 3000)
       .then(function (r) { if (!(r && r.status === 200 && r.json && typeof r.json.hold === "string")) return ""; if (q.saw) q.saw(r.json); return r.json.hold; }, function () { return ""; })]);
   }
   // The question before ending a night another device holds. by: the game that device has open, as the Worker names it.

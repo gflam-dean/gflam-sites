@@ -1798,12 +1798,17 @@ async function raffleOverRaffleRefusal(env, json, b, session) {
   } catch (e) { return null; }   // a failed read never stops a game
   return json({ error: RAFFLE_ON_WORDS, code: 'game_on', running: ['raffle'] }, 409);
 }
+/* The other games a start of this kind would end tonight. Two readers, one answer: the refusal below, and /host/night (ask). */
+async function gamesAStartEnds(env, session, venueId, kind) {
+  let others = await otherGamesRunning(env, session.id, kind || 'raffle');
+  if (others.indexOf('bingo') >= 0 && await bingoFinishedOnRecord(env, venueId || session.venue_id, session.id)) others = others.filter((r) => r !== 'bingo');
+  return others;
+}
 async function raffleGameOnRefusal(env, json, b, session, venueId, kind) {
   const starting = kind === 'trivia' ? 'trivia' : kind === 'musical' ? 'musical bingo' : '';
   if (b.end_game === true || isDemoSession(session)) return null;
   if (starting && b.ask_first !== true) return null;
-  let others = await otherGamesRunning(env, session.id, kind || 'raffle');
-  if (others.indexOf('bingo') >= 0 && await bingoFinishedOnRecord(env, venueId || session.venue_id, session.id)) others = others.filter((r) => r !== 'bingo');
+  const others = await gamesAStartEnds(env, session, venueId, kind);
   if (!others.length) return null;
   return json({ error: gameOnWords(others, starting || undefined), code: 'game_on', running: others }, 409);
 }
@@ -14398,7 +14403,8 @@ async function noteNightHolder(env, sessionId, b) {
  *   closed     this night is closed and nothing else is on
  *   ''         nobody is on the record: carry on as before
  * With other or new_night, running names the other kinds of game on at the venue, so the console can say so before it asks.
- * With other, by is the game the holder has open: bingo, trivia or musical.
+ * With other or new_night, by is the game the holder has open: bingo, trivia or musical.
+ * ask:true is a trivia or musical console about to open its lobby on a night it remembers: on names the games that would end.
  * take:true is "Keep playing here": the host's word always wins, so no host is ever locked out. With tapped_ms (a take said
  * again after no answer) it wins only over what was there when the host tapped (takenSince).
  * Auth: host JWT + staff at the session's venue.
@@ -14411,11 +14417,13 @@ async function handleHostNight(request, env, json) {
   assertUuid(sessionId, 'session_id');
   const session = await getSession(env, sessionId);
   const staff = await requireStaff(env, authUserId, session.venue_id, 'host');   // ENFORCED: staff at the session's venue
+  const ends = async (sid) => (b.ask === true && !isDemoSession(session)) ? { on: await gamesAStartEnds(env, { id: sid }, session.venue_id, gameRoot(lobbyFormat(b.format))) } : {};
   if (session.status === 'finished' || session.status === 'cancelled') {
     const live = await sbGet(env, 'vp_sessions', 'venue_id=eq.' + enc(session.venue_id) + '&status=in.(lobby,running,paused)&select=id&order=created_at.desc&limit=1');
     if (!live.length) return json({ hold: 'closed' });
-    if (nightHold(await nightHolders(env, live[0].id), id, dev) === 'mine') return json({ hold: 'mine' });
-    return json({ hold: 'new_night', running: await otherGamesRunning(env, live[0].id, b.format) });
+    const now = await nightHolders(env, live[0].id);
+    if (nightHold(now, id, dev) === 'mine') return json({ hold: 'mine', ...(await ends(live[0].id)) });
+    return json({ hold: 'new_night', by: nightBy(now), ...(await ends(live[0].id)), running: await otherGamesRunning(env, live[0].id, b.format) });
   }
   if (b.take === true && !takenSince(session.console_holders, tappedMs(b.tapped_ms))) {
     /* The host's game or lobby at a host-plan pub is taken back only by the host, their team there or HQ, as in /host/running/take. */
@@ -14424,7 +14432,7 @@ async function handleHostNight(request, env, json) {
     if (await noteNightHolder(env, sessionId, b)) return json({ hold: 'mine' });
   }
   const hold = nightHold(session.console_holders, id, dev);
-  return json(hold === 'other' ? { hold: hold, by: nightBy(session.console_holders), running: await otherGamesRunning(env, sessionId, b.format) } : { hold: hold });
+  return json(hold === 'other' ? { hold: hold, by: nightBy(session.console_holders), running: await otherGamesRunning(env, sessionId, b.format), ...(await ends(sessionId)) } : { hold: hold, ...(await ends(sessionId)) });
 }
 
 /* The newest running game of this format at this venue, in an open session. Shared by the two
