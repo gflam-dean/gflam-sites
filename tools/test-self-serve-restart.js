@@ -1294,6 +1294,15 @@ function newSubs() { return ST.created.length; }
   ST.subs.sub_z = { id: 'sub_z', status: 'active', customer: Z12.cus, metadata: {}, items: { data: [] } };
   await withClock(T12, function () { return vpbRestartFromCheckout(ENV, { id: 'cs_z', client_reference_id: Z12.fid, customer: Z12.cus, subscription: 'sub_z', metadata: { vp_restart: '1', venue_id: Z12.vid } }); });
   check('switch off: a paid come-back page switches on with no Stripe call at all, as before row 685', Z12.v.status === 'active' && stripeCalls.length === 0, stripeCalls.map(function (c) { return c.url; }));
+  /* R3 */
+  var halfDone = async function (o) { var X = paidLeft(o); await patchFails(SWITCH_ON, function () { return restartAt(X, T12); }); if (X.v.status !== 'suspended' || X.f().stripe_subscription_id !== 'sub_new_1') throw new Error('fixture: not half done'); return X; };
+  var E12 = await halfDone({ name: 'Ending Plan Hotel' }); ST.subs.sub_new_1.cancel_at_period_end = true;
+  var e12 = await restartAt(E12, T12 + 60000);
+  check('B2: its paid plan was set to end while it was off: back on, and the end date is taken off', e12.status === 200 && E12.v.status === 'active' && ST.subs.sub_new_1.cancel_at_period_end === false && ST.items.length === 0 && newSubs() === 1, [e12.body, ST.subs.sub_new_1.cancel_at_period_end]);
+  var E13 = await halfDone({ name: 'Ending Plan Outage Hotel' }), realE = stripeAnswer; ST.subs.sub_new_1.cancel_at_period_end = true; sent.length = 0;
+  stripeAnswer = function (m, p, f) { if (m === 'POST' && /^subscriptions\/|^subscription_items\//.test(p)) return [500, { error: { type: 'api_error', message: 'x' } }]; return realE(m, p, f); };
+  var e13 = await restartAt(E13, T12 + 60000); stripeAnswer = realE;
+  check('B2: Stripe will not take that change: on, and HQ is told to set it', e13.status === 200 && E13.v.status === 'active' && sent.some(function (m) { return /plan not set right/.test(m.subject || ''); }), [e13.body, subj12()]);
   /* review: next */
 
   if (badCount()) throw new Error('self-serve restart: ' + badCount() + ' of ' + ran + ' failed');

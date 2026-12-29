@@ -26116,6 +26116,19 @@ async function vpbRestartCheckout(env, o, p, nowMs) {
   return (s && !s.error && s.url) ? s.url : null;
 }
 
+/* THE PLAN AGREES WITH THE PUBS ONCE A COME-BACK IS ON (review B2, 29 Dec 2026): not set to end, and its player count right. Nothing is
+   sent to Stripe when it already is. -> null when right, else why not (HQ is told by the caller). Never on a total of 0: that call
+   would end the plan. */
+async function vpbRestartPlanRight(env, foundingId, subId, players) {
+  try {
+    const info = await vpbSubItem(env, subId);
+    if (!info || !info.itemId) return 'the plan could not be read';
+    if (Number(info.quantity) === players && info.sub.cancel_at_period_end !== true) return null;
+    if (!((await vpbAccountTotal(env, foundingId)) > 0)) return 'no players to bill were found';
+    const done = await vpaSyncAccountQuantity(env, foundingId, subId);
+    return (!done || done.syncFailed) ? String((done && done.syncFailed) || 'no answer').slice(0, 160) : null;
+  } catch (e) { return String((e && e.message) || e).slice(0, 160); }
+}
 /* Switch the venue back on. Filtered on status=suspended, so a second call changes nothing.
    from: the plan the account was on when we looked (null: none). Given, the new plan is written only over that one (or itself):
    another plan that got there first is never written over (review B1); that throws, with moved: true. */
@@ -26358,11 +26371,12 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
     return json({ error: 'Your plan has started, but we could not switch your games on just now. Please try again in a minute. You will not be charged again.' }, 502);
   }
   if (p.running) {
-    /* The card the page named pays from now on, and the player count is today's. Best effort: the next paid bill sets the count too. */
+    /* The card the page named pays from now on (best effort), the plan is not set to end, and the player count is today's. */
     const held = sub.default_payment_method && (sub.default_payment_method.id || sub.default_payment_method);
     if (p.card && held && held !== p.card.id) await vpbStripePost(env, 'subscriptions/' + encodeURIComponent(sub.id), { default_payment_method: p.card.id }).catch(() => {});
-    const it = sub.items && sub.items.data && sub.items.data[0];
-    if (it && Number(it.quantity) !== p.players) await vpaSyncAccountQuantity(env, o.account.id, sub.id).catch(() => {});
+    const wrong = await vpbRestartPlanRight(env, o.account.id, sub.id, p.players);
+    if (wrong) await vpbRestartPlanAlert(env, p.venue, o.account, p.clockMs, 'Come-back plan not set right', (p.venue.name || 'A venue') + ' is back on, but its plan (' + sub.id + ') could not be checked or put right in Stripe ('
+      + wrong + '). Check it is not set to end, and that its player count matches the venues that are on.');
     if (p.extra_plans && p.extra_plans.length) await vpbRestartPlanAlert(env, p.venue, o.account, p.clockMs, 'Two come-back plans running', (p.venue.name || 'A venue') + ' is back on with plan ' + sub.id
       + ', but Stripe also has ' + p.extra_plans.join(', ') + ' running for this account. Cancel and refund the extra in Stripe.');
   }
