@@ -98,6 +98,7 @@ function posts() { return BODIES.filter(function (b) { return b.p === '/session'
       await worker('/session/close', { session_id: night().id }, {}, 'host'); gone(z.B); await advance(2000); if (how) SLOW['/host/night'] = DEAD;
       q.openLobby(); await advance(5000); SLOW = {};
       check(N + 'the lobby is on the night that is open, so Start can start it' + how, q.asked === 0 && q.G.status === 'lobby' && q.G.sessionId === night().id && q.G.sessionId !== was && night().status !== 'finished' && liveNight() === 1, [q.asked, q.G.status, q.G.sessionId, was, night().status]);
+      if (how) { q = page(fmt, q.d, q); q.restore(); await advance(2000); check(N + '...and a reload comes back to that night', q.asked === 0 && q.G.status === 'lobby' && q.G.sessionId === night().id, [q.asked, q.G.status, q.G.sessionId]); }
       q.tapClose(); await advance(4000); check(N + '...and its Close lobby closes that one' + how, liveNight() === 0, liveNight());
     }
     z = await setQ(fmt, {}); q = z.Q; await worker('/session/close', { session_id: night().id }, {}, 'host'); w1 = worker; worker = function (p, b, h, w) { return p === '/session' ? Promise.resolve({ status: 503, body: { error: 'Something went wrong. Try again.' } }) : w1(p, b, h, w); };
