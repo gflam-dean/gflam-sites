@@ -43,7 +43,7 @@ function realNight(d) {
   var f = function (url, o) { return worker(String(url).replace(/^https?:\/\/[^\/]+/, ''), JSON.parse(o.body), {}, 'host').then(function (r) { return { status: r.status, ok: r.status < 300, json: function () { return Promise.resolve(r.body); } }; }); };
   return new Function('localStorage', 'getClient', 'fetch', 'gameApiCall', 'root', 'setInterval', 'clearInterval',
     'var GAME_API="https://game.test", OPEN_KEY="vpOpenSessions", LEGACY_KEY="vpOpenSession", _ctx=null, _mine={}, _stampIv=null, _devId="", HELD_FOR_MS=60000, STAMP_EVERY_MS=20000;' +
-    ['readOpenSessions', 'writeOpenSessions', 'currentUid', 'heldByAnotherPage', 'stampMine', 'consoleDevice', 'nightHold', 'noteOpenSession', 'closeOpenSessions', 'closeSession', 'closeNotStored', 'forgetSession'].map(lift1).join('\n') +
+    ['readOpenSessions', 'writeOpenSessions', 'currentUid', 'heldByAnotherPage', 'stampMine', 'consoleDevice', 'nightHold', 'closeBody', 'noteOpenSession', 'closeOpenSessions', 'closeSession', 'closeNotStored', 'forgetSession'].map(lift1).join('\n') +
     'return { consoleDevice:consoleDevice, nightHold:nightHold, noteOpenSession:noteOpenSession, closeOpenSessions:closeOpenSessions, closeSession:closeSession, forgetSession:forgetSession };')(
     ls, function () { return client; }, f, function () { return d.VP.gameApiCall.apply(null, arguments); }, { crypto: globalThis.crypto }, function () { return 0; }, function () {});
 }
@@ -116,6 +116,8 @@ async function endTwice(d) { d.h.tapEndGame(); await advance(1000); if (!d.q.len
     r = await setup(how); wake('one'); at = LOG.length; await r.one.night.closeOpenSessions(); await advance(500);
     check('signing out on device 1, never asked, leaves the night open', liveNight() === 1, liveNight());
     await goesOn('after the sign-out', r);
+    r = await setup(how); wake('one'); await advance(3000); at = LOG.length; (r.one.h.$('signoutBtn')._on.click || []).forEach(function (f) { f({}); }); await advance(4000);
+    check('the Sign out button on device 1 sends the room nothing, and asks', roomTalk('one', at).length === 0 && liveNight() === 1 && asked(r.one), [roomTalk('one', at), liveNight(), r.one.q.length]);
   }
   r = await setup('running', { awake: true }); await advance(35000);
   check('device 1 awake beside it: hears the new lobby and asks inside a minute, with no tap', asked(r.one) && r.two.q.length === 0, [r.one.q.length, r.two.q.length]);
@@ -163,6 +165,13 @@ async function endTwice(d) { d.h.tapEndGame(); await advance(1000); if (!d.q.len
   }
   r = await setup('running', { only: true, awake: true }); at = LOG.length; closeLobbyTap(r.one); await advance(500);
   check('Close lobby landing on a running game does nothing', r.one.h.G.status === 'running' && kinds('one', at).indexOf('idle') < 0, [r.one.h.G.status, kinds('one', at)]);
+  /* the lobby's own /session is slow: nobody else is here, and hearing a console meanwhile must not ask */
+  r = await setup('running'); await answer(r.one, true); gone(r.two); var slowTwo = r.two;
+  wake('two'); var w0 = worker; worker = function (p, b, h, w) { if (p === '/session' && w === 'host') return new Promise(function (ok) { fSetTimeout(function () { w0(p, b, h, w).then(ok); }, 9000); }); return w0(p, b, h, w); };
+  await reload(r.one); await answer(r.one, false); slowTwo.h.openLobby(); await advance(500); slowTwo.h.onMsg({ t: 'host_here' }); await advance(6000);
+  check('device 2 taps Open lobby again on slow wifi: not asked about the night it is just taking', slowTwo.q.length === 0, slowTwo.q.length);
+  worker = w0; await advance(6000);
+  check('...and it has it once the server answers', holder() === slowTwo.h.sb.VP.consoleDevice() && slowTwo.q.length === 0, [holder(), slowTwo.q.length]);
   r = await setup('won', { only: true, awake: true }); await r.one.night.closeOpenSessions(); await advance(300);
   check('signing out on the only device closes the night', liveNight() === 0, liveNight());
 

@@ -1570,7 +1570,9 @@
   /* "My email" (Dean, 5 Nov 2026, item 64): the backup email is theirs to change any time. Opens the same one-field screen, saved on their own login only. */
   $("myEmailBtn").addEventListener("click", function(){ if(window.VPAboutYou && VPAboutYou.openEmail && window.VP && VP.getClient) VPAboutYou.openEmail(__ctx, { client:VP.getClient(), edit:true, onDone:function(){} }); });
   $("firstRunBtn").addEventListener("click", function(){ if(window.VPFirstRun && window.VP && VP.getClient) VPFirstRun.open(__ctx, { client:VP.getClient(), VP:VP, onClose:function(){} }); });
-  $("signoutBtn").addEventListener("click", function(){
+  /* With bingo open here it asks first whether the night is still this device's (29 Dec 2026): signing out sends the room to the ads. */
+  $("signoutBtn").addEventListener("click", function(){ if(gameOpenHere()) ifStillOurs(signOutTap); else signOutTap(); });
+  function signOutTap(){
     var live=liveNightElsewhere();
     function signOutNow(){
     // endShift() is what closes the night, which is what bills any approved overage. This is the
@@ -1583,7 +1585,7 @@
     // Asked on the page (vp-ask.js), never with confirm(): a native dialog stops the console (19 Oct 2026).
     if(!live){ signOutNow(); return; }
     vpAsk("There is a "+live+" still running. Signing out ends it and puts the venue ads back on the TV.\n\nSign out anyway?").then(function(ok){ if(ok) signOutNow(); });
-  });
+  }
   /* NO SWITCHING VENUE WITH A GAME OPEN. The console kept the open game, its session, its draw and
      the old venue's channel across a switch, so venue A's game went up on venue B's TV and B's End
      game closed A's night (audit, 27 Sep 2026). End it first, then switch. */
@@ -2308,6 +2310,7 @@
           seenN:G.seenN||{},   // so a console reload does not reopen the door to a played-back message
           claims:G.claims, claimIdx:G.claimIdx, lastWins:G.lastWins, won:G.won,
           reportId:G.reportId,
+          oursNight:G.oursNight||null, takeOwed:!!G.takeOwed,   // the same answer for the night, and whether the Worker has yet to hear it
           oursKept:G.oursKept||null,   // "Keep playing here" was the answer for this draw (askStillOurs)
           drawId:G.drawId||null, drawMode:G.drawMode||"local",
           dealMode:G.dealMode||"server", dealWhy:G.dealWhy||"",   // a game dealt by this tablet in an outage stays that way
@@ -2353,12 +2356,16 @@
      TV and dealt every phone its old ticket; End game on it sent the room away and closed the night under the live game.
      So before this console speaks for a running game, or ends one, it asks whether that game's draw is still open:
      /host/bingo/deal with no hands deals nobody and only answers that (409 = finished). No answer in OURS_ASK_MS is never a no:
-     everything goes on as before (a room never waits on a server). A game with no draw on the server, and one finished here
-     (G.won: its draw is finished too, so the answer says nothing), are not asked about.
+     everything goes on as before (a room never waits on a server). The DRAW of a game with none on the server, and of one
+     finished here (G.won: its draw is finished too, so the answer says nothing), is not asked about.
      "FINISHED" IS NOT PROOF OF ANOTHER DEVICE (review 29 Dec 2026, MUST 1): a slow draw open landing after the page opened a
      second one, the 3 am sweep and a sign-out elsewhere all finish the draw of a game this device is still running. So nothing
-     is ever wiped on it: the host is asked (askStillOurs). */
-  var OURS_ASK_MS=3000, _oursOk={ id:"", at:0 }, _oursWait=null, _oursFor="";
+     is ever wiped on it: the host is asked (askStillOurs).
+     AND WHETHER THE NIGHT IS (29 Dec 2026, that review's point 2). A second device with only its LOBBY open has finished no draw, so
+     the answer above said "still open", and End game here closed the night under the new lobby. The Worker now keeps the console that
+     opened the lobby (VP.nightHold, /host/night), which also answers for a game already won here and for a lobby. The same rule:
+     no answer is never a no, nothing is wiped, the host is asked, and "Keep playing here" always wins (it tells the Worker). */
+  var OURS_ASK_MS=3000, _oursOk={ id:"", at:0 }, _oursWait=null, _oursFor="", _takeAt=0, TAKE_MS=20000;
   function askDraw(id){   // resolves "open", "finished" or "" (could not tell); never rejects, never later than OURS_ASK_MS
     return new Promise(function(done){
       if(!id || !(window.VP && VP.gameApiCall)){ done(""); return; }
@@ -2366,17 +2373,41 @@
       VP.gameApiCall("/host/bingo/deal", { draw_id:id, hands:[] }, OURS_ASK_MS).then(function(r){
         done(r && r.status===200 ? "open" : (r && r.status===409 ? "finished" : ""));
       }, function(){ done(""); });
-    }).then(function(v){ if(v!=="finished") _oursOk={ id:id, at:Date.now() }; return v; });
+    });
   }
+  function bingoCid(){ return (window.VP && VP.consoleDevice && VP.nightHold) ? VP.consoleDevice() : ""; }   // one tab a device holds the bingo night (vp-onetab.js), so the device is the console
+  function askNight(id){   // true: another device has the night. A "Keep playing here" the Worker has not answered yet (takeOwed) is said again with it
+    if(!id) return Promise.resolve(false);
+    return new Promise(function(done){
+      setTimeout(function(){ done(""); }, OURS_ASK_MS);
+      VP.nightHold(id, { format:"bingo", take:!!G.takeOwed }).then(done, function(){ done(""); });
+    }).then(function(h){
+      if(h && G.sessionId===id) G.takeOwed=false;
+      return h==="other" || (h==="new_night" && G.oursNight!==id);
+    });
+  }
+  /* What there is to ask about: this game's draw (not one finished here, nor one already kept) and the night. "" is nothing. */
+  function oursAbout(){
+    var d=(G.status==="running" && !G.won && G.drawId && G.oursKept!==G.drawId) ? G.drawId : "", n=(gameOpenHere() && G.sessionId && bingoCid()) ? G.sessionId : "";
+    return { draw:d, night:n, id:(d || n) ? d+"/"+n : "" };
+  }
+  function oursNow(){ _oursOk={ id:oursAbout().id, at:Date.now() }; }   // the server has just heard from this console: no need to ask
   /* fn runs at once when there is nothing to ask, or the last answer is under freshMs old (2 s if not given). */
   function ifStillOurs(fn, freshMs){
-    var id=G.drawId;
+    var a=oursAbout(), id=a.id;
     if(G._oursAsk) return;   // the host is being asked right now
-    if(G.status!=="running" || G.won || !id || G.oursKept===id || standingDown() || (_oursOk.id===id && Date.now()-_oursOk.at<(freshMs||2000))){ fn(); return; }
-    if(!_oursWait || _oursFor!==id){ _oursFor=id; _oursWait=askDraw(id).then(function(v){ _oursWait=null; return v; }); }
-    _oursWait.then(function(v){
-      if(G.status!=="running" || G._oursAsk) return;   // let go, ended, or already asking the host
-      if(v==="finished" && G.drawId===id && !G.won && window.vpAsk) askStillOurs(id); else fn();
+    if(!id || standingDown() || Date.now()-_takeAt<TAKE_MS || (_oursOk.id===id && Date.now()-_oursOk.at<(freshMs||2000))){ fn(); return; }
+    if(!_oursWait || _oursFor!==id){
+      _oursFor=id;
+      _oursWait=Promise.all([askDraw(a.draw), askNight(a.night)]).then(function(v){
+        if(_oursFor===id) _oursWait=null;
+        var gone=v[0]==="finished" || v[1]; if(!gone) _oursOk={ id:id, at:Date.now() };
+        return gone;
+      });
+    }
+    _oursWait.then(function(gone){
+      if(!gameOpenHere() || G._oursAsk) return;   // let go, ended, or already asking the host
+      if(gone && oursAbout().id===id && window.vpAsk) askStillOurs(id); else fn();
     });
   }
   /* Quiet until answered (standingDown), the save kept. "Keep playing here" stops the question for this game, reloads included. */
@@ -2387,15 +2418,18 @@
       { yes:"Let go", no:"Keep playing here", focusNo:true, id:"vpStillOurs" }).then(function(go){
       if(Date.now()-at<END_BOUNCE_MS){ askStillOurs(id); return; }   // it came up under a tap meant for something else
       G._oursAsk=false;
-      if(go && G.status==="running" && G.drawId===id && !G.won){ leaveDeadGame(); return; }
-      G.oursKept=id; saveGame(); renderConsole(); syncNextBtn();
+      if(go && gameOpenHere() && oursAbout().id===id){ leaveDeadGame(); return; }
+      if(G.status==="running" && !G.won && G.drawId) G.oursKept=G.drawId;
+      G.oursNight=G.sessionId;
+      if(G.status==="lobby") openServerSession(); else if(bingoCid()){ G.takeOwed=true; askNight(G.sessionId).then(saveGame); }   // the Worker is told this device has it
+      oursNow(); saveGame(); renderConsole(); syncNextBtn();
       if(subscribed){ reassertToTv(); if(gameOpenHere()) send({ t:"rollcall" }); }   // asked and answered
     });
   }
   function leaveDeadGame(){
     clearCallGuards();
     if(G.sessionId && window.VP && VP.forgetSession) VP.forgetSession(G.sessionId);   // or signing out here would close the live night
-    G.status="setup"; G.sessionId=null; G.joinCode=null; G.drawId=null; G.reportId=null; G.undo=null; G.halt=null;
+    G.status="setup"; G.sessionId=null; G.joinCode=null; G.drawId=null; G.reportId=null; G.undo=null; G.halt=null; G.takeOwed=false;
     G.claims=[]; G.claimIdx=-1; G.lastWins=[]; G.won=false; G.callerWin=null; G.draw=[]; G.idx=-1; G.called={};
     endArmReset();
     saveGame(); renderConsole(); syncNextBtn();
@@ -2430,9 +2464,14 @@
         if(window.VP_LOBBY){
           VP_LOBBY.live(VP_GAME_API, { sessionId:G.sessionId, joinCode:G.joinCode }).then(function(r){
             if(r!==null || G.status!=="lobby") return;            // open, could not tell, or the host has moved on
-            G.status="setup"; G.sessionId=""; G.joinCode=""; G.players={}; G.order=[];
-            try{ send({ t:"idle" }); }catch(e){}
-            saveGame(); renderConsole();
+            var gone=G.sessionId;
+            askNight(bingoCid() ? gone : "").then(function(theirs){   // another device's game is on: its TV is not sent to the ads (29 Dec 2026)
+              if(G.status!=="lobby" || G.sessionId!==gone || G._oursAsk) return;   // moved on, or the host is being asked (askStillOurs)
+              G.status="setup"; G.sessionId=""; G.joinCode=""; G.players={}; G.order=[];
+              if(!theirs){ try{ send({ t:"idle" }); }catch(e){} }
+              else if(window.VP && VP.forgetSession) VP.forgetSession(gone);
+              saveGame(); renderConsole();
+            });
           });
         }
         return true;
@@ -2509,6 +2548,7 @@
   }
   function restoreNightFields(s){
     if(s.sessionId) G.sessionId=s.sessionId;
+    G.oursNight=s.oursNight||null; G.takeOwed=!!s.takeOwed;
     if(s.joinCode) G.joinCode=s.joinCode;
     if(s.planCapAtStart!=null) G.planCapAtStart=s.planCapAtStart;
     if(typeof s.peak==="number") G.peak=s.peak;
@@ -2621,9 +2661,9 @@
     var v=__ctx && __ctx.venue;
     if(!v || !v.id || !(window.VP && VP.gameApiCall)){ G.drawMode="local"; G.drawRefused=true; return; }
     // caller:true opens the record as a physical draw (the Worker refuses to hand out a ball on it).
-    G.drawOpening=VP.gameApiCall("/host/bingo/draw", G.caller ? { venue_id:v.id, session_id:G.sessionId||null, caller:true } : { venue_id:v.id, session_id:G.sessionId||null }, DRAW_CALL_MS)
+    G.drawOpening=VP.gameApiCall("/host/bingo/draw", whoAmI(G.caller ? { venue_id:v.id, session_id:G.sessionId||null, caller:true } : { venue_id:v.id, session_id:G.sessionId||null }), DRAW_CALL_MS)
       .then(function(r){
-        if(r && r.status===200 && r.json && r.json.draw_id){ G.drawId=r.json.draw_id; _oursOk={ id:G.drawId, at:Date.now() }; saveGame(); (typeof showRoundPin==="function" && showRoundPin()); }
+        if(r && r.status===200 && r.json && r.json.draw_id){ G.drawId=r.json.draw_id; oursNow(); saveGame(); (typeof showRoundPin==="function" && showRoundPin()); }
         else if(pubTermsAnswer(r)){ pubTermsUndo(r.json); }   // the pub's tick first: back to the setup, never a halt (S3)
         else if(isRefusal(r)){ G.drawRefused=true; serverRefused(r, "draw"); }
         else goLocalDraw("draw open answered "+(r&&r.status));
@@ -3711,9 +3751,13 @@
     send({ t:"idle" });            // TV back to the ads
     sendState(); saveGame(); renderConsole(); syncNextBtn(); setCoach();
   }
-  function openServerSession(){
+  /* Which console is asking (29 Dec 2026): the last one to open the lobby or press Start holds the night. The draw's own retries
+     (a late open) do not say it: only a tap takes a night. */
+  function whoAmI(b, take){ var c=bingoCid(); if(c){ b.console_id=c; b.device=c; if(take) b.take=true; } return b; }
+  function openServerSession(){   // only ever after the host's own tap (Open lobby, Start, Keep playing here), so it takes the night
     try{
       var v = __ctx && __ctx.venue; if(!v || !v.id) return;
+      _takeAt=Date.now();   // until the Worker has it on the record, its answer about this night is the old one (ifStillOurs)
       // A reload in the lobby brings the session back with the saved game. Reuse it: opening a
       // second one would leave the first counting a room that had already moved on.
       /* AND SAY "BINGO" TO THE SERVER AGAIN (Dean's live play, 6 Nov 2026). This used to return here and
@@ -3725,9 +3769,10 @@
          A different session coming back (the old one was closed, or replaced) is adopted. */
       if(G.sessionId && G.joinCode){
         sendState(); seatSoon();
-        try{ VP.noteOpenSession(G.sessionId, v.id, "bingo"); }catch(e){}
+        try{ VP.noteOpenSession(G.sessionId, v.id, "bingo", bingoCid()); }catch(e){}
         if(window.VP && VP.gameApiPost){
-          VP.gameApiPost("/session", { venue_id: v.id, caller: !!G.caller, format: "bingo", road: bingoRoad() }).then(function(r){
+          VP.gameApiPost("/session", whoAmI({ venue_id: v.id, caller: !!G.caller, format: "bingo", road: bingoRoad() }, true)).then(function(r){
+            _takeAt=0; oursNow();
             if(r && /^(host_pub_not_on_plan|host_plan_not_running)$/.test(String(r.code||""))){ pubTermsSeen(r); return; }   // row 856: the host refused the pub's bingo
             if(r && (r.code==="pub_terms_first" || r.code==="pub_host_gone")){ pubTermsSeen(r); return; }
             if(r && r.code==="host_plan_running"){ pubTermsSeen(r); return; }   // the host's night is on: its words, Start holds (S2)
@@ -3737,7 +3782,7 @@
             pubTermsWait=null;   // a session came back: nothing waits for the tick
             if(r.session_id!==G.sessionId || (r.join_code && r.join_code!==G.joinCode)){
               G.sessionId=r.session_id; G.joinCode=r.join_code||G.joinCode; G.seatDown=false;
-              try{ VP.noteOpenSession(r.session_id, v.id, "bingo"); }catch(e){}
+              try{ VP.noteOpenSession(r.session_id, v.id, "bingo", bingoCid()); }catch(e){}
               sendState(); saveGame(); renderJoinCounts(); seatSoon();
             }
           }).catch(function(){});
@@ -3746,7 +3791,8 @@
       }
       if(!(window.VP && VP.gameApiPost)) return;
       // caller says whether tonight is real balls: the Worker then tells every phone to use its paper book.
-      VP.gameApiPost("/session", { venue_id: v.id, format: "bingo", caller: !!G.caller, road: bingoRoad() }).then(function(r){
+      VP.gameApiPost("/session", whoAmI({ venue_id: v.id, format: "bingo", caller: !!G.caller, road: bingoRoad() }, true)).then(function(r){
+        _takeAt=0;
         if(r && /^(host_pub_not_on_plan|host_plan_not_running)$/.test(String(r.code||""))){ pubTermsSeen(r); return; }   // row 856: the host refused the pub's bingo
         if(r && (r.code==="pub_terms_first" || r.code==="pub_host_gone")){ pubTermsSeen(r); return; }
         if(r && r.code==="host_plan_running"){   // the host's night is on (S2): back to the setup, Start tapped first too
@@ -3762,7 +3808,7 @@
         if(r.plan_cap != null) G.planCapAtStart = r.plan_cap;
         G.noPlayerLimit = (r.no_player_limit === true);   // comp, no card yet, free month or 100% off: never asked, never billed
         noteOverageRate(r);   // the Worker's $ per extra player, for the confirm screen
-        try{ VP.noteOpenSession(r.session_id, v.id, "bingo"); }catch(e){}   // so sign-out closes it and bills the night
+        try{ VP.noteOpenSession(r.session_id, v.id, "bingo", bingoCid()); }catch(e){}   // so sign-out closes it and bills the night
         sendState();     // the TV needs the join code: it is what the phones scan now
         saveGame();
         renderJoinCounts();   // a new session seats everyone afresh (14 Oct 2026)
@@ -3806,6 +3852,16 @@
         return n; })
       .catch(function(){ clearTimeout(timer); return null; })
       .then(function(n){ return billed.then(function(c){ return c!=null ? c : n; }); });
+  }
+  /* CLOSE LOBBY ASKS FIRST TOO (29 Dec 2026): on a device whose lobby another one took over it sent the room to the ads and closed
+     the night under the new lobby. One tap, one close, and never a game that started while it waited. */
+  function tapCloseLobby(){
+    var now=Date.now(), b=$("cancelLobbyBtn");
+    if(G._closeAt && now-G._closeAt<OURS_ASK_MS) return;
+    G._closeAt=now; if(b) b.textContent="Closing...";
+    function done(){ if(G._closeAt===now){ G._closeAt=0; if(b) b.textContent="Close lobby"; } }
+    setTimeout(done, OURS_ASK_MS+200);
+    ifStillOurs(function(){ done(); if(G.status==="lobby") cancelLobby(); });
   }
   function cancelLobby(){
     clearCallGuards();
@@ -4656,7 +4712,7 @@
     var gen=G.gen;
     var p=VP.gameApiCall("/host/bingo/draw", { venue_id:v.id, session_id:G.sessionId||null, caller:true }, DRAW_CALL_MS).then(function(r){
       if(gen!==G.gen) return;
-      if(r && r.status===200 && r.json && r.json.draw_id){ G.drawId=r.json.draw_id; _oursOk={ id:G.drawId, at:Date.now() }; saveGame(); (typeof showRoundPin==="function" && showRoundPin()); }
+      if(r && r.status===200 && r.json && r.json.draw_id){ G.drawId=r.json.draw_id; oursNow(); saveGame(); (typeof showRoundPin==="function" && showRoundPin()); }
       else if(pubTermsAnswer(r)){ pubTermsUndo(r.json); }
       else if(isRefusal(r)){ G.drawRefused=true; serverRefused(r, "draw"); }
     }, function(){});
@@ -5049,6 +5105,7 @@
     if(!m||!m.t) return;
     if(m.t==="tv_here"){ tvHere(m); return; }
     if(m.t==="ball"){ ifStillOurs(function(){}, 20000); return; }   // another console is calling numbers in this room: is this game still the one?
+    if(m.t==="host_here"){ ifStillOurs(function(){}, 20000); return; }   // another console has a lobby or a game open here (said every 30 s). Only the Worker's answer counts
     if(m.t==="join"){
       // Shape-check the id itself. randId() mints these, so anything else is not a real phone and
       // has no business becoming a DOM attribute or a localStorage key.
@@ -5529,7 +5586,7 @@
     var st=String((__ctx && __ctx.venue && __ctx.venue.au_state) || "").toUpperCase();
     return FREE_BINGO_RULES_STATES[st] ? { freeEntry:true } : { gameIsPaid:false };
   }
-  $("cancelLobbyBtn").addEventListener("click", cancelLobby);
+  $("cancelLobbyBtn").addEventListener("click", tapCloseLobby);
 
   // The same setting in two places, because the host needs it before the game AND during it.
   /* A HOST SETTING NEVER CHANGES BY ITSELF ACROSS A RELOAD (live test night, 1 Nov 2026: the box

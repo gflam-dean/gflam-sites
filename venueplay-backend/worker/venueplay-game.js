@@ -795,6 +795,7 @@ export default {
       /* Pick up a running quiz or musical game from ANY device (Dean, 20 Oct 2026). Staff only. */
       if (method === 'POST' && path === '/host/running')       return await handleHostRunning(request, env, json);
       if (method === 'POST' && path === '/host/running/take')  return await handleHostRunningTake(request, env, json);
+      if (method === 'POST' && path === '/host/night')         return await handleHostNight(request, env, json);   // which console holds this night (29 Dec 2026)
       if (method === 'POST' && path === '/host/game/pattern')  return await handleMusicPattern(request, env, json);
       if (method === 'POST' && path === '/host/trivia/set')                return await handleTriviaSet(request, env, json);
       if (method === 'POST' && path === '/host/trivia/set/delete')         return await handleTriviaSetDelete(request, env, json);
@@ -2002,7 +2003,10 @@ async function handleBingoDrawStartForVenue(request, env, json) {
     }
   }
   const again = { method: request.method, url: request.url, headers: request.headers, json: async function () { return b; } };
-  return await handleBingoDrawStart(again, env, json);
+  const out = await handleBingoDrawStart(again, env, json);
+  // Start is the host saying "this device": it holds the night from here (29 Dec 2026). The staff check was the handler's.
+  if (out && out.status === 200 && b.session_id && UUID_RE.test(String(b.session_id)) && consoleIdOf(b.console_id)) await noteNightHolder(env, String(b.session_id), { format: 'bingo', console_id: b.console_id, device: b.device });
+  return out;
 }
 
 /* THE TRY-IT DEMO (Dean, 5 Nov 2026; INBOX 82, 84b, 92c, 93; migration 172, vp_sessions.is_demo).
@@ -2125,6 +2129,12 @@ async function handleCreateSession(request, env, json) {
       'venue_id=eq.' + enc(venueId) + '&is_demo=is.true&opened_at=gt.' + enc(since) + '&select=id&limit=' + (DEMO_PER_DAY + 1));
     if (recent.length >= DEMO_PER_DAY) return json({ error: 'That is ' + DEMO_PER_DAY + ' demos today. Run a real game any time from your console.', code: 'demo_daily_limit' }, 429);
   }
+  /* A CONSOLE ONLY COMING BACK (a reload: console_id, no take) to a night another device has since taken is told so, and
+     changes nothing: not the format, not the games, not who holds it (nightHold, 29 Dec 2026). */
+  if (liveNow.length && !wantDemo && b.format && b.take !== true && consoleIdOf(b.console_id) &&
+      nightHold(await nightHolders(env, liveNow[0].id), consoleIdOf(b.console_id), consoleIdOf(b.device)) === 'other') {
+    return json({ session_id: liveNow[0].id, join_code: liveNow[0].join_code, tv_pairing_code: liveNow[0].tv_pairing_code, reused: true, hold: 'other' });
+  }
   if (liveNow.length) {
     /* Reusing a session is exactly the moment a venue can end up with two games
        believing they are on air. If the console told us which format it is
@@ -2152,6 +2162,7 @@ async function handleCreateSession(request, env, json) {
     if (b.format && lockWhy.owner && !isDemoSession(liveNow[0])) await vphNoteLobbyOwner(env, liveNow[0], b.format, staff, lockWhy);   // S4: the host's lobby is the host's (before the format, so the window is smaller)
     if (b.format) await noteLobbyFormat(env, liveNow[0].id, b.format);
     if (b.format) await noteLobbyOpened(env, liveNow[0].id, b.format);
+    if (b.format && !isDemoSession(liveNow[0])) await noteNightHolder(env, liveNow[0].id, b);
     if (callerAsked !== null) await noteCallerBingo(env, liveNow[0], callerAsked);
     const reusedNoLimit = (!isDemoSession(liveNow[0]) && Number(liveNow[0].plan_cap_at_start || 0) > 0) ? await venueNoPlayerLimit(env, venueId) : '';
     return json({ session_id: liveNow[0].id, join_code: liveNow[0].join_code, tv_pairing_code: liveNow[0].tv_pairing_code, plan_cap: (reusedNoLimit ? null : (liveNow[0].plan_cap_at_start != null ? liveNow[0].plan_cap_at_start : null)), reused: true,
@@ -2218,6 +2229,7 @@ async function handleCreateSession(request, env, json) {
   if (!session) return json({ error: 'Could not open the game. One may already be running for this venue. Reload the page and try again.' }, 409);
   if (b.format) await noteLobbyFormat(env, session.id, b.format);
   if (b.format) await noteLobbyOpened(env, session.id, b.format);
+  if (b.format && !wantDemo) await noteNightHolder(env, session.id, b);
   if (callerAsked !== null) await noteCallerBingo(env, session, callerAsked);
 
   if (wantDemo) return json({ session_id: session.id, join_code: session.join_code, tv_pairing_code: session.tv_pairing_code, plan_cap: (planCap != null ? planCap : null), extra_rate_dollars: OVERAGE_RATE_DOLLARS,
@@ -14319,6 +14331,78 @@ async function vphEndedByVenue(env, venueId, format, sessionId) {
   } catch (e) { return {}; }
 }
 
+/* WHICH CONSOLE HOLDS THE NIGHT (29 Dec 2026; the bingo device audit, point 2). vp_sessions.console_holders (migration 110)
+   kept one entry per format, written only when a RUNNING quiz or musical game was picked up. Opening a lobby wrote nothing, so
+   a device whose night another tablet had just taken over could still close it, or put its old game back on the TV. Now
+   /session writes the console that opened the lobby and /host/bingo/draw the one that started: { id, dev, at }. id is the
+   console page, dev the browser it runs in, so two pages on one tablet are never "another device". The newest entry of any
+   format holds the night. Read by /host/night, /session, /session/close and /host/running.
+   Every read or write that fails says nothing at all, and nothing said is exactly how it was before. */
+function consoleIdOf(v) { return (typeof v === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(v)) ? v : ''; }
+function nightHold(holders, id, dev) {   // 'mine', 'other', or '' when nobody is on the record
+  let top = null;
+  if (holders && typeof holders === 'object') for (const k of Object.keys(holders)) {
+    const h = holders[k];
+    if (h && h.id && (!top || (Date.parse(h.at) || 0) >= (Date.parse(top.at) || 0))) top = h;
+  }
+  if (!top) return '';
+  return (top.id === id || (dev && top.dev === dev)) ? 'mine' : 'other';
+}
+async function nightHolders(env, sessionId) {
+  try {
+    const r = await sbGet(env, 'vp_sessions', 'id=eq.' + enc(sessionId) + '&select=console_holders&limit=1');
+    return (r[0] && r[0].console_holders && typeof r[0].console_holders === 'object') ? r[0].console_holders : {};
+  } catch (e) { return null; }   // before migration 110, or the database is down: cannot tell
+}
+/* b: { format, console_id, device }. A page from before this names no console: its format's entry is taken OFF, or the page
+   running the night would be told it had been replaced by the one it replaced. The raffle has no entry and touches none. */
+async function noteNightHolder(env, sessionId, b) {
+  const fmt = lobbyFormat(b.format), id = consoleIdOf(b.console_id), dev = consoleIdOf(b.device);
+  if (fmt !== 'bingo90' && fmt !== 'trivia' && fmt !== 'musical_bingo') return false;
+  try {
+    const h = await nightHolders(env, sessionId);
+    if (!h || (!id && !h[fmt])) return false;
+    if (id) h[fmt] = Object.assign({ id: id, at: new Date().toISOString() }, dev ? { dev: dev } : {});
+    else delete h[fmt];
+    await sbPatch(env, 'vp_sessions', 'id=eq.' + enc(sessionId), { console_holders: h });
+    return !!id;
+  } catch (e) { return false; }
+}
+
+/* ------------------------------ POST /host/night ------------------------------
+ * "Is this night still mine?", asked by a console before it speaks to the room for it or ends it.
+ * Body { session_id, console_id, device, format, take }. Answers { hold }:
+ *   mine       this console (or another page on the same device) holds it, or take:true just made it so
+ *   other      another device opened a lobby or started since
+ *   new_night  this night is closed and another device has a new one open at the venue
+ *   closed     this night is closed and nothing else is on
+ *   ''         nobody is on the record: carry on as before
+ * take:true is "Keep playing here": the host's word always wins, so no host is ever locked out.
+ * Auth: host JWT + staff at the session's venue.
+ */
+async function handleHostNight(request, env, json) {
+  const authUserId = await verifyHostJwt(request, env);           // ENFORCED: valid host JWT
+  const b = await readJson(request);
+  const sessionId = String(b.session_id || '').trim(), id = consoleIdOf(b.console_id), dev = consoleIdOf(b.device);
+  if (!sessionId || !id) return json({ error: 'That did not go through. Reload the page and try again.' }, 400);
+  assertUuid(sessionId, 'session_id');
+  const session = await getSession(env, sessionId);
+  const staff = await requireStaff(env, authUserId, session.venue_id, 'host');   // ENFORCED: staff at the session's venue
+  if (session.status === 'finished' || session.status === 'cancelled') {
+    const live = await sbGet(env, 'vp_sessions', 'venue_id=eq.' + enc(session.venue_id) + '&status=in.(lobby,running,paused)&select=id&order=created_at.desc&limit=1');
+    if (!live.length) return json({ hold: 'closed' });
+    return json({ hold: nightHold(await nightHolders(env, live[0].id), id, dev) === 'mine' ? 'mine' : 'new_night' });
+  }
+  if (b.take === true) {
+    /* The host's game or lobby at a host-plan pub is taken back only by the host, their team there or HQ, as in /host/running/take. */
+    if (!isDemoSession(session) && await venueHostPlanRunningHeld(env, session, authUserId, staff, true)) {
+      return json({ error: HOST_PLAN_RUNNING_MSG, code: 'host_plan_running' }, 403);
+    }
+    if (await noteNightHolder(env, sessionId, b)) return json({ hold: 'mine' });
+  }
+  return json({ hold: nightHold(session.console_holders, id, dev) });
+}
+
 /* The newest running game of this format at this venue, in an open session. Shared by the two
    routes so "which game" has one answer. withCurrent: add the trivia question detail. */
 async function findRunningGame(env, venueId, format, withCurrent) {
@@ -14340,7 +14424,7 @@ async function findRunningGame(env, venueId, format, withCurrent) {
   const h = (sess.console_holders && typeof sess.console_holders === 'object') ? sess.console_holders[format] : null;
   const out = {
     session_id: g.session_id, game_id: g.id, format: g.format, join_code: sess.join_code || '',
-    holder: (h && h.id) || null, taken_at: (h && h.at) || null, current: null,
+    holder: (h && h.id) || null, holder_dev: (h && h.dev) || null, taken_at: (h && h.at) || null, current: null,
   };
   if (withCurrent && format === 'trivia') {
     const tg = await sbGet(env, 'vp_trivia_games',
@@ -14408,7 +14492,7 @@ async function handleHostRunningTake(request, env, json) {
   try {
     const srows = await sbGet(env, 'vp_sessions', 'id=eq.' + enc(g.session_id) + '&select=id,console_holders&limit=1');
     const holders = (srows[0] && srows[0].console_holders && typeof srows[0].console_holders === 'object') ? srows[0].console_holders : {};
-    holders[g.format] = { id: consoleId, at: takenAt, game_id: gameId };
+    holders[g.format] = Object.assign({ id: consoleId, at: takenAt, game_id: gameId }, consoleIdOf(b.device) ? { dev: b.device } : {});
     await sbPatch(env, 'vp_sessions', 'id=eq.' + enc(g.session_id), { console_holders: holders });
   } catch (e) {
     return json({ ok: true, held: false, game_id: gameId, session_id: g.session_id });   // before migration 110
@@ -14660,6 +14744,14 @@ async function handleSessionClose(request, env, json) {
      running quiz mid-question, closed the night and billed it. A console that says which game it is (format) and finds a
      trivia, musical bingo or bingo game of ANOTHER kind still running leaves the night open (status 'kept'): that game's own End
      game closes it, or the 3am sweep. A close that names no format (an older page, a sign-out) is exactly as before. */
+  /* NOR A NIGHT ANOTHER DEVICE HAS TAKEN OVER (29 Dec 2026). "Open the lobby here" on a second tablet reuses this session, so
+     End game or a sign-out on the first one closed the night under the new lobby. A console that says who it is and is not
+     the one holding the night leaves it open; the console asks its host, whose "Keep playing here" takes the night back
+     (/host/night). No console_id (an older page), or no record: exactly as before. */
+  const closer = consoleIdOf(b.console_id);
+  if (closer && nightHold(session.console_holders, closer, consoleIdOf(b.device)) === 'other') {
+    return json({ session_id: sessionId, status: 'kept', hold: 'other' });
+  }
   if (b.format) {
     const others = (await otherGamesRunning(env, sessionId, String(b.format))).filter((r) => r === 'trivia' || r === 'musical' || r === 'bingo');
     if (others.length) return json({ session_id: sessionId, status: 'kept', running: others });
