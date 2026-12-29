@@ -1213,6 +1213,23 @@ function newSubs() { return ST.created.length; }
   var h2 = await restartAt(H2, T12 + 10 * DAY);
   check('M2: a venue that came back, left again and returns to the running plan still pays its part month', h2.status === 200 && h2.body.kind === 'group' && before12 === 1 && ST.items.length === 2 && ST.items[1].amount === 3387, [h2.body, ST.items]);
   vpaPatch = realPatch;
+  var offPub = function (n) { return paidLeft({ name: n, reason: 'ended', others: [{ name: 'Still Off Pub', players: 30, status: 'suspended', reason: 'ended' }] }); };
+  /* Stripe's "paid" message for the first month lands just before each database write of the come-back, in turn. */
+  var paidMsg = function (A) { return vpbApplyPendingOnInvoice(ENV, { id: 'in_first', subscription: 'sub_new_1', customer: A.cus, amount_paid: 5000, billing_reason: 'subscription_create' }); };
+  var qtys = [];
+  for (var wi = 1; wi <= 7; wi++) {
+    var R1 = offPub('Race Pub ' + wi), preW = globalThis.fetch, wn = 0;
+    globalThis.fetch = async function (u, o) { if (o && o.method === 'PATCH' && /\/rest\/v1\//.test(String(u)) && ++wn === wi) await paidMsg(R1); return preW(u, o); };
+    var rr1 = await restartAt(R1, T12); globalThis.fetch = preW;   // read before any later bill could put a wrong count right
+    qtys.push([rr1.status, wn >= Math.min(wi, 4), ST.subs.sub_new_1.items.data[0].quantity, R1.others[0].status, R1.others[0].cancel_at_period_end]);
+  }
+  check('M3: the "paid" message landing before any one of the writes: the plan stays at 20 players, the off pub never billed', qtys.every(function (q) { return q[0] === 200 && q[1] && q[2] === 20 && q[3] === 'suspended' && q[4] === true; }), qtys);
+  var R2 = offPub('Mark Fails Pub'), preM = globalThis.fetch;
+  globalThis.fetch = function (u, o) { if (o && o.method === 'PATCH' && /id=neq\./.test(String(u))) return RS(503, 'blip'); return preM(u, o); };
+  var m2a = await restartAt(R2, T12); globalThis.fetch = preM;
+  check('M3: the off pub cannot be marked: the account is not moved and nothing is switched on', m2a.status === 502 && R2.v.status === 'suspended' && R2.f().stripe_subscription_id === R2.oldSub, [m2a.status, m2a.body, R2.v.status]);
+  var m2b = await restartAt(R2, T12 + 60000);
+  check('M3: the next tap marks it and finishes: one plan, 20 billed next renewal', m2b.status === 200 && m2b.body.restarted === true && newSubs() === 1 && R2.others[0].cancel_at_period_end === true && (await vpbAccountTotal(ENV, R2.fid)) === 20, [m2b.body, R2.others[0]]);
   /* row 685: next */
 
   if (badCount()) throw new Error('self-serve restart: ' + badCount() + ' of ' + ran + ' failed');

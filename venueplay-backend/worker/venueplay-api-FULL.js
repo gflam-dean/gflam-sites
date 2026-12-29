@@ -26090,6 +26090,14 @@ async function vpbRestartCheckout(env, o, p, nowMs) {
 
 /* Switch the venue back on. Filtered on status=suspended, so a second call changes nothing. */
 async function vpbRestartSwitchOn(env, foundingId, venueId, kind, subId, customerId) {
+  if (kind === 'new_sub') {
+    /* The account's other venues that are still off stay out of the new subscription's bill: the renewal
+       reconcile (vpbApplyPendingOnInvoice, vpbAccountTotal) skips a venue flagged cancel_at_period_end.
+       FIRST, before the account is on the new plan (row 685 M3, 29 Dec 2026): Stripe's "paid" message can land between any two of
+       these writes, and a mark that fails must stop here, with nothing moved, so the next tap does it all again. */
+    await vpaPatch(env, 'vp_venues', 'founding_id=eq.' + encodeURIComponent(foundingId) + '&id=neq.' + encodeURIComponent(venueId)
+      + '&status=eq.suspended&cancel_at_period_end=is.false', { cancel_at_period_end: true });
+  }
   if (subId) await sbUpdate(env, foundingId, Object.assign({ stripe_subscription_id: subId, status: 'card_on_file' }, customerId ? { stripe_customer_id: customerId } : {}));
   await vpaPatch(env, 'vp_venues', 'id=eq.' + encodeURIComponent(venueId) + '&status=eq.suspended',
     { status: 'active', suspended_reason: null, closed_at: null, cancel_at_period_end: false, pending_players: null });
@@ -26097,12 +26105,6 @@ async function vpbRestartSwitchOn(env, foundingId, venueId, kind, subId, custome
   /* Back on a per-player plan, so no Keep the basics hold (review keep-basics r1 M2; the restart quotes the standard rate
      a player, or the old rate under the 6 months / 2 months rule: never the $10, which is not a known price there). */
   if (typeof vpbKeepBasicsClear === 'function') await vpbKeepBasicsClear(env, 'id=eq.' + encodeURIComponent(venueId), 'restart ' + kind);
-  if (kind === 'new_sub') {
-    /* The account's other venues that are still off stay out of the new subscription's bill: the renewal
-       reconcile (vpbApplyPendingOnInvoice, vpbAccountTotal) skips a venue flagged cancel_at_period_end. */
-    await vpaPatch(env, 'vp_venues', 'founding_id=eq.' + encodeURIComponent(foundingId) + '&id=neq.' + encodeURIComponent(venueId)
-      + '&status=eq.suspended&cancel_at_period_end=is.false', { cancel_at_period_end: true });
-  }
 }
 
 /* POST /account/restart { venue_id } */
