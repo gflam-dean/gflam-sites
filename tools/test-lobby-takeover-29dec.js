@@ -1,0 +1,205 @@
+/* A NEW LOBBY BELONGS TO THE DEVICE THAT OPENED IT (review of r16/bingo-device-29dec, point 2; 29 Dec 2026;
+   builds/lobby-takeover-29dec.md).
+
+   Device 1 runs the bingo. Device 2 taps "Open the lobby here" and has only the LOBBY open: nothing on the server said so, so
+     - End game on device 1 closed the night under the new lobby (device 2 could call, but no phone could hold a ticket)
+     - reloading device 1 took the TV and the phones back
+   The same with a game device 1 had already WON, and with device 1's own lobby. The night now keeps which console opened it
+   (vp_sessions.console_holders, migration 110) and a console asks before it speaks for the night or ends it.
+
+   Two REAL consoles, a REAL phone page and the REAL Worker handlers, /session and /session/close included.
+   The rig is tools/test-bingo-old-device-29dec.js's, read out of it, so there is one copy.
+
+   Run from the repo root:  jsc tools/test-lobby-takeover-29dec.js */
+(function () {
+  var src = readFile('tools/test-bingo-old-device-29dec.js'), end = src.indexOf('\n(async function () {');
+  if (end < 0) throw new Error('the rig in test-bingo-old-device-29dec.js has moved');
+  (0, eval)(src.slice(0, end));
+})();
+/* ---- the real routes the older rig stands in for ---- */
+var NOHOLD = false, OLDPAGE = '', _w = worker, BODIES = [];
+worker = async function (path, body, headers, who) {
+  var p = path.split('?')[0], h = headers || {};
+  var req = { _body: body || {}, url: 'https://game.test' + path, headers: { get: function (k) { return h[k] == null ? '' : h[k]; } } };
+  var real = { '/session': handleCreateSession, '/host/bingo/draw': handleBingoDrawStartForVenue, '/host/bingo/finish': handleBingoFinish,
+    '/host/night': (typeof handleHostNight === 'function') ? handleHostNight : null }[p];
+  if (p === '/session' || p === '/session/close' || p === '/host/night') BODIES.push({ p: p, b: body });
+  if (!real) return _w(path, body, headers, who);
+  if (who === 'host') CALLS.push(p);
+  try { return await real(req, ENV, json); } catch (e) { return { status: (e && e.status) || 500, body: { error: String(e && e.message) } }; }
+};
+readJson = async function (req) { return (req && req._body) || (req && req.json ? await req.json() : {}); };   // the draw's front door hands its body on
+var _dbFetch = fetch;
+fetch = async function (url, opts) {   // a database from before migration 110
+  if (NOHOLD && /vp_sessions/.test(String(url)) && /console_holders/.test(String(url) + String((opts && opts.body) || ''))) return resp(400, { code: '42703', message: 'no such column' });
+  return _dbFetch(url, opts);
+};
+/* ---- the real vp-session.js functions, each device with its own storage ---- */
+var VS = readFile('venueplay/app/vp-session.js'), VL = readFile('venueplay/app/vp-lobby.js');
+function lift1(name) { var i = VS.indexOf('  function ' + name + '('); return i < 0 ? 'var ' + name + ';' : VS.slice(i, VS.indexOf('\n  }\n', i) + 5); }
+function realNight(d) {
+  var store = d.store, ls = { getItem: function (k) { return k in store ? store[k] : null; }, setItem: function (k, v) { if (d.nostore) throw new Error('blocked'); store[k] = String(v); }, removeItem: function (k) { delete store[k]; } };
+  var client = { auth: { getSession: function () { return Promise.resolve({ data: { session: { access_token: 'tok', user: { id: 'u' } } } }); } } };
+  var f = function (url, o) { return worker(String(url).replace(/^https?:\/\/[^\/]+/, ''), JSON.parse(o.body), {}, 'host').then(function (r) { return { status: r.status, ok: r.status < 300, json: function () { return Promise.resolve(r.body); } }; }); };
+  return new Function('localStorage', 'getClient', 'fetch', 'gameApiCall', 'root', 'setInterval', 'clearInterval',
+    'var GAME_API="https://game.test", OPEN_KEY="vpOpenSessions", LEGACY_KEY="vpOpenSession", _ctx=null, _mine={}, _stampIv=null, _devId="", HELD_FOR_MS=60000, STAMP_EVERY_MS=20000;' +
+    ['readOpenSessions', 'writeOpenSessions', 'currentUid', 'heldByAnotherPage', 'stampMine', 'consoleDevice', 'nightHold', 'noteOpenSession', 'closeOpenSessions', 'closeSession', 'closeNotStored', 'forgetSession'].map(lift1).join('\n') +
+    'return { consoleDevice:consoleDevice, nightHold:nightHold, noteOpenSession:noteOpenSession, closeOpenSessions:closeOpenSessions, closeSession:closeSession, forgetSession:forgetSession };')(
+    ls, function () { return client; }, f, function () { return d.VP.gameApiCall.apply(null, arguments); }, { crypto: globalThis.crypto }, function () { return 0; }, function () {});
+}
+var DEV = null, _runPage2 = runPage;
+runPage = function (s, sb, names) {
+  if (DEV && sb.VP) {
+    var d = DEV, n = realNight(d); d.VP = sb.VP; d.night = n;
+    Object.keys(n).forEach(function (k) { if (typeof n[k] === 'function' && !(d.old && (k === 'consoleDevice' || k === 'nightHold'))) sb.VP[k] = n[k]; });
+    var w = sb.VP === undefined ? {} : (d.win || {});
+    w.localStorage = { getItem: function () { return null; }, setItem: function () {}, removeItem: function () {} };
+    w.fetch = function (url) { return worker(String(url).replace(/^https?:\/\/[^\/]+/, ''), {}, {}, d.name).then(function (r) { return { status: r.status, ok: r.status < 300, json: function () { return Promise.resolve(r.body); } }; }); };
+    new Function('window', VL)(w); if (d.win) d.win.VP_LOBBY = w.VP_LOBBY;
+    names = names.concat(['cancelLobby', 'tapCloseLobby'].filter(function (x) { return s.indexOf('function ' + x + '(') >= 0; }));
+  }
+  return _runPage2(s, sb, names);
+};
+var _md = makeDom; makeDom = function (q, st) { var d = _md(q, st); if (DEV) DEV.win = d.window; return d; };
+var _boot = boot;
+boot = async function (d) { DEV = d; try { await _boot(d); } finally { DEV = null; } d.h.sb.VP.forgetSession = function (id) { d.forgot = id; if (d.night.forgetSession) d.night.forgetSession(id); }; return d; };
+function closeLobbyTap(d) { (d.h.tapCloseLobby || d.h.cancelLobby)(); }
+function wake(name) { (BUS['vp-' + CODE] || []).forEach(function (s) { if (s.who === name) s.live = true; }); }
+function night() { return DB.vp_sessions[DB.vp_sessions.length - 1]; }
+function holder() { var c = night() && night().console_holders; return (c && c.bingo90 && c.bingo90.id) || ''; }
+
+/* device 1: how = 'running' | 'won' | 'lobby'. Then device 2 opens the lobby, and nothing more. */
+async function setup(how, o) {
+  o = o || {}; NOHOLD = !!o.nohold; BODIES = [];
+  await takeover({ blank: true });
+  var one = device('one'), two = device('two'); one.old = o.old1; two.old = o.old2;
+  await boot(one); var ann = bootPhone3('Ann'); await advance(300);
+  one.h.$('prizeInput').value = '$50'; one.h.$('patternSel').value = 'one'; one.h.$('cardsSel').value = '1'; one.h.$('paidSel').value = '';
+  one.h.openLobby(); await advance(1500); ann.$('nameIn').value = 'Ann'; ann.join(); await advance(3000);
+  if (how !== 'lobby') { one.h.startGame(); await advance(4000); await call(one, 2); }
+  if (how === 'won') { one.h.G.lastWins = [{ pid: ann.P.pid, name: 'Ann', cardNo: 1, pattern: 'one' }]; one.h.finishGame(); await advance(500); }
+  if (!o.awake) gone(one);
+  if (!o.only) {
+    await boot(two); await advance(500);
+    two.h.$('prizeInput').value = '$99'; two.h.$('patternSel').value = 'one'; two.h.$('cardsSel').value = '1'; two.h.$('paidSel').value = '';
+    two.h.openLobby(); await advance(1500); ann.join(); await advance(3000);
+  }
+  return { one: one, two: two, ann: ann };
+}
+/* device 2 presses Start and calls: does the room really have a game? */
+async function goesOn(label, r) {
+  r.two.h.startGame(); await advance(4000); await call(r.two, 2);
+  var t = lastDraw() ? ticketsOf(lastDraw().id, r.ann.P.pid) : [];
+  check(label + ': device 2 starts, calls, and the phone holds a ticket from ITS game', r.two.h.G.status === 'running' && r.two.h.G.idx === 1 && !r.two.h.G.halt && t.length === 1 && ticket(r.ann) === String(t[0].card_no),
+    [r.two.h.G.status, r.two.h.G.idx, r.two.h.G.halt, t.length, ticket(r.ann)]);
+}
+async function endTwice(d) { d.h.tapEndGame(); await advance(1000); if (!d.q.length) d.h.tapEndGame(); await advance(4000); }
+
+(async function () {
+  var r, at, how;
+  for (how of ['running', 'won']) {
+    print('\nDevice 1\'s game is ' + how + '. Device 2 has only the lobby open');
+    r = await setup(how);
+    check('control: device 2 is in its lobby on the same night, the phone is in it', r.two.h.G.status === 'lobby' && liveNight() === 1 && r.two.h.G.sessionId === night().id && Object.keys(r.two.h.G.players).length === 1, [r.two.h.G.status, liveNight()]);
+    wake('one'); at = LOG.length; await endTwice(r.one);
+    check('End game on device 1 sends nothing to the TV or the phones', roomTalk('one', at).length === 0, roomTalk('one', at));
+    check('the night stays open, and device 1 asks the host', liveNight() === 1 && asked(r.one), [liveNight(), r.one.q.length]);
+    await answer(r.one, true);
+    check('Let go: setup, nothing sent', r.one.h.G.status === 'setup' && roomTalk('one', at).length === 0 && liveNight() === 1, [r.one.h.G.status, roomTalk('one', at)]);
+    await goesOn('after that', r);
+
+    r = await setup(how); at = LOG.length; await reload(r.one); await advance(35000);
+    check('reloading device 1 takes nothing back: no mode, no old numbers, no roll call', roomTalk('one', at).length === 0, roomTalk('one', at));
+    check('it asks, and its save is still there', asked(r.one) && !!saved(r.one), [r.one.q.length, !!saved(r.one)]);
+    await goesOn('after the reload', r);
+
+    r = await setup(how); wake('one'); at = LOG.length; await r.one.night.closeOpenSessions(); await advance(500);
+    check('signing out on device 1, never asked, leaves the night open', liveNight() === 1, liveNight());
+    await goesOn('after the sign-out', r);
+  }
+  r = await setup('running', { awake: true }); await advance(35000);
+  check('device 1 awake beside it: hears the new lobby and asks inside a minute, with no tap', asked(r.one) && r.two.q.length === 0, [r.one.q.length, r.two.q.length]);
+
+  print('\nDevice 1 had only a lobby too');
+  r = await setup('lobby'); at = LOG.length; await reload(r.one); await advance(3000);
+  check('reload: quiet, and it asks', roomTalk('one', at).length === 0 && asked(r.one), [roomTalk('one', at), r.one.q.length]);
+  await answer(r.one, true); await advance(500);
+  check('Let go: setup, the night still open', r.one.h.G.status === 'setup' && liveNight() === 1 && roomTalk('one', at).length === 0, [r.one.h.G.status, liveNight()]);
+  await goesOn('after that', r);
+  r = await setup('lobby'); wake('one'); at = LOG.length; closeLobbyTap(r.one); await advance(4000);
+  check('Close lobby on device 1: nothing sent, the night stays open, it asks', roomTalk('one', at).length === 0 && liveNight() === 1 && asked(r.one), [roomTalk('one', at), liveNight(), r.one.q.length]);
+  r = await setup('lobby'); r.two.h.startGame(); await advance(4000); await call(r.two, 1); at = LOG.length; await reload(r.one); await advance(3000);
+  check('device 2 has already started: device 1\'s reloaded lobby does not send the live game to the ads', roomTalk('one', at).length === 0, roomTalk('one', at));
+
+  print('\nNobody is ever locked out');
+  r = await setup('running'); await reload(r.one); await advance(1000); at = LOG.length; await answer(r.one, false);
+  check('Keep playing here takes the TV and phones back', r.one.h.G.status === 'running' && kinds('one', at).indexOf('mode') >= 0 && kinds('one', at).indexOf('rollcall') >= 0, kinds('one', at));
+  await advance(3000); await wakeUp(r.one);
+  check('and it is not asked again', r.one.q.length === 0, r.one.q.length);
+  await advance(35000);
+  check('device 2 is asked now, and can say Keep playing here too', asked(r.two), r.two.q.length);
+  await answer(r.two, false); await goesOn('device 2 kept it', r);
+  r = await setup('running'); gone(r.two); await reload(r.one); await answer(r.one, false); await advance(1000); at = LOG.length; await endTwice(r.one);
+  check('device 2 died in its lobby: device 1 keeps playing and its End game ends the night', r.one.h.G.status === 'setup' && kinds('one', at).indexOf('idle') >= 0 && liveNight() === 0, [r.one.h.G.status, liveNight(), r.one.q.length]);
+  r = await setup('running'); gone(r.two); await reload(r.one); SLOW['/host/night'] = DEAD; await answer(r.one, false); await advance(5000); SLOW = {}; await wakeUp(r.one); at = LOG.length; await endTwice(r.one);
+  check('Keep playing here while the server is not answering counts too: not asked again, End game ends the night', r.one.q.length === 0 && r.one.h.G.status === 'setup' && liveNight() === 0, [r.one.q.length, r.one.h.G.status, liveNight()]);
+  r = await setup('lobby'); await reload(r.one); await answer(r.one, false); await advance(1500);
+  r.ann.join(); await advance(3000); r.one.h.startGame(); await advance(4000); await call(r.one, 1);
+  check('a kept lobby starts and plays, and the phone gets its ticket', r.one.h.G.status === 'running' && r.one.h.G.idx === 0 && ticketsOf(lastDraw().id, r.ann.P.pid).length === 1, [r.one.h.G.status, r.one.h.G.idx]);
+
+  print('\nOne device, nobody else: exactly as before, and never asked');
+  for (var mode of ['normal', 'before migration 110', 'the server not answering', 'storage blocked']) {
+    var o = { only: true, awake: true, nohold: mode === 'before migration 110' };
+    r = await setup('lobby', o); if (mode === 'storage blocked') r.one.nostore = true; if (mode === 'the server not answering') SLOW['/host/night'] = DEAD;
+    at = LOG.length; await reload(r.one); await advance(4000);
+    check(mode + ': a reloaded lobby comes back to the TV and phones', r.one.h.G.status === 'lobby' && kinds('one', at).indexOf('mode') >= 0 && kinds('one', at).indexOf('rollcall') >= 0 && !r.one.q.length, [r.one.h.G.status, kinds('one', at), r.one.q.length]);
+    r.one.h.startGame(); await advance(4000); await call(r.one, 2); await reload(r.one); await advance(4000); await call(r.one, 1);
+    check(mode + ': a reloaded game comes back and calls on', r.one.h.G.status === 'running' && r.one.h.G.idx === 2 && !r.one.q.length, [r.one.h.G.status, r.one.h.G.idx, r.one.q.length]);
+    at = LOG.length; await endTwice(r.one);
+    check(mode + ': End game ends the night', r.one.h.G.status === 'setup' && kinds('one', at).indexOf('idle') >= 0 && liveNight() === 0, [r.one.h.G.status, liveNight()]);
+    r.one.h.openLobby(); await advance(1500); closeLobbyTap(r.one); await advance(4000);
+    check(mode + ': Close lobby closes the night', r.one.h.G.status === 'setup' && liveNight() === 0 && !r.one.q.length, [r.one.h.G.status, liveNight()]);
+    SLOW = {}; NOHOLD = false;
+  }
+  r = await setup('running', { only: true, awake: true }); at = LOG.length; closeLobbyTap(r.one); await advance(500);
+  check('Close lobby landing on a running game does nothing', r.one.h.G.status === 'running' && kinds('one', at).indexOf('idle') < 0, [r.one.h.G.status, kinds('one', at)]);
+  r = await setup('won', { only: true, awake: true }); await r.one.night.closeOpenSessions(); await advance(300);
+  check('signing out on the only device closes the night', liveNight() === 0, liveNight());
+
+  print('\nA page from before this release');
+  r = await setup('running', { old2: true, awake: true }); await advance(35000);
+  check('an old page opens the lobby: the record of device 1 is taken off, so device 2 is never told it was replaced', holder() === '' && r.two.q.length === 0, [holder(), r.two.q.length]);
+  await goesOn('an old page', r);
+  r = await setup('running', { old1: true }); at = LOG.length; wake('one'); await endTwice(r.one);
+  check('control: an old page on device 1 still ends the night (it cannot be told apart)', liveNight() === 0, liveNight());
+
+  print('\nThe Worker\'s answers');
+  async function ask(b) { return worker('/host/night', b, {}, 'host'); }
+  function S(x) { return Object.assign({ session_id: night().id, format: 'bingo' }, x); }
+  var X = 'cAAAAAAAAAAAA', Y = 'cBBBBBBBBBBBB';
+  r = await setup('running', { only: true, awake: true }); var me = r.one.h.sb.VP.consoleDevice ? r.one.h.sb.VP.consoleDevice() : '';
+  check('the opener holds it, another console does not', (await ask(S({ console_id: me }))).body.hold === 'mine' && (await ask(S({ console_id: X }))).body.hold === 'other', holder());
+  check('asking changes nothing', holder() === me && me !== '', [holder(), me]);
+  check('the same DEVICE on another console page is not another device', (await ask(S({ console_id: X, device: me }))).body.hold === 'mine');
+  check('a take is written', (await ask(S({ console_id: X, take: true }))).body.hold === 'mine' && holder() === X, holder());
+  var c = await worker('/session/close', { session_id: night().id, format: 'bingo', console_id: Y }, {}, 'host');
+  check('/session/close from the replaced console: kept, night open, draw open', c.body.status === 'kept' && liveNight() === 1 && !lastDraw().finished_at, c.body);
+  await worker('/session', { venue_id: VENUE, format: 'trivia', console_id: Y, take: true }, {}, 'host');
+  check('a trivia lobby on another device is the newest: the bingo console no longer holds the night', (await ask(S({ console_id: X }))).body.hold === 'other');
+  check('no console id, or a silly one: 400, nothing written', (await ask(S({}))).status === 400 && (await ask(S({ console_id: '<b>' }))).status === 400);
+  var keep = requireStaff; requireStaff = async function () { throw httpError(403, 'Not authorised'); };
+  check('not staff at that venue: 403', (await ask(S({ console_id: X, take: true }))).status === 403); requireStaff = keep;
+  c = await worker('/session/close', { session_id: night().id }, {}, 'host');
+  check('a close that names no console is exactly as before', c.body.status === 'finished' && liveNight() === 0, c.body);
+  check('a closed night with nothing else on: closed', (await ask(S({ console_id: X }))).body.hold === 'closed');
+  var oldId = night().id; await worker('/session', { venue_id: VENUE, format: 'bingo', console_id: Y, take: true }, {}, 'host');
+  check('a closed night, and another console has a new one open: new_night', (await ask({ session_id: oldId, format: 'bingo', console_id: X })).body.hold === 'new_night');
+  check('...unless this console opened that one', (await ask({ session_id: oldId, format: 'bingo', console_id: Y })).body.hold === 'mine');
+  c = await worker('/session', { venue_id: VENUE, format: 'bingo', console_id: X }, {}, 'host');
+  check('/session from a replaced console that is only coming back: told so, and nothing is rewritten', c.body.hold === 'other' && c.body.session_id === night().id && holder() === Y, [c.body, holder()]);
+
+  print('');
+  print(PASS + ' passed, ' + FAILN + ' failed');
+  if (FAILN) throw new Error(FAILN + ' check(s) failed');
+  print('ALL ' + PASS + ' CHECKS PASSED');
+})().catch(function (e) { print('RIG ERROR ' + e + '\n' + (e && e.stack)); throw e; });
