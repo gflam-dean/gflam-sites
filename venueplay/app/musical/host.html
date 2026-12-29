@@ -1891,7 +1891,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
         }
       }).catch(function(e){ if(must) throw e; });   // refused, or no answer: the host is told and can tap again, no lobby on this tablet alone
       try{ VP.noteOpenSession(G.sessionId, G.venueId, null, G.consoleId); }catch(e){}   // still ours: stamp it so another tab's sign-out does not close it (vp-session.js)
-      function same(){ return { session_id:G.sessionId, join_code:G.joinCode }; }
+      var same=function(){ return { session_id:G.sessionId, join_code:G.joinCode }; };
       return must ? sent.then(same) : Promise.resolve(same());   // a take is waited for: the other game is over, and the night is the open one
     }
     var _slug=(G.venue && G.venue.slug) || "";
