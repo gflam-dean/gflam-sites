@@ -1418,6 +1418,14 @@ function newSubs() { return ST.created.length; }
   stripeAnswer = function (m, p, f) { if (m === 'DELETE' && /sub_gone/.test(p)) { ST.subs.sub_gone.status = 'canceled'; return [404, { error: { type: 'invalid_request_error', code: 'resource_missing', message: 'No such subscription' } }]; } return realV(m, p, f); };
   await withClock(T12 + 60000, function () { return vpbRestartFromCheckout(ENV, ses23); }); stripeAnswer = realV;
   check('refund: someone else cancelled it a moment before us: not refunded by guess, HQ asked to look', refunds12().length === 0 && dead12({ vid: V23.others[0].id }) === 1 && sent.length === 1, [refunds12(), subj12()]);
+  /* Wrong words when a pub's own page beats its own tap. */
+  var ownRace = async function (n, on) { var X = paidLeft({ name: n }), pre = globalThis.fetch, d = false;
+    globalThis.fetch = async function (u, o) { if (!d && o && o.method === 'PATCH' && /venueplay_founding/.test(String(u))) { d = true; var s = pageFor(X, X.v, 'sub_own'); if (on) await vpbRestartFromCheckout(ENV, s); else X.f().stripe_subscription_id = 'sub_own'; } return pre(u, o); };
+    sent.length = 0; var r = await restartAt(X, T12); globalThis.fetch = pre; return { r: r, X: X, hq: sent.filter(function (m) { return /Two come-back plans running/.test(m.subject || ''); }).map(function (m) { return m.html; }).join(' ') }; };
+  var o21 = await ownRace('Own Page First Hotel', true), o22 = await ownRace('Own Page Part Way Hotel', false);
+  check('words: its own page came first and it is on: says it is back on, never "another venue" or "not back on"', o21.r.status === 409 && o21.X.v.status === 'active' && /is back on/.test(o21.r.body.error) && !/nother venue|not back on/.test(o21.r.body.error) && /do not pay again/.test(o21.r.body.error), o21.r.body);
+  check('words: and HQ is told it is on, with the extra plan to cancel', /is back on/.test(o21.hq) && !/still off/.test(o21.hq) && /sub_new_1/.test(o21.hq), o21.hq);
+  check('words: not known to be on yet: "may not be back on yet", this account, never "another venue"', o22.r.status === 409 && /This account came back at the same moment/.test(o22.r.body.error) && /may not be back on yet/.test(o22.r.body.error) && !/nother venue/.test(o22.r.body.error), o22.r.body);
   /* review: next */
 
   if (badCount()) throw new Error('self-serve restart: ' + badCount() + ' of ' + ran + ' failed');

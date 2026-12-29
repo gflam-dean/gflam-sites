@@ -26441,9 +26441,14 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
   catch (e) {
     if (e && e.moved) {
       await audit('venue_restart_second_plan', { subscription: sub.id });
-      await vpbRestartPlanAlert(env, p.venue, o.account, p.clockMs, 'Two come-back plans running', (p.venue.name || 'A venue') + '\'s come-back plan (' + sub.id + ') was started just as another plan reached its account, so it is NOT on the account and the venue is still off. Cancel and refund '
-        + sub.id + ' in Stripe, then ask them to bring this venue back: it joins the account\'s plan.');
-      return json({ error: 'Another venue on this account came back at the same moment, so this one is not back on yet. We have been told and will sort out the payment with you. Please do not pay again.' }, 409);
+      /* Whether it is on is read, not assumed: the plan that got there first can be this very venue's own card page (second review). */
+      const vn = await vpaSelect(env, 'vp_venues', 'id=eq.' + encodeURIComponent(p.venue.id) + '&select=id,status&limit=1').catch(() => []);
+      const isOn = !!(vn && vn[0] && vn[0].status === 'active');
+      await vpbRestartPlanAlert(env, p.venue, o.account, p.clockMs, 'Two come-back plans running', (p.venue.name || 'A venue') + '\'s come-back plan (' + sub.id + ') was started just as another plan reached its account, so it is NOT on the account. '
+        + (isOn ? 'The venue is back on with the other plan. Cancel and refund ' + sub.id + ' in Stripe.'
+          : 'The venue was still off when we looked. Cancel and refund ' + sub.id + ' in Stripe, then check the venue: if it is still off, ask them to bring it back from the Account page, and it joins the account\'s plan.'));
+      return json({ error: 'This account came back at the same moment from another payment. ' + (isOn ? 'This venue is back on. ' : 'This venue may not be back on yet: refresh this page in a minute to see. ')
+        + 'We have been told about the second payment and will sort it out with you. Please do not pay again.' }, 409);
     }
     await audit('venue_restart_half_done', { subscription: sub.id, why: String((e && e.message) || e).slice(0, 160) });
     await vpbRestartPlanAlert(env, p.venue, o.account, p.clockMs, 'Come-back plan started, venue not switched on', (p.venue.name || 'A venue') + '\'s plan is running at Stripe (' + sub.id

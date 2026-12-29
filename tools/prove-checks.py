@@ -25485,6 +25485,10 @@ MUTATIONS = [
      "      if (restartOn && !dead && gone && gone.error && gone.error.code === 'resource_missing') {",
      '      if (false) {',
      'refund: a plan someone else had just cancelled is refunded by guess'),
+    ('test-self-serve-restart.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "      const isOn = !!(vn && vn[0] && vn[0].status === 'active');",
+     '      const isOn = false;',
+     'words: a venue whose own page came first is told it may not be on'),
     # THE venueplay.com.au CANCEL PAGE ASKS THE WORKER IN JSON (31 Oct 2026, fix/no-workersdev-links-31oct): the Ozemail
     # bounce of a workers.dev cancel link. The Worker's side, through the real router, with CORS for our origin.
     ('test-prospect-free-month.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
