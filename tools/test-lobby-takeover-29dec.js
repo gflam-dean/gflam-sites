@@ -41,12 +41,13 @@ function realNight(d) {
   var store = d.store, ls = { getItem: function (k) { return k in store ? store[k] : null; }, setItem: function (k, v) { if (d.nostore) throw new Error('blocked'); store[k] = String(v); }, removeItem: function (k) { delete store[k]; } };
   var client = { auth: { getSession: function () { return Promise.resolve({ data: { session: { access_token: 'tok', user: { id: 'u' } } } }); } } };
   var f = function (url, o) { return worker(String(url).replace(/^https?:\/\/[^\/]+/, ''), JSON.parse(o.body), {}, 'host').then(function (r) { return { status: r.status, ok: r.status < 300, json: function () { return Promise.resolve(r.body); } }; }); };
-  return new Function('localStorage', 'getClient', 'fetch', 'gameApiCall', 'root', 'setInterval', 'clearInterval',
+  return new Function('localStorage', 'getClient', 'fetch', 'gameApiCall', 'root', 'setInterval', 'clearInterval', 'setTimeout',
     'var GAME_API="https://game.test", OPEN_KEY="vpOpenSessions", LEGACY_KEY="vpOpenSession", _ctx=null, _mine={}, _stampIv=null, _devId="", HELD_FOR_MS=60000, STAMP_EVERY_MS=20000;' +
     ['readOpenSessions', 'writeOpenSessions', 'currentUid', 'heldByAnotherPage', 'stampMine', 'consoleDevice', 'nightHold', 'nightSay', 'closeBody', 'noteOpenSession', 'closeOpenSessions', 'closeSession', 'closeNotStored', 'forgetSession', 'nightWords', 'nightHeld'].map(lift1).join('\n') +
     'return { consoleDevice:consoleDevice, nightHold:nightHold, nightSay:nightSay, noteOpenSession:noteOpenSession, closeOpenSessions:closeOpenSessions, closeSession:closeSession, forgetSession:forgetSession, nightWords:nightWords, nightHeld:nightHeld };')(
-    ls, function () { return client; }, f, function () { return d.VP.gameApiCall.apply(null, arguments); }, { crypto: globalThis.crypto }, function () { return 0; }, function () {});
+    ls, function () { return client; }, f, function (p) { return (HUNG && p === '/host/night') ? new Promise(function () {}) : d.VP.gameApiCall.apply(null, arguments); }, { crypto: globalThis.crypto }, function () { return 0; }, function () {}, fSetTimeout);
 }
+var HUNG = false;   // the sign-in token never comes back: no request, no error, no time limit of its own
 var DEV = null, _runPage2 = runPage;
 runPage = function (s, sb, names) {
   if (DEV && sb.VP) {
@@ -370,7 +371,7 @@ async function endTwice(d) { d.h.tapEndGame(); await advance(1000); if (!d.q.len
 
   print('\nSHOULD 2. Sign out on a tablet whose night another device holds');
   async function hubOut(o) {   // the quiz tablet is back on the bingo page, nothing running on it, and Sign out is tapped
-    var z = await between({ bingo: !o.only }), d = z.Q.d; if (z.B) gone(z.B); await boot(d); await advance(65000); if (o.dead) SLOW['/host/night'] = DEAD;
+    var z = await between({ bingo: !o.only }), d = z.Q.d; if (z.B) gone(z.B); await boot(d); await advance(65000); if (o.dead) SLOW['/host/night'] = DEAD; HUNG = !!o.hung;
     (d.h.$('signoutBtn')._on.click || []).forEach(function (f) { f({}); }); await advance(4000); return d; }
   var hb = await hubOut({});
   check('it asks, and names the game', hb.q.length === 1 && /Bingo is open on another device too/.test(hb.q[0].words) && liveNight() === 1, [hb.q.length, (hb.q[0] || {}).words, liveNight()]);
@@ -379,6 +380,9 @@ async function endTwice(d) { d.h.tapEndGame(); await advance(1000); if (!d.q.len
   check('Leave it on: signed out, the night is left to the other device', liveNight() === 1 && hb.q.length === 0 && !/"id"/.test(hb.store.vpOpenSessions || ''), [liveNight(), hb.store.vpOpenSessions]);
   hb = await hubOut({ only: true }); check('nobody else: no question, the night closes', hb.q.length === 0 && liveNight() === 0, [hb.q.length, liveNight()]);
   hb = await hubOut({ dead: true }); check('no answer from the server: no question, signed out', hb.q.length === 0 && !/"id"/.test(hb.store.vpOpenSessions || ''), [hb.q.length, hb.store.vpOpenSessions]); SLOW = {};
+  hb = await hubOut({ hung: true }); check('the sign-in token never comes back: signed out all the same, inside 4 seconds', hb.q.length === 0 && !/"id"/.test(hb.store.vpOpenSessions || ''), [hb.q.length, hb.store.vpOpenSessions]); HUNG = false;
+  z = await quizOver('trivia', 'lobby'); z.Q.answer = new Promise(function (ok) { res = ok; }); z.Q.tapEnd(); await advance(1500); HUNG = true; res(true); await advance(4000); HUNG = false;
+  check('...nor does End it here wait for ever', z.Q.asked === 1 && liveNight() === 0, [z.Q.asked, liveNight()]);
 
   print('\nThe words');
   z = await quizOver('trivia', 'lobby'); check('the bingo box says what Keep playing here does to the TV', /Keep playing here puts bingo back on the TV/.test(z.words), z.words.slice(-200));
