@@ -25784,6 +25784,20 @@ async function vpbRestartPlansFor(env, customer, venueId) {
     return out.sort((a, b) => ((Number(a.created) || 0) - (Number(b.created) || 0)) || (a.id < b.id ? -1 : 1));
   } catch (_) { return null; }
 }
+/* A CARD REFUSED, THEN TOPPED UP (row 685 S2, 29 Dec 2026): Stripe repeats its first refusal for the same key for a day. So the key
+   carries how many tries on this card Stripe has clearly REFUSED (a refusal made no plan and took nothing), counted by the try each
+   refusal names, so two taps at once share a key and a lost or unclear answer never gets a new one. A failed read: the old key. */
+async function vpbRefusedTries(env, venueId, action, same) {
+  let n = 0;
+  try {
+    const rows = await vpaSelect(env, 'vp_admin_audit', 'action=eq.' + action + '&target=eq.' + encodeURIComponent('venue:' + venueId) + '&select=detail&order=created_at.desc&limit=100');
+    for (const a of (rows || [])) {
+      const d = (a && a.detail) || {};
+      if (Object.keys(same).every((k) => d[k] === same[k]) && Number.isInteger(d.try_no)) n = Math.max(n, d.try_no + 1);
+    }
+  } catch (_) { return 0; }
+  return n;
+}
 /* HQ is told when a come-back has more than one plan running, or one whose number we could not confirm or save. Once per venue, day it
    left and kind of trouble. */
 function vpbRestartPlanAlert(env, venue, account, clockMs, what, message) {
@@ -26223,7 +26237,8 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
     }
     for (const b of p.owing.bills) {
       let r = null;
-      try { r = await vpbStripePost(env, 'invoices/' + encodeURIComponent(b.id) + '/pay', { payment_method: p.card.id, off_session: 'true' }, 'oldbill:' + b.id + ':' + p.card.id); }
+      const billTry = await vpbRefusedTries(env, p.venue.id, 'venue_restart_old_bill_refused', { invoice: b.id, card: p.card.id });
+      try { r = await vpbStripePost(env, 'invoices/' + encodeURIComponent(b.id) + '/pay', { payment_method: p.card.id, off_session: 'true' }, 'oldbill:' + b.id + ':' + p.card.id + (billTry ? ':try' + billTry : '')); }
       catch (_) { r = null; }   // the answer was lost (network, or not JSON): Stripe may have charged
       if (r && !r.error && r.status === 'paid') { oldBillPaid += b.cents; continue; }
       const e = (r && r.error) || {};
@@ -26242,7 +26257,7 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
       const words = cardSaid ? (vpaDeclineReason(e.decline_code || e.code, e.message).line + ' ') : '';
       const notTaken = cardSaid ? 'Your card was not accepted for ' : 'We could not take the payment for ';
       const url = (inv.hosted_invoice_url && /^https:\/\/invoice\.stripe\.com\//.test(inv.hosted_invoice_url)) ? inv.hosted_invoice_url : (b.url || null);
-      await oldAudit('venue_restart_old_bill_refused', { invoice: b.id, paid_cents: oldBillPaid, decline: e.decline_code || e.code || null, invoice_status: inv.status });
+      await oldAudit('venue_restart_old_bill_refused', { invoice: b.id, paid_cents: oldBillPaid, decline: e.decline_code || e.code || null, invoice_status: inv.status, card: p.card.id, try_no: cardSaid ? billTry : null });
       await vpbOldBillNotice(env, o, p, (cardSaid ? 'Their card was not accepted for ' : 'Stripe did not take the payment for ') + vpbRestartMoney(b.cents) + (oldBillPaid ? (' (' + vpbRestartMoney(oldBillPaid) + ' of the bills before it went through)') : '') + ', so they are NOT back on and no new plan was started; the page offered Stripe\'s page to pay with another card.');
       return json({ ok: false, old_bill_failed: true, mode: 'pay_old', pay_url: url,
         error: (oldBillPaid
@@ -26265,11 +26280,12 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
   };
   if (p.deal) subForm['metadata[vp_restart_deal]'] = p.deal;   // so a finish on a later tap still tells support@ (row 685 M2)
   if (p.coupon) subForm['discounts[0][coupon]'] = p.coupon;   // their ongoing discount, kept (INBOX 142)
-  let sub = p.running || null;
+  let sub = p.running || null, tryNo = 0;
   if (!sub) {
+    tryNo = await vpbRefusedTries(env, p.venue.id, 'venue_restart_card_refused', { left_at: new Date(p.clockMs).toISOString(), card: p.card.id });
     try {
       sub = await vpbStripePost(env, 'subscriptions', subForm,
-        'restart:' + p.venue.id + ':' + p.clockMs + ':' + p.card.id + ':' + p.price_id + (p.coupon ? ':' + p.coupon : ''));
+        'restart:' + p.venue.id + ':' + p.clockMs + ':' + p.card.id + ':' + p.price_id + (p.coupon ? ':' + p.coupon : '') + (tryNo ? ':try' + tryNo : ''));
     } catch (_) { sub = null; }   // the answer was lost: Stripe may have made and charged it
     /* NO CLEAR ANSWER (row 685 M1): lost, or Stripe's own server error. Stripe is asked what it holds; found: that is the plan.
        Not found or not readable: never "nothing has been charged", and HQ is told. */
@@ -26290,7 +26306,7 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
     if (e.type === 'card_error' || e.code === 'card_declined' || e.decline_code || /card/i.test(String(e.code || ''))) {
       const words = vpaDeclineReason(e.decline_code || e.code, e.message).line;
       const url = await vpbRestartCheckout(env, o, p, nowMs);
-      await audit('venue_restart_card_refused', { decline: e.decline_code || e.code || null });
+      await audit('venue_restart_card_refused', { decline: e.decline_code || e.code || null, card: p.card.id, try_no: tryNo });
       if (oldBillPaid) await vpbOldBillNotice(env, o, p, 'The bill from before is PAID (' + vpbRestartMoney(oldBillPaid) + '), but the card was then not accepted for the first month, so they are not back on yet; the page offered a card page to start the plan.');
       return json({ ok: false, card_failed: true, error: (oldBillPaid ? 'Thanks, the bill from before is paid. Your card was not accepted for your first month, so that has not been charged. ' : 'Your card was not accepted, so nothing has been charged. ') + words + ' Use another card to come back.', card_url: url, mode: 'card' }, 402);
     }

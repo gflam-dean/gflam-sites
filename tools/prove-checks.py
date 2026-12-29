@@ -25345,6 +25345,18 @@ MUTATIONS = [
      "        key = 'restart:' + p.venue.id + ':' + p.clockMs + ':after:' + ir.id;",
      "        key = 'restart:' + key.length + Math.random();",
      'S1: two taps at once after an undo put the part month on twice'),
+    ('test-self-serve-restart.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     " + (tryNo ? ':try' + tryNo : ''));",
+     '  );',
+     'S2: a topped-up card is refused for a day on the come-back'),
+    ('test-self-serve-restart.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     " + (billTry ? ':try' + billTry : '')); }",
+     '); }',
+     'S2: a topped-up card is refused for a day on the bill from before'),
+    ('test-self-serve-restart.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     'n = Math.max(n, d.try_no + 1);',
+     'n = Math.random() + 1;',
+     'S2: two taps at once after a refusal start two plans'),
     # THE venueplay.com.au CANCEL PAGE ASKS THE WORKER IN JSON (31 Oct 2026, fix/no-workersdev-links-31oct): the Ozemail
     # bounce of a workers.dev cancel link. The Worker's side, through the real router, with CORS for our origin.
     ('test-prospect-free-month.js', 'venueplay-backend/worker/venueplay-api-FULL.js',

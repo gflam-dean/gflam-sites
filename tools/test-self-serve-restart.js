@@ -1242,6 +1242,13 @@ function newSubs() { return ST.created.length; }
   stripeAnswer = refuseQ; await restartAt(G13, T12); stripeAnswer = realG;
   await withClock(T12 + 60000, function () { return Promise.all([call('/account/restart', { venue_id: G13.vid }, AS(G13.owner, G13.vid)), call('/account/restart', { venue_id: G13.vid }, AS(G13.owner, G13.vid))]); });
   check('S1: two taps at once after an undo: still one line', JSON.stringify(lines()) === '[1583]', ST.items);
+  var U1 = paidLeft({ name: 'Topped Up Hotel' }); ST.decline = 'insufficient_funds';
+  var u1a = await restartAt(U1, T12), u1b = await restartAt(U1, T12 + 60000); ST.decline = null;
+  var two12 = await withClock(T12 + 3600000, function () { return Promise.all([call('/account/restart', { venue_id: U1.vid }, AS(U1.owner, U1.vid)), call('/account/restart', { venue_id: U1.vid }, AS(U1.owner, U1.vid))]); });
+  check('S2: refused twice, then the same card is topped up: the next tap (doubled) goes through, one plan', u1a.status === 402 && u1b.status === 402 && two12[0].status === 200 && two12[1].status === 200 && newSubs() === 1 && U1.v.status === 'active', [two12[0].body, two12[1].body, newSubs()]);
+  var U2 = paidLeft({ name: 'Topped Up Bill Hotel' }); bill(U2, 'in_u2', 4500, 'open', at2(2026, 11, 23, 0)); ST.payDecline = { in_u2: 'insufficient_funds' };
+  var u2a = await restartAt(U2, T12); ST.payDecline = {}; var u2b = await restartAt(U2, T12 + 3600000);
+  check('S2: the same for the bill from before: refused, topped up, then paid once and back on', u2a.status === 402 && u2b.status === 200 && ST.charges.length === 1 && newSubs() === 1, [u2a.body, u2b.body, ST.charges]);
   /* row 685: next */
 
   if (badCount()) throw new Error('self-serve restart: ' + badCount() + ' of ' + ran + ' failed');
