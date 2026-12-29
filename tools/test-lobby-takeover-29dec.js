@@ -43,8 +43,8 @@ function realNight(d) {
   var f = function (url, o) { return worker(String(url).replace(/^https?:\/\/[^\/]+/, ''), JSON.parse(o.body), {}, 'host').then(function (r) { return { status: r.status, ok: r.status < 300, json: function () { return Promise.resolve(r.body); } }; }); };
   return new Function('localStorage', 'getClient', 'fetch', 'gameApiCall', 'root', 'setInterval', 'clearInterval',
     'var GAME_API="https://game.test", OPEN_KEY="vpOpenSessions", LEGACY_KEY="vpOpenSession", _ctx=null, _mine={}, _stampIv=null, _devId="", HELD_FOR_MS=60000, STAMP_EVERY_MS=20000;' +
-    ['readOpenSessions', 'writeOpenSessions', 'currentUid', 'heldByAnotherPage', 'stampMine', 'consoleDevice', 'nightHold', 'nightSay', 'closeBody', 'noteOpenSession', 'closeOpenSessions', 'closeSession', 'closeNotStored', 'forgetSession'].map(lift1).join('\n') +
-    'return { consoleDevice:consoleDevice, nightHold:nightHold, nightSay:nightSay, noteOpenSession:noteOpenSession, closeOpenSessions:closeOpenSessions, closeSession:closeSession, forgetSession:forgetSession };')(
+    ['readOpenSessions', 'writeOpenSessions', 'currentUid', 'heldByAnotherPage', 'stampMine', 'consoleDevice', 'nightHold', 'nightSay', 'closeBody', 'noteOpenSession', 'closeOpenSessions', 'closeSession', 'closeNotStored', 'forgetSession', 'nightWords', 'nightHeld'].map(lift1).join('\n') +
+    'return { consoleDevice:consoleDevice, nightHold:nightHold, nightSay:nightSay, noteOpenSession:noteOpenSession, closeOpenSessions:closeOpenSessions, closeSession:closeSession, forgetSession:forgetSession, nightWords:nightWords, nightHeld:nightHeld };')(
     ls, function () { return client; }, f, function () { return d.VP.gameApiCall.apply(null, arguments); }, { crypto: globalThis.crypto }, function () { return 0; }, function () {});
 }
 var DEV = null, _runPage2 = runPage;
@@ -103,7 +103,7 @@ function page(fmt, d, was) {
   P.post = function (path, b) { if ((SLOW[path] || 0) >= DEAD) return new Promise(function (ok, no) { fSetTimeout(function () { no(new Error('no answer')); }, 15000); }); return worker(path, b, {}, 'host').then(function (r) { if (r.status >= 300) { var e = new Error(r.body.error); e.status = r.status; throw e; } return r.body; }); };
   var win = { crypto: globalThis.crypto, setTimeout: fSetTimeout, addEventListener: function () {}, document: { addEventListener: function () {} }, localStorage: { getItem: function (k) { return k in d.store ? d.store[k] : null; }, setItem: function (k, v) { d.store[k] = String(v); }, removeItem: function (k) { delete d.store[k]; } },
     fetch: function (u) { return worker(String(u).replace(/^https?:\/\/[^\/]+/, ''), {}, {}, 'x').then(function (r) { return { status: r.status, ok: r.status < 300, json: function () { return Promise.resolve(r.body); } }; }); } };
-  win.window = win; win.VP = Object.assign({}, P.night, { askOnPage: function () { P.asked++; return Promise.resolve(P.answer); } });
+  win.window = win; win.VP = Object.assign({}, P.night, { askOnPage: function (t, x) { P.asked++; P.words = t + ' ' + x; return Promise.resolve(P.answer); } });
   new Function('window', 'setInterval', PICK)(win, function () { return 1; }); new Function('window', VL)(win); P.PK = win.VP_PICKUP;
   var G = P.G = { venueId: VENUE, venue: { slug: '' }, slug: '', status: 'setup', sessionId: '', joinCode: '', gameId: '', consoleId: P.PK.newId(), board: [], players: {} };
   var say = function (m) { P.said.push(m.t); }, no = function () {}, el = { value: '', options: [], style: {}, querySelector: function () { return null; } };
@@ -345,6 +345,47 @@ async function endTwice(d) { d.h.tapEndGame(); await advance(1000); if (!d.q.len
   await takeover({ blank: true }); A = page('trivia', device('A')); A.openLobby(); await advance(500); A.arm(); var ran = [];
   A.PK.guard(function () { ran.push(1); }); await advance(2800); SLOW['/host/night'] = SLOW['/host/running'] = DEAD; A.PK.guard(function () { ran.push(2); }); await advance(4000); SLOW = {};
   check('each runs its own action, once', ran.join() === '1,2', ran.join());
+
+  /* ---- re-review of 29 Dec: MUST 2, SHOULD 1 and 2, the words ---- */
+  print('\nMUST 2. The quiz tablet is between rounds, on setup, and another device is calling bingo');
+  async function between(o) {   // the quiz round is over and "Start a new round" tapped; then (o.bingo) another device opens, starts and calls bingo
+    await takeover({ blank: true }); var Q = page('trivia', device('Q')); Q.openLobby(); await advance(500); Q.arm(); Q.G.status = 'setup'; await advance(20000); var B = null;
+    if (o.bingo) { B = await boot(device('one')); await advance(500); B.h.$('prizeInput').value = '$50'; B.h.$('patternSel').value = 'one'; B.h.$('cardsSel').value = '1'; B.h.openLobby(); await advance(1500); B.h.startGame(); await advance(4000); await call(B, 2); }
+    Q.said = []; return { Q: Q, B: B };
+  }
+  z = await between({ bingo: true }); z.Q.answer = false; z.Q.tapEnd(); await advance(4000);
+  check('End game asks; Leave it on: nothing sent, the bingo plays on', z.Q.asked === 1 && !z.Q.said.length && liveNight() === 1 && !lastDraw().finished_at, [z.Q.asked, z.Q.said, liveNight(), lastDraw().finished_at]);
+  check('the question names the game: Bingo', /^Bingo is open on another device too/.test(z.Q.words || ''), z.Q.words);
+  await call(z.B, 1); check('...and calls its next number', z.B.h.G.idx === 2 && !z.B.h.G.halt, z.B.h.G.idx);
+  z.Q.PK.check(); await advance(1000); check('the setup screen is not stood down for it', z.Q.moved === 0, z.Q.moved);
+  z.Q.answer = true; z.Q.tapEnd(); await advance(4000);
+  check('End it here still ends the night: never locked out', liveNight() === 0 && z.Q.said.indexOf('idle') >= 0, [liveNight(), z.Q.said]);
+  z = await between({}); z.Q.tapEnd(); await advance(4000);
+  check('nobody else here: End game between rounds ends the night with no question', z.Q.asked === 0 && liveNight() === 0, [z.Q.asked, liveNight()]);
+
+  print('\nSHOULD 1. Stood down while the End game question is up');
+  z = await quizOver('trivia', 'lobby'); var res; z.Q.answer = new Promise(function (ok) { res = ok; }); z.Q.tapEnd(); await advance(1500); z.g.status = 'finished'; z.Q.PK.check(); await advance(1000);
+  var was2 = JSON.stringify(night().console_holders); res(true); await advance(4000);
+  check('End it here after that takes nothing from the device that has it', z.Q.moved === 1 && JSON.stringify(night().console_holders) === was2 && liveNight() === 1 && !z.Q.said.length, [z.Q.moved, night().console_holders, liveNight(), z.Q.said]);
+
+  print('\nSHOULD 2. Sign out on a tablet whose night another device holds');
+  async function hubOut(o) {   // the quiz tablet is back on the bingo page, nothing running on it, and Sign out is tapped
+    var z = await between({ bingo: !o.only }), d = z.Q.d; if (z.B) gone(z.B); await boot(d); await advance(65000); if (o.dead) SLOW['/host/night'] = DEAD;
+    (d.h.$('signoutBtn')._on.click || []).forEach(function (f) { f({}); }); await advance(4000); return d; }
+  var hb = await hubOut({});
+  check('it asks, and names the game', hb.q.length === 1 && /Bingo is open on another device too/.test(hb.q[0].words) && liveNight() === 1, [hb.q.length, (hb.q[0] || {}).words, liveNight()]);
+  await answer(hb, true); await advance(2000); check('End it here: the night is closed', liveNight() === 0, liveNight());
+  hb = await hubOut({}); await answer(hb, false); await advance(2000);
+  check('Leave it on: signed out, the night is left to the other device', liveNight() === 1 && hb.q.length === 0 && !/"id"/.test(hb.store.vpOpenSessions || ''), [liveNight(), hb.store.vpOpenSessions]);
+  hb = await hubOut({ only: true }); check('nobody else: no question, the night closes', hb.q.length === 0 && liveNight() === 0, [hb.q.length, liveNight()]);
+  hb = await hubOut({ dead: true }); check('no answer from the server: no question, signed out', hb.q.length === 0 && !/"id"/.test(hb.store.vpOpenSessions || ''), [hb.q.length, hb.store.vpOpenSessions]); SLOW = {};
+
+  print('\nThe words');
+  z = await quizOver('trivia', 'lobby'); check('the bingo box says what Keep playing here does to the TV', /Keep playing here puts bingo back on the TV/.test(z.words), z.words.slice(-200));
+  z.Q.answer = false; z.Q.tapEnd(); await advance(4000); check('a quiz host is told it is bingo', /^Bingo is open/.test(z.Q.words || ''), z.Q.words);
+  z = await quizOver('musical', 'game'); z.Q.answer = false; z.Q.tapEnd(); await advance(4000); check('a musical host too', /^Bingo is open/.test(z.Q.words || ''), z.Q.words);
+  await takeover({ blank: true }); A = page('trivia', device('A')); A.openLobby(); await advance(500); A.arm(); B = page('musical', device('B')); await advance(500); B.openLobby(); await advance(500); A.answer = false; A.tapClose(); await advance(4000);
+  check('musical bingo is named as musical bingo', /^Musical bingo is open/.test(A.words || ''), A.words);
 
   print('');
   print(PASS + ' passed, ' + FAILN + ' failed');
