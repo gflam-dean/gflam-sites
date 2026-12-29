@@ -33,7 +33,7 @@ function running(fmt) { return DB.vp_games.some(function (g) { return g.format =
 function posts() { return BODIES.filter(function (b) { return b.p === '/session'; }).length; }
 
 (async function () {
-  var z, q, g;
+  var z, q, g, w1;
   for (var fmt of ['trivia', 'musical']) {
     var N = fmt + ': ', named = fmt === 'trivia' ? /trivia/i : /musical bingo/i;
     print('\n' + N + 'Open lobby between rounds while another device is calling bingo');
@@ -88,6 +88,40 @@ function posts() { return BODIES.filter(function (b) { return b.p === '/session'
   q.openLobby(); await advance(4000); worker = w0;
   check(fmt + ': Yes, but the venue refuses: the host is told, and no lobby opens on this tablet alone', q.G.status === 'setup' && /host is running/.test(q.err || '') && running('bingo90'), [q.G.status, q.err]);
   }
+
+  /* ---- review of 29 Dec ---- */
+  for (fmt of ['trivia', 'musical']) {
+    N = fmt + ': ';
+    print('\nMUST 1. ' + N + 'Leave it on, the bingo finishes and closes the night, then Open lobby again');
+    for (var how of ['', ', the first question getting no answer']) {
+      z = await setQ(fmt, { by: 'bingo' }); q = z.Q; q.answer = false; q.openLobby(); await advance(4000); q.asked = 0; var was = q.G.sessionId;
+      await worker('/session/close', { session_id: night().id }, {}, 'host'); gone(z.B); await advance(2000); if (how) SLOW['/host/night'] = DEAD;
+      q.openLobby(); await advance(5000); SLOW = {};
+      check(N + 'the lobby is on the night that is open, so Start can start it' + how, q.asked === 0 && q.G.status === 'lobby' && q.G.sessionId === night().id && q.G.sessionId !== was && night().status !== 'finished' && liveNight() === 1, [q.asked, q.G.status, q.G.sessionId, was, night().status]);
+      q.tapClose(); await advance(4000); check(N + '...and its Close lobby closes that one' + how, liveNight() === 0, liveNight());
+    }
+    z = await setQ(fmt, {}); q = z.Q; await worker('/session/close', { session_id: night().id }, {}, 'host'); w1 = worker; worker = function (p, b, h, w) { return p === '/session' ? Promise.resolve({ status: 503, body: { error: 'Something went wrong. Try again.' } }) : w1(p, b, h, w); };
+    q.openLobby(); await advance(4000); worker = w1;
+    check(N + 'the night is closed and a new one cannot be opened: said, no lobby on a dead night', q.G.status === 'setup' && /Something went wrong/.test(q.err || ''), [q.G.status, q.err]);
+    q.err = ''; q.openLobby(); await advance(4000); check(N + '...and the next tap opens it', q.G.status === 'lobby' && q.G.sessionId === night().id && liveNight() === 1, [q.G.status, q.err]);
+    z = await setQ(fmt, {}); q = z.Q; was = q.G.sessionId; await worker('/session/close', { session_id: was }, {}, 'host'); q.G.status = fmt === 'trivia' ? 'question' : 'running';
+    q.openLobby(); await advance(4000); check(N + 'a round really running here is never swapped to another night by itself', q.G.sessionId === was, [q.G.sessionId, was]);
+
+    print('\nSHOULD 2. ' + N + 'Yes, then the server fails');
+    z = await setQ(fmt, { by: 'bingo' }); q = z.Q; w1 = worker; worker = function (p, b, h, w) { return p === '/session' ? Promise.resolve({ status: 503, body: { error: 'Something went wrong. Try again.' } }) : w1(p, b, h, w); };
+    q.openLobby(); await advance(4000); worker = w1;
+    check(N + 'said, and no lobby here while the bingo runs on', q.asked === 1 && q.G.status === 'setup' && /Something went wrong/.test(q.err || '') && running('bingo90'), [q.asked, q.G.status, q.err]);
+  }
+
+  print('\nSHOULD 1. The print tab, while a question waits on the console');
+  var ticks = [], qUp = false, wait = null, ptab = { closed: false, document: { open: function () {}, close: function () {}, body: {}, write: function (h) { wait = /id="vpWait"/.test(h) ? { textContent: />([^<]*)<\/div>/.exec(h)[1] } : null; this.html = h; }, getElementById: function (i) { return i === 'vpWait' ? wait : null; } }, focus: function () {} };
+  var pw = { open: function () { return ptab; } }, stopped = 0;
+  new Function('window', 'document', 'setInterval', 'clearInterval', 'setTimeout', readFile('venueplay/app/vp-print.js'))(pw, { querySelector: function (s) { return qUp && /alertdialog/.test(s) ? {} : null; } }, function (f) { ticks.push(f); return 1; }, function () { stopped++; }, function () {});
+  function tick() { ticks.forEach(function (f) { f(); }); } function said() { return wait ? wait.textContent : ptab.document.html; }
+  var pt = pw.VPPrint.open('Trivia answer sheets'); tick(); check('no question: Getting your sheets ready', /Getting your trivia answer sheets ready/.test(said()), said());
+  qUp = true; tick(); check('a question on the console: the print tab says to go back and answer it', /question/.test(said()) && /Go back/.test(said()), said());
+  qUp = false; tick(); check('answered: getting ready again', /Getting your trivia answer sheets ready/.test(said()), said());
+  wait = null; tick(); check('the sheets (or a failure) are on the page: it stops watching', stopped === 1, stopped);
 
   print('\nThe Worker');
   z = await setQ('trivia', { by: 'bingo' }); var b0 = { session_id: night().id, console_id: 'cAAAAAAAAAAAA', format: 'trivia' };
