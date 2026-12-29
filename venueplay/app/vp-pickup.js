@@ -148,7 +148,7 @@
   var W = null, down = false, lastHeard = 0, iv = null, listening = false;
 
   /* opts: { post, venueId, format, sessionId(), cid(), onMoved(), nightId() }
-     nightId (29 Dec 2026): the night this console has open, its lobby, its game or its winners. Another device
+     nightId (29 Dec 2026): the night this console has open, its lobby, its game or its winners (nightId(true): the host is tapping End game). Another device
      can take that over too ("Open the lobby here"), and /host/running only knows about running games, so the Worker is
      asked who holds the night (VP.nightHold). */
   function arm(opts){
@@ -206,7 +206,7 @@
      device holds it the host is asked here, and End it here is put on the record before the close. */
   var guarding = null;   // one tap at a time, each with its own token: an old tap's timer never answers a new one
   function guard(fn){
-    var nid = W && ((W.nightId && W.nightId()) || (W.sessionId && W.sessionId())) || "";
+    var nid = W && ((W.nightId && W.nightId(true)) || (W.sessionId && W.sessionId())) || "";
     if (!nid || !(root.VP && root.VP.nightHold)) { fn(); return; }
     if (down || guarding) return;
     var me = guarding = {}, said = false, who = { cid: W.cid && W.cid(), format: W.format };

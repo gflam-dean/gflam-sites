@@ -116,7 +116,7 @@ function page(fmt, d, was) {
   var close = /\$\("cancelLobbyBtn"\)\.addEventListener\("click", ([\s\S]*?)\);\n/.exec(src)[1];
   P.tapClose = new Function('cancelLobby', 'nightGuard', 'return (' + close + ')')(ex.cancelLobby, ex.guard);
   P.tapEnd = function () { var end = function () { say({ t: 'idle' }); G.status = 'setup'; ex.closeNight(null); }; if (fmt === 'trivia' ? /function toAds\(\)\{ nightGuard\(function\(\)\{\n\s*endGameToAds\(\)/.test(src) : /nightGuard\(endGameAsked\);/.test(src)) ex.guard(end); else end(); };
-  var nid = /nightId:(function\(\)\{.*?\}),\n/.exec(src), sid = /sessionId:(function\(\)\{ return \(G\.gameId.*?\}),\n/.exec(src);
+  var nid = /nightId:(function\([a-z]*\)\{.*?\}),\s*(?:\/\/.*)?\n/.exec(src), sid = /sessionId:(function\(\)\{ return \(G\.gameId.*?\}),\n/.exec(src);
   P.arm = function () { P.PK.arm({ post: P.post, venueId: VENUE, format: fmt === 'trivia' ? 'trivia' : 'musical_bingo', cid: function () { return G.consoleId; }, onMoved: function () { P.moved++; },
     sessionId: new Function('G', 'return ' + sid[1])(G), nightId: nid ? new Function('G', 'DEMO', 'return ' + nid[1])(G, '') : undefined }); };
   P.openLobby = ex.openLobby; P.restore = ex.restore;
@@ -306,8 +306,18 @@ async function endTwice(d) { d.h.tapEndGame(); await advance(1000); if (!d.q.len
   }
   await quizOver('trivia', 'lobby'); z = await quizOver('trivia', 'lobby'); z.g.status = 'finished'; z.Q.PK.check(); await advance(1000);
   check('a quiz the other device has really ended: its console is told', z.Q.moved === 1, z.Q.moved);
-  r = await setup('running'); await reload(r.one); SLOW['/host/night'] = DEAD; await advance(3000); r.one.q = []; await endTwice(r.one); SLOW = {}; await advance(500);
-  check('bingo: the same, a host who is told nothing is not refused in silence', r.one.h.G.status !== 'setup' || liveNight() === 0, [r.one.h.G.status, liveNight()]);
+  r = await setup('running'); SLOW['/host/night'] = DEAD; await reload(r.one); await advance(4000); await endTwice(r.one); await advance(5000); SLOW = {};
+  check('bingo: the same, a host who is told nothing is not refused in silence', r.one.h.G.status === 'setup' && liveNight() === 0, [r.one.h.G.status, liveNight()]);
+  for (fmt of ['trivia', 'musical']) {   // replaced, no round of its own running, and the server not saying whose night it is
+    await takeover({ blank: true }); A = page(fmt, device('A')); A.openLobby(); await advance(500); A.arm(); B = page(fmt, device('B')); await advance(1000); B.openLobby(); await advance(500);
+    SLOW['/host/night'] = DEAD; A.tapClose(); await advance(8000); SLOW = {};
+    check(fmt + ': Close lobby with nobody able to say whose night it is closes it, never kept in silence', A.G.status === 'setup' && liveNight() === 0, [A.G.status, liveNight()]);
+  }
+  /* a picture round has no game row on the server, so nobody can say it has ended */
+  z = await quizOver('trivia', 'lobby'); z.g.status = 'finished'; z.Q.G.gameId = ''; z.Q.PK.check(); await advance(1000);
+  check('a picture round is not stood down in the middle by a leftover bingo tablet', z.Q.moved === 0, z.Q.moved);
+  gone(z.B); z.Q.tapEnd(); await advance(4000);
+  check('...and its End game asks, and ends the night', z.Q.asked === 1 && liveNight() === 0, [z.Q.asked, liveNight()]);
   /* a close that waited: tapped before the other device came, sent after */
   await takeover({ blank: true }); A = page('trivia', device('A')); A.openLobby(); await advance(500); SLOW = {}; var w1 = worker, lost = true;
   worker = function (p, b, h, w) { return lost && p === '/session/close' ? Promise.resolve({ status: 503, body: {} }) : w1(p, b, h, w); };

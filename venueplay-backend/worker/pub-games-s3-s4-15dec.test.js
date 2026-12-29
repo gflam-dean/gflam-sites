@@ -262,7 +262,7 @@ function lift(src, name) {
 
   /* The bingo console (index.html), its own code lifted and run with a fake console around it. */
   var INDEX = readFile('venueplay/app/index.html');
-  var a = INDEX.indexOf('  var pubTermsWait=null'), e = INDEX.indexOf('  function openServerSession(){');
+  var a = INDEX.indexOf('  var pubTermsWait=null'), e = INDEX.indexOf('  function openServerSession(');
   var block = (a >= 0 && e > a) ? INDEX.slice(a, e) : '';
   var T = [], SENT = [], REP = [], REFUSED = [], OPENED = 0, NIGHTX = { games: 2 }, GX = {};
   var KP = page(), kctx = pubCtx('manager');   // a pub that has not ticked (the page above has)

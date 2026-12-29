@@ -221,7 +221,7 @@ function lift(src, name) {
 
   print('\n8. The consoles');
   var INDEX = readFile('venueplay/app/index.html');
-  var a = INDEX.indexOf('  var pubTermsWait=null'), e = INDEX.indexOf('  function openServerSession(){');
+  var a = INDEX.indexOf('  var pubTermsWait=null'), e = INDEX.indexOf('  function openServerSession(');
   var block = (a >= 0 && e > a) ? INDEX.slice(a, e) : '';
   var T = [], SENT = [], REP = [], REFUSED = [], OPENED = 0, NIGHTX = { games: 2 }, GX = {};
   var KP = page();
