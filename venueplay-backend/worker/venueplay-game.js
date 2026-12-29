@@ -14351,6 +14351,7 @@ function nightTop(holders) {
   }
   return top;
 }
+function nightBy(holders) { const top = nightTop(holders); return top ? gameRoot(Object.keys(holders).find((k) => holders[k] === top)) : ''; }   // the game the holder has open
 function nightHold(holders, id, dev) {   // 'mine', 'other', or '' when nobody is on the record
   const top = nightTop(holders);
   if (!top) return '';
@@ -14397,6 +14398,7 @@ async function noteNightHolder(env, sessionId, b) {
  *   closed     this night is closed and nothing else is on
  *   ''         nobody is on the record: carry on as before
  * With other or new_night, running names the other kinds of game on at the venue, so the console can say so before it asks.
+ * With other, by is the game the holder has open: bingo, trivia or musical.
  * take:true is "Keep playing here": the host's word always wins, so no host is ever locked out. With tapped_ms (a take said
  * again after no answer) it wins only over what was there when the host tapped (takenSince).
  * Auth: host JWT + staff at the session's venue.
@@ -14422,7 +14424,7 @@ async function handleHostNight(request, env, json) {
     if (await noteNightHolder(env, sessionId, b)) return json({ hold: 'mine' });
   }
   const hold = nightHold(session.console_holders, id, dev);
-  return json(hold === 'other' ? { hold: hold, running: await otherGamesRunning(env, sessionId, b.format) } : { hold: hold });
+  return json(hold === 'other' ? { hold: hold, by: nightBy(session.console_holders), running: await otherGamesRunning(env, sessionId, b.format) } : { hold: hold });
 }
 
 /* The newest running game of this format at this venue, in an open session. Shared by the two

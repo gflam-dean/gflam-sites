@@ -207,18 +207,18 @@
   var guarding = null;   // one tap at a time, each with its own token: an old tap's timer never answers a new one
   function guard(fn){
     var nid = W && ((W.nightId && W.nightId(true)) || (W.sessionId && W.sessionId())) || "";
-    if (!nid || !(root.VP && root.VP.nightHold)) { fn(); return; }
+    if (!nid || !(root.VP && root.VP.nightHold && root.VP.nightWords)) { fn(); return; }
     if (down || guarding) return;
-    var me = guarding = {}, said = false, who = { cid: W.cid && W.cid(), format: W.format };
+    var me = guarding = {}, said = false, by = "", who = { cid: W.cid && W.cid(), format: W.format, saw: function(j){ by = j.by; } };
     function go(h){
       if (said || guarding !== me) return;
       said = true;
       if (h === "new_night") { guarding = null; moved(null); return; }   // this night is closed already: nothing here to end
       if (h !== "other" || !root.VP.askOnPage) { guarding = null; if (!down) fn(); return; }
-      root.VP.askOnPage("Another device has this night open too. End it from here?",
-        "It was opened or kept on another device after this one. Ending it here puts the venue ads back on the TV and ends the night for every phone. If the other device is running a game, tap Leave it on.", "End it here", "Leave it on")
+      var w = root.VP.nightWords(by);
+      root.VP.askOnPage(w.title, w.text, "End it here", "Leave it on")
         .then(function(yes){
-          if (!yes) { guarding = null; return; }
+          if (!yes || down) { guarding = null; return; }   // down: stood down while the question was up, so the night is not taken either
           return root.VP.nightHold(nid, { cid: who.cid, format: who.format, take: true }).then(function(){ guarding = null; if (!down) fn(); });
         }, function(){ guarding = null; });
     }

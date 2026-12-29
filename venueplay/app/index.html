@@ -1571,8 +1571,12 @@
   $("myEmailBtn").addEventListener("click", function(){ if(window.VPAboutYou && VPAboutYou.openEmail && window.VP && VP.getClient) VPAboutYou.openEmail(__ctx, { client:VP.getClient(), edit:true, onDone:function(){} }); });
   $("firstRunBtn").addEventListener("click", function(){ if(window.VPFirstRun && window.VP && VP.getClient) VPFirstRun.open(__ctx, { client:VP.getClient(), VP:VP, onClose:function(){} }); });
   /* With bingo open here it asks first whether the night is still this device's (29 Dec 2026): signing out sends the room to the ads. */
-  $("signoutBtn").addEventListener("click", function(){ if(gameOpenHere()) ifStillOurs(signOutTap); else signOutTap(); });
-  function signOutTap(){
+  $("signoutBtn").addEventListener("click", function(){ if(gameOpenHere()) ifStillOurs(signOutTap); else signOutTap(true); });
+  /* ask: no bingo open here, but this tablet may still hold a night (a quiz between rounds) another device has taken. The sign-out
+     then left it open without a word, or the box below promised to end it (re-review 29 Dec 2026). No answer: signed out as before. */
+  var _outAsk=false;
+  function signOutTap(ask){
+    if(_outAsk) return;
     var live=liveNightElsewhere();
     function signOutNow(){
     // endShift() is what closes the night, which is what bills any approved overage. This is the
@@ -1583,8 +1587,19 @@
     setTimeout(function(){ if(window.VP){ VP.signOut(); } else { go("vSignIn"); } }, 1600);
     }
     // Asked on the page (vp-ask.js), never with confirm(): a native dialog stops the console (19 Oct 2026).
-    if(!live){ signOutNow(); return; }
-    vpAsk("There is a "+live+" still running. Signing out ends it and puts the venue ads back on the TV.\n\nSign out anyway?").then(function(ok){ if(ok) signOutNow(); });
+    function leave(){
+      if(ask!==true || !(window.VP && VP.nightHeld)){ signOutNow(); return; }
+      _outAsk=true;
+      VP.nightHeld().then(function(n){
+        if(!n) return;
+        var w=VP.nightWords(n.by);
+        return window.vpAsk(w.title+"\n\n"+w.text+" You are signed out either way.", { yes:"End it here", no:"Leave it on", focusNo:true, id:"vpOutNight" }).then(function(end){
+          if(end) VP.closeSession(n.id, n.format); else VP.forgetSession(n.id);   // forgotten: this sign-out sends nothing for it
+        });
+      }).then(null, function(){}).then(function(){ _outAsk=false; signOutNow(); });
+    }
+    if(!live){ leave(); return; }
+    vpAsk("There is a "+live+" still running. Signing out ends it and puts the venue ads back on the TV.\n\nSign out anyway?").then(function(ok){ if(ok) leave(); });
   }
   /* NO SWITCHING VENUE WITH A GAME OPEN. The console kept the open game, its session, its draw and
      the old venue's channel across a switch, so venue A's game went up on venue B's TV and B's End
@@ -2414,7 +2429,7 @@
   /* Quiet until answered (standingDown), the save kept. "Keep playing here" stops the question for this game, reloads included. */
   function askStillOurs(id){
     var at=Date.now(), on=_nightRuns.map(function(r){ return ({ trivia:"Trivia is", musical:"Musical bingo is", raffle:"The raffle is" })[r] || ""; }).filter(Boolean)
-      .map(function(w){ return w+" running at this venue now. Keep playing here does not end it, but starting a new bingo game does."; })[0] || "";
+      .map(function(w){ return w+" running at this venue now. Keep playing here puts bingo back on the TV over it. It does not end that game, but starting a new bingo game does."; })[0] || "";
     G._oursAsk=true; G._endWait=0; G._endAsked=0; endArmReset();
     window.vpAsk("Is this device still running the bingo?\n\nThe game on this device may have been taken over by another device, or the night may have been closed. If another device is running the bingo now, tap Let go: nothing changes on the TV or the phones. If this is the device running it, tap Keep playing here."+(on ? "\n\n"+on : ""),
       { yes:"Let go", no:"Keep playing here", focusNo:true, id:"vpStillOurs" }).then(function(go){

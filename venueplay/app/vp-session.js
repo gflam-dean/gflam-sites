@@ -786,6 +786,21 @@
     return gameApiCall("/host/night", { session_id: sessionId, console_id: q.cid || d, device: d, format: q.format, take: q.take === true ? true : undefined, tapped_ms: (q.take === true && q.tapped) ? Math.max(0, Date.now() - q.tapped) : undefined }, 3000)
       .then(function (r) { if (!(r && r.status === 200 && r.json && typeof r.json.hold === "string")) return ""; if (q.saw) q.saw(r.json); return r.json.hold; }, function () { return ""; });
   }
+  // The question before ending a night another device holds. by: the game that device has open, as the Worker names it.
+  function nightWords(by) {
+    var g = ({ bingo: "Bingo", trivia: "Trivia", musical: "Musical bingo" })[by] || "This night";
+    return { title: g + " is open on another device too. End the night from here?",
+             text: "Ending it here puts the venue ads back on the TV and ends the night for every phone. If the other device is running a game, tap Leave it on." };
+  }
+  /* SIGN OUT ASKS TOO (re-review 29 Dec 2026). The nights a sign-out here would close that another device holds: the Worker keeps
+     those open, and the host was told nothing. Resolves the first, { id, format, by }, or null (none, or nobody can say). */
+  function nightHeld() {
+    var u = currentUid();
+    return Promise.all(readOpenSessions().filter(function (r) { return r.cid && !r.closing && (!r.uid || !u || r.uid === u) && !heldByAnotherPage(r); }).map(function (r) {
+      var by = "";
+      return nightHold(r.id, { cid: r.cid, format: r.format, saw: function (j) { by = j.by; } }).then(function (h) { return h === "other" ? { id: r.id, format: r.format, by: by } : null; });
+    })).then(function (a) { return a.filter(Boolean)[0] || null; }).catch(function () { return null; });
+  }
   /* The /session body, with who is asking. take: the host tapped (Open lobby, Start); without it a console is only coming back
      after a reload, and never takes a night another device has opened since. */
   function nightSay(body, cid, take) {
@@ -2023,7 +2038,7 @@
     closeSession: closeSession,
     forgetSession: forgetSession,
     consoleDevice: consoleDevice,
-    nightHold: nightHold,
+    nightHold: nightHold, nightWords: nightWords, nightHeld: nightHeld,
     nightSay: nightSay,
     retryPendingCloses: retryPendingCloses,
     enforceShift: enforceShift,
