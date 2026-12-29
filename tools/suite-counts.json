@@ -1419,6 +1419,10 @@
   "checks": 42,
   "counted_by": "lines"
  },
+ "tools/test-lobby-takeover-29dec.js": {
+  "checks": 105,
+  "counted_by": "lines"
+ },
  "tools/test-logo-on-site-hq.js": {
   "checks": 18,
   "counted_by": "lines"

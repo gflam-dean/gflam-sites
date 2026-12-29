@@ -1938,7 +1938,7 @@ var PATTERN_NAMES={any:"Any line (across, down or diagonal)",one:"One line acros
       try{ VP.noteOpenSession(G.sessionId, G.venueId, null, G.consoleId); }catch(e){}
       openGameChannel(G.joinCode);                          // the players' channel; on subscribe it rolls call and the phones answer
       G.status="lobby";
-      openSession(w!=="take");                                        // says "musical" again; the server reuses this night (or hands back the one it rolled)
+      openSession(w!=="take");                              // says "musical" again; the server reuses this night (or hands back the one it rolled)
       bcast({ t:"mode", mode:"musical" });
       sendState();
       saveLobby();

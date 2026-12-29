@@ -32,6 +32,7 @@
  *   METHOD PATH                 WHO      BODY (JSON)                       -> RESPONSE
  *   POST  /session              host     {venue_id}                        -> {session_id, join_code, tv_pairing_code, reused?}
  *   POST  /session/close        host     {session_id}                      -> {session_id, status:'finished'}
+ *   POST  /host/night           host     {session_id, console_id, device, take?} -> {hold}   which console holds the night (29 Dec 2026)
  *   POST  /join                 player   {code, name?}                     -> {token, snapshot}
  *   90-BALL BINGO (one draw, one ticket and one claim path, 19 Oct 2026):
  *   POST  /host/bingo/draw      host     {venue_id, session_id?, caller?}  -> {draw_id}            the ball order (shuffle1to90)
@@ -14395,9 +14396,8 @@ async function handleHostNight(request, env, json) {
   }
   if (b.take === true) {
     /* The host's game or lobby at a host-plan pub is taken back only by the host, their team there or HQ, as in /host/running/take. */
-    if (!isDemoSession(session) && await venueHostPlanRunningHeld(env, session, authUserId, staff, true)) {
-      return json({ error: HOST_PLAN_RUNNING_MSG, code: 'host_plan_running' }, 403);
-    }
+    const theirs = isDemoSession(session) ? false : await venueHostPlanRunningHeld(env, session, authUserId, staff, true);
+    if (theirs) return json({ error: HOST_PLAN_RUNNING_MSG, code: 'host_plan_running' }, 403);
     if (await noteNightHolder(env, sessionId, b)) return json({ hold: 'mine' });
   }
   return json({ hold: nightHold(session.console_holders, id, dev) });

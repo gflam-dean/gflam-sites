@@ -196,8 +196,8 @@ async function endTwice(d) { d.h.tapEndGame(); await advance(1000); if (!d.q.len
   check('Close lobby landing on a running game does nothing', r.one.h.G.status === 'running' && kinds('one', at).indexOf('idle') < 0, [r.one.h.G.status, kinds('one', at)]);
   /* the lobby's own /session is slow: nobody else is here, and hearing a console meanwhile must not ask */
   r = await setup('running'); await answer(r.one, true); gone(r.two); var slowTwo = r.two;
-  wake('two'); var w0 = worker; worker = function (p, b, h, w) { if (p === '/session' && w === 'host') return new Promise(function (ok) { fSetTimeout(function () { w0(p, b, h, w).then(ok); }, 9000); }); return w0(p, b, h, w); };
-  await reload(r.one); await answer(r.one, false); slowTwo.h.openLobby(); await advance(500); slowTwo.h.onMsg({ t: 'host_here' }); await advance(6000);
+  var w0 = worker; worker = function (p, b, h, w) { if (p === '/session' && w === 'host') return new Promise(function (ok) { fSetTimeout(function () { w0(p, b, h, w).then(ok); }, 9000); }); return w0(p, b, h, w); };
+  await reload(r.one); await answer(r.one, false); await advance(25000); wake('two'); slowTwo.h.openLobby(); await advance(500); slowTwo.h.onMsg({ t: 'host_here' }); await advance(6000);
   check('device 2 taps Open lobby again on slow wifi: not asked about the night it is just taking', slowTwo.q.length === 0, slowTwo.q.length);
   worker = w0; await advance(6000);
   check('...and it has it once the server answers', holder() === slowTwo.h.sb.VP.consoleDevice() && slowTwo.q.length === 0, [holder(), slowTwo.q.length]);
@@ -259,6 +259,8 @@ async function endTwice(d) { d.h.tapEndGame(); await advance(1000); if (!d.q.len
     check('A reloads: asked, Leave it: a setup screen, nothing sent, the night still B\'s', A.asked === 1 && A.G.status === 'setup' && !A.said.length && night().console_holders[F].id === B.G.consoleId, [A.asked, A.G.status, A.said]);
     await two(); A = page(fmt, A.d, A); A.answer = true; A.restore(); await advance(1000); A.arm();
     check('A reloads: Open the lobby here: its lobby is back and the night is A\'s', A.asked === 1 && A.G.status === 'lobby' && A.said.indexOf('mode') >= 0 && night().console_holders[F].id === A.G.consoleId, [A.asked, A.G.status, A.said]);
+    await two(); A = page(fmt, A.d, A); SLOW['/session'] = DEAD; A.restore(); await advance(1000); A.arm(); A.PK.check(); await advance(1000); SLOW = {};
+    check('...and is not stood down again while its own /session is still on its way', A.G.status === 'lobby' && A.moved === 0, [A.G.status, A.moved]);
     A.tapClose(); await advance(4000);
     check('...and its Close lobby closes the night: never locked out', liveNight() === 0 && A.moved === 0, [liveNight(), A.moved]);
     for (var m2 of ['normal', 'before migration 110', 'the server not answering']) {

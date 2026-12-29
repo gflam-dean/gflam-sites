@@ -1676,7 +1676,7 @@
         try{ VP.noteOpenSession(G.sessionId, G.venueId, null, (DEMO ? "" : G.consoleId)); }catch(e){}
         openGameChannel(G.joinCode);                         // the players' channel; on subscribe it rolls call and the phones answer
         G.status="lobby";
-        openSession(w!=="take");                                       // says "trivia" again; the server reuses this night (or hands back the one it rolled)
+        openSession(w!=="take");                             // says "trivia" again; the server reuses this night (or hands back the one it rolled)
         bcast({ t:"mode", mode:"trivia", title:G.setTitle });
         bcast({ t:"players", count:playerCount() });
         saveLobby();
