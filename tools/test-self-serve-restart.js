@@ -671,7 +671,7 @@ function newSubs() { return ST.created.length; }
   var k4T = (DB.vp_help_tickets || []).filter(function (t) { return t.venue_id === K4.vid; });
   check('an ongoing ("forever") discount comes back with them: the same price, the same coupon, no "special discount" alert',
     k4.status === 200 && ST.created[0].form['items[0][price]'] === 'price_F_M' && ST.created[0].form['discounts[0][coupon]'] === 'c_forever' && k4T.length === 0
-    && /:c_forever$/.test(ST.posts.filter(function (p) { return p.path === 'subscriptions'; })[0].key || ''), [k4.body, ST.created[0] && ST.created[0].form, k4T]);
+    && ST.posts.filter(function (p) { return p.path === 'subscriptions'; })[0].form['discounts[0][coupon]'] === 'c_forever', [k4.body, ST.created[0] && ST.created[0].form, k4T]);
   check('and the page names no figure Stripe will work out: "Come back on Visa ending 4242", less your discount, same plan and price',
     k4q.body.today === null && k4q.body.discount_kept === true && restartView(k4q.body).label === 'Come back on Visa ending 4242'
     && /less your discount/.test(restartView(k4q.body).note) && /Same plan and price as before, with your discount\./.test(restartView(k4q.body).note), [k4q.body, restartView(k4q.body)]);
@@ -1251,6 +1251,49 @@ function newSubs() { return ST.created.length; }
   var U2 = paidLeft({ name: 'Topped Up Bill Hotel' }); bill(U2, 'in_u2', 4500, 'open', at2(2026, 11, 23, 0)); ST.payDecline = { in_u2: 'insufficient_funds' };
   var u2a = await restartAt(U2, T12); ST.payDecline = {}; var u2b = await restartAt(U2, T12 + 3600000);
   check('S2: the same for the bill from before: refused, topped up, then paid once and back on', u2a.status === 402 && u2b.status === 200 && ST.charges.length === 1 && newSubs() === 1, [u2a.body, u2b.body, ST.charges]);
+  /* THE REVIEW'S BLOCKERS, B1 to B5 (builds/review-selfrestart-29dec.md; its probes R1 to R8 as checks). */
+  var twoOff = function (n, pl) { return paidLeft({ name: n, reason: 'ended', others: [{ name: 'Second Pub', players: pl || 30, status: 'suspended', reason: 'ended' }] }); };
+  var patchFails = async function (re, fn) { var pre = globalThis.fetch, c = 1; globalThis.fetch = function (u, o) { if (o && o.method === 'PATCH' && re.test(String(u)) && c) { c = 0; return RS(503, 'blip'); } return pre(u, o); };
+    try { return await fn(); } finally { globalThis.fetch = pre; } };
+  var SWITCH_ON = /vp_venues\?id=eq\.[^&]*&status=eq\.suspended/;
+  var subj12 = function () { return sent.map(function (m) { return m.subject; }); };
+  var pageFor = function (A, B, id) { ST.invoices.push({ id: 'in_' + id, customer: A.cus, subscription: id, status: 'paid', amount_paid: 7500, amount_remaining: 0, currency: 'aud', payment_intent: 'pi_' + id });
+    ST.subs[id] = { id: id, status: 'active', customer: A.cus, created: Math.floor(T12 / 1000) + 60, latest_invoice: 'in_' + id, metadata: { vp_restart: '1', venue_id: B.id }, items: { data: [{ id: 'si_' + id, price: { id: 'price_F_M' }, quantity: B.max_players }] }, current_period_start: Math.floor(T12 / 1000), current_period_end: Math.floor(T12 / 1000) + 31 * 86400 };
+    return { id: 'cs_' + id, client_reference_id: A.fid, customer: A.cus, subscription: id, invoice: 'in_' + id, amount_total: 7500, metadata: { vp_restart: '1', venue_id: B.id } }; };
+  var refunds12 = function () { return ST.posts.filter(function (p) { return p.path === 'refunds'; }).map(function (p) { return p.form.payment_intent; }); };
+  /* R1 */
+  var P12 = twoOff('Page Race Pub'), PB = P12.others[0], sesB = pageFor(P12, PB, 'sub_pageB'); ST.subs.sub_pageB.status = 'incomplete';
+  await restartAt(P12, T12); ST.subs.sub_pageB.status = 'active'; sent.length = 0;
+  await withClock(T12 + 60000, function () { return vpbRestartFromCheckout(ENV, sesB); });
+  await withClock(T12 + 60000, function () { return vpbRestartFromCheckout(ENV, sesB); });
+  check('B1: pub B\'s card page paid after pub A is back: one plan kept (A\'s), B\'s cancelled and refunded once', JSON.stringify(liveSubs()) === '["sub_new_1"]' && P12.f().stripe_subscription_id === 'sub_new_1' && JSON.stringify(refunds12()) === '["pi_sub_pageB"]' && P12.v.status === 'active', [liveSubs(), refunds12(), P12.f().stripe_subscription_id]);
+  check('B1: B stays off, the venue is told the truth once and HQ once', PB.status === 'suspended' && sent.length === 2 && sent.some(function (m) { return /is not back on yet/.test(m.html || '') && /Account page/.test(m.html || '') && !/already back on/.test(m.html || ''); }), [PB.status, subj12()]);
+  var pb2 = await restartAt(P12, T12 + 120000, null, PB.id);
+  check('B1: and B then joins A\'s plan: one plan, 50 players', pb2.body.kind === 'group' && liveSubs().length === 1 && ST.subs.sub_new_1.items.data[0].quantity === 50 && PB.status === 'active', pb2.body);
+  /* R2 */
+  var Q12 = twoOff('Both At Once Pub'), QB = Q12.others[0];
+  var qq = await withClock(T12, function () { return Promise.all([call('/account/restart', { venue_id: Q12.vid }, AS(Q12.owner, Q12.vid)), call('/account/restart', { venue_id: QB.id }, AS(Q12.owner, Q12.vid))]); });
+  check('B1: two pubs tapped at once: one plan, one back on, the other told it is on its way and not charged', newSubs() === 1 && liveSubs().length === 1 && qq.map(function (x) { return x.status; }).sort().join() === '200,409' && [Q12.v.status, QB.status].sort().join() === 'active,suspended', qq.map(function (x) { return [x.status, x.body]; }));
+  var offOne = QB.status === 'suspended' ? QB.id : Q12.vid, qq2 = await restartAt(Q12, T12 + 60000, null, offOne);
+  check('B1: and the other then joins that plan', qq2.status === 200 && qq2.body.kind === 'group' && newSubs() === 1 && ST.subs.sub_new_1.items.data[0].quantity === 50, qq2.body);
+  /* R8 */
+  var W12 = twoOff('Lost Then Other Pub'), WB = W12.others[0];
+  await loseAnswer(function () { return restartAt(W12, T12); }, true);
+  var w1 = await restartAt(W12, T12 + 60000, null, WB.id), w2 = await restartAt(W12, T12 + 120000), w3 = await restartAt(W12, T12 + 180000, null, WB.id);
+  check('B1: pub A\'s answer lost, then pub B tapped: B waits (409, nothing charged), A finishes, B joins, one plan', w1.status === 409 && /part way through/.test(w1.body.error || '') && w2.status === 200 && w3.status === 200 && w3.body.kind === 'group' && newSubs() === 1 && liveSubs().length === 1 && ST.subs.sub_new_1.items.data[0].quantity === 50, [w1.body, w2.body, w3.body]);
+  /* a card refused for one pub does not hold up the other */
+  var X12 = twoOff('Refused Then Other Pub'); ST.decline = 'insufficient_funds'; var x1 = await restartAt(X12, T12); ST.decline = null; var x2 = await restartAt(X12, T12 + 60000, null, X12.others[0].id);
+  check('B1: pub A\'s card refused, then topped up and pub B tapped: B comes back, one plan', x1.status === 402 && x2.status === 200 && newSubs() === 1, [x1.body, x2.body]);
+  /* the page paid between our look and our write */
+  var Y12 = twoOff('Moved Under Us Pub'), YB = Y12.others[0], preY = globalThis.fetch, doneY = false;
+  globalThis.fetch = async function (u, o) { if (!doneY && o && o.method === 'PATCH' && /venueplay_founding/.test(String(u))) { doneY = true; Y12.f().stripe_subscription_id = 'sub_pageY'; ST.subs.sub_pageY = { id: 'sub_pageY', status: 'active', customer: Y12.cus, metadata: { vp_restart: '1', venue_id: YB.id }, items: { data: [] } }; } return preY(u, o); };
+  sent.length = 0; var y1 = await restartAt(Y12, T12); globalThis.fetch = preY;
+  check('B1: another plan reaches the account first: ours is not written over it, and HQ is told', y1.status === 409 && Y12.f().stripe_subscription_id === 'sub_pageY' && Y12.v.status === 'suspended' && sent.some(function (m) { return /Two come-back plans/.test(m.subject || '') && /sub_new_1/.test(m.html || ''); }), [y1.status, y1.body, Y12.f().stripe_subscription_id, subj12()]);
+  /* switch off: the webhook asks Stripe nothing new */
+  var Z12 = paidLeft({ name: 'Switch Off Page Hotel', off: true }); stripeCalls.length = 0;
+  ST.subs.sub_z = { id: 'sub_z', status: 'active', customer: Z12.cus, metadata: {}, items: { data: [] } };
+  await withClock(T12, function () { return vpbRestartFromCheckout(ENV, { id: 'cs_z', client_reference_id: Z12.fid, customer: Z12.cus, subscription: 'sub_z', metadata: { vp_restart: '1', venue_id: Z12.vid } }); });
+  check('switch off: a paid come-back page switches on with no Stripe call at all, as before row 685', Z12.v.status === 'active' && stripeCalls.length === 0, stripeCalls.map(function (c) { return c.url; }));
   /* review: next */
 
   if (badCount()) throw new Error('self-serve restart: ' + badCount() + ' of ' + ran + ' failed');
