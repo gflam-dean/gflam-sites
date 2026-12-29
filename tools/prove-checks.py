@@ -41168,6 +41168,12 @@ MUTATIONS = [
      "  try { await sbPatch(env, 'vp_member_rosters', 'id=in.(' + rosterBatch + ')', { import_map: null }); }",
      '    try { }',
      'the remembered column headings outlive the venue'),
+    # hotfix/winner-names-29dec: the nightly sweep of a closed venue put back to wiping who won its members draws
+    ('test-retention-sweep.js', 'venueplay-backend/worker/venueplay-game.js',
+     '      /* WHO WON STAYS (29 Dec 2026): winner_name on the draw results is not touched.',
+     "      for (const d of await sbGetAll(env, 'vp_member_draws', 'venue_id=eq.' + enc(v.id) + '&select=id&order=id.asc')) await sbPatch(env, 'vp_member_draw_results', 'draw_id=in.(' + enc(d.id) + ')', { winner_name: null });\n"
+     '      /* WHO WON STAYS (29 Dec 2026): winner_name on the draw results is not touched.',
+     "a closed venue's members draws lose the names of who won"),
     ('test-members-csv-columns.js', 'venueplay/app/billing.html',
      '      if (withContact) csv = "Member number,First name,Surname,Email,Mobile,Postcode',
      '      if (false) csv = "Member number,First name,Surname,Email,Mobile,Postcode',
