@@ -25489,6 +25489,14 @@ MUTATIONS = [
      "      const isOn = !!(vn && vn[0] && vn[0].status === 'active');",
      '      const isOn = false;',
      'words: a venue whose own page came first is told it may not be on'),
+    ('test-self-serve-restart.js', 'venueplay/app/billing.html',
+     ' && !mine.some(function(v){ return v.left; })) return "Welcome back.',
+     ') return "Welcome back.',
+     'words: a pub still off is welcomed back because another pub is on'),
+    ('test-self-serve-restart.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     "?restarted=1&venue=' + encodeURIComponent(p.venue.id),",
+     "?restarted=1',",
+     'words: the Account page cannot tell which venue the card page was for'),
     # THE venueplay.com.au CANCEL PAGE ASKS THE WORKER IN JSON (31 Oct 2026, fix/no-workersdev-links-31oct): the Ozemail
     # bounce of a workers.dev cancel link. The Worker's side, through the real router, with CORS for our origin.
     ('test-prospect-free-month.js', 'venueplay-backend/worker/venueplay-api-FULL.js',

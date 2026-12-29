@@ -26104,7 +26104,7 @@ async function vpbRestartCheckout(env, o, p, nowMs) {
     /* Open no longer than the 90 days allow (Stripe: 30 minutes to 24 hours): the previous price is never paid after them. */
     /* A failed-card ending past its 90 days (INBOX 1032: no last day to come back; it is on the standard rate by then): 23 hours. */
     expires_at: String(expS),
-    success_url: site + '/app/billing.html?restarted=1',
+    success_url: site + '/app/billing.html?restarted=1&venue=' + encodeURIComponent(p.venue.id),   // the page says whether THIS venue is on
     cancel_url: site + '/app/billing.html',
   };
   if (p.customer) form.customer = p.customer; else if (p.contact_email) form.customer_email = p.contact_email;

@@ -2221,6 +2221,15 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
     return { label: "Come back: " + q.today + " today on " + cw,
       note: pl + " at " + money(q.rate) + " a player. " + q.today + " is charged now for your first month, then " + q.monthly + " a month." + same + until };
   }
+  /* Back from the come-back card page: that venue's own state, never the account's (another venue can be on), and no promise: a page
+     that was not needed is stopped and refunded, and the venue is emailed (second review, 29 Dec 2026). Pure, so the suite runs it. */
+  function restartedWords(d, search){
+    var vs = (d && d.venues) || [], id = (search.match(/[?&]venue=([0-9a-fA-F-]{36})/) || [])[1];
+    var mine = vs.filter(function(v){ return v.id === id; });
+    if (!mine.length) mine = vs;
+    if (d && d.standing && d.standing.state === "active" && !mine.some(function(v){ return v.left; })) return "Welcome back. Your games are on again.";
+    return "Thanks, your payment page is done. Reload this page in a minute to see your venue back on. If the payment was not needed, we will email you.";
+  }
   /* Which left venue the restart is for: the one the leaving email named (?venue=), else the first that has left. */
   function restartVenueId(d){
     var vs = (d && d.venues) || [], want = (String(location.search || "").match(/[?&]venue=([0-9a-fA-F-]{36})/) || [])[1];
@@ -2361,7 +2370,7 @@ var SUPPORT_HOURS_LINE = "Need a hand? Call us on 07 5228 3667, Monday to Friday
       /* Back from the restart's card page (Stripe's Done): the venue comes on when Stripe tells the Worker, a moment later. */
       if (!load._restartSaid && /[?&]restarted=1(&|$)/.test(String(location.search || ""))){
         load._restartSaid = true;
-        showMsg(d.standing && d.standing.state === "active" ? "Welcome back. Your games are on again." : "Thanks, your card is in. Your games come back on in a moment: reload this page to see it.", true);
+        showMsg(restartedWords(d, String(location.search || "")), true);
       }
       renderOtherAccounts(d.other_accounts || []);
       mountAcctPick(d.venues || [], d.other_accounts || []);

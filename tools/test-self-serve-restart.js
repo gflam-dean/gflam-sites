@@ -1426,6 +1426,14 @@ function newSubs() { return ST.created.length; }
   check('words: its own page came first and it is on: says it is back on, never "another venue" or "not back on"', o21.r.status === 409 && o21.X.v.status === 'active' && /is back on/.test(o21.r.body.error) && !/nother venue|not back on/.test(o21.r.body.error) && /do not pay again/.test(o21.r.body.error), o21.r.body);
   check('words: and HQ is told it is on, with the extra plan to cancel', /is back on/.test(o21.hq) && !/still off/.test(o21.hq) && /sub_new_1/.test(o21.hq), o21.hq);
   check('words: not known to be on yet: "may not be back on yet", this account, never "another venue"', o22.r.status === 409 && /This account came back at the same moment/.test(o22.r.body.error) && /may not be back on yet/.test(o22.r.body.error) && !/nother venue/.test(o22.r.body.error), o22.r.body);
+  /* The Account page after the card page. */
+  var RW = null; try { RW = (0, eval)('(' + lift(readFile('venueplay/app/billing.html'), 'restartedWords') + ')'); } catch (e) { RW = function () { return ''; }; }
+  var vA = '53000000-0000-4000-8000-0000000000aa', vB = '53000000-0000-4000-8000-0000000000bb', dAB = { standing: { state: 'active' }, venues: [{ id: vA, left: false }, { id: vB, left: true }] };
+  check('words: back from the card page, that venue on: welcome back', RW(dAB, '?restarted=1&venue=' + vA) === 'Welcome back. Your games are on again.', RW(dAB, '?restarted=1&venue=' + vA));
+  check('words: back from the card page, that venue still off: no promise that it comes on, says to look and that we email', [RW(dAB, '?restarted=1&venue=' + vB), RW(dAB, '?restarted=1'), RW({ standing: { state: 'cancelled' }, venues: [{ id: vB, left: true }] }, '?restarted=1&venue=' + vB)].every(function (t) {
+    return /^Thanks, your payment page is done\./.test(t) && /Reload this page in a minute/.test(t) && /email/.test(t) && !/come back on in a moment|are on again/.test(t); }), RW(dAB, '?restarted=1&venue=' + vB));
+  var CP = paidLeft({ name: 'Names Its Venue Hotel', card: false }); await restartAt(CP, T12);
+  check('words: the card page comes back to the Account page naming the venue', /\/app\/billing\.html\?restarted=1&venue=/.test(ST.sessions[0].form.success_url) && ST.sessions[0].form.success_url.indexOf('venue=' + CP.vid) !== -1, ST.sessions[0] && ST.sessions[0].form.success_url);
   /* review: next */
 
   if (badCount()) throw new Error('self-serve restart: ' + badCount() + ' of ' + ran + ' failed');
