@@ -1303,6 +1303,10 @@ function newSubs() { return ST.created.length; }
   stripeAnswer = function (m, p, f) { if (m === 'POST' && /^subscriptions\/|^subscription_items\//.test(p)) return [500, { error: { type: 'api_error', message: 'x' } }]; return realE(m, p, f); };
   var e13 = await restartAt(E13, T12 + 60000); stripeAnswer = realE;
   check('B2: Stripe will not take that change: on, and HQ is told to set it', e13.status === 200 && E13.v.status === 'active' && sent.some(function (m) { return /plan not set right/.test(m.subject || ''); }), [e13.body, subj12()]);
+  /* R4 */
+  var J12 = await halfDone({ name: 'Joined Meanwhile Hotel', others: [{ name: 'Quick Pub', players: 20, status: 'suspended', reason: 'ended' }] });
+  var j1 = await restartAt(J12, T12 + 60000, null, J12.others[0].id), j2 = await restartAt(J12, T12 + 120000);
+  check('B3: another pub with the same player count joined while it was half done: both on, 40 billed, one plan', j1.body.kind === 'group' && j2.status === 200 && J12.v.status === 'active' && J12.others[0].status === 'active' && newSubs() === 1 && ST.subs.sub_new_1.items.data[0].quantity === 40 && (await vpbAccountTotal(ENV, J12.fid)) === 40, [j1.body, j2.body, ST.subs.sub_new_1.items.data[0].quantity]);
   /* review: next */
 
   if (badCount()) throw new Error('self-serve restart: ' + badCount() + ' of ' + ran + ' failed');

@@ -26119,12 +26119,13 @@ async function vpbRestartCheckout(env, o, p, nowMs) {
 /* THE PLAN AGREES WITH THE PUBS ONCE A COME-BACK IS ON (review B2, 29 Dec 2026): not set to end, and its player count right. Nothing is
    sent to Stripe when it already is. -> null when right, else why not (HQ is told by the caller). Never on a total of 0: that call
    would end the plan. */
-async function vpbRestartPlanRight(env, foundingId, subId, players) {
+async function vpbRestartPlanRight(env, foundingId, subId) {
   try {
     const info = await vpbSubItem(env, subId);
     if (!info || !info.itemId) return 'the plan could not be read';
-    if (Number(info.quantity) === players && info.sub.cancel_at_period_end !== true) return null;
-    if (!((await vpbAccountTotal(env, foundingId)) > 0)) return 'no players to bill were found';
+    const total = await vpbAccountTotal(env, foundingId);   // every pub on the account, never just the one that tapped (review B3)
+    if (!(total > 0)) return 'no players to bill were found';
+    if (Number(info.quantity) === total && info.sub.cancel_at_period_end !== true) return null;
     const done = await vpaSyncAccountQuantity(env, foundingId, subId);
     return (!done || done.syncFailed) ? String((done && done.syncFailed) || 'no answer').slice(0, 160) : null;
   } catch (e) { return String((e && e.message) || e).slice(0, 160); }
@@ -26374,7 +26375,7 @@ async function vpbRestartRun(env, o, venueId, nowMs, json) {
     /* The card the page named pays from now on (best effort), the plan is not set to end, and the player count is today's. */
     const held = sub.default_payment_method && (sub.default_payment_method.id || sub.default_payment_method);
     if (p.card && held && held !== p.card.id) await vpbStripePost(env, 'subscriptions/' + encodeURIComponent(sub.id), { default_payment_method: p.card.id }).catch(() => {});
-    const wrong = await vpbRestartPlanRight(env, o.account.id, sub.id, p.players);
+    const wrong = await vpbRestartPlanRight(env, o.account.id, sub.id);
     if (wrong) await vpbRestartPlanAlert(env, p.venue, o.account, p.clockMs, 'Come-back plan not set right', (p.venue.name || 'A venue') + ' is back on, but its plan (' + sub.id + ') could not be checked or put right in Stripe ('
       + wrong + '). Check it is not set to end, and that its player count matches the venues that are on.');
     if (p.extra_plans && p.extra_plans.length) await vpbRestartPlanAlert(env, p.venue, o.account, p.clockMs, 'Two come-back plans running', (p.venue.name || 'A venue') + ' is back on with plan ' + sub.id

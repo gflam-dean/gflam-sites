@@ -25318,7 +25318,7 @@ MUTATIONS = [
      '  if (!p.card) {',
      'M1: a venue whose plan is running is sent to pay a second one on a card page'),
     ('test-self-serve-restart.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
-     '    if (Number(info.quantity) === players && info.sub.cancel_at_period_end !== true) return null;',
+     '    if (Number(info.quantity) === total && info.sub.cancel_at_period_end !== true) return null;',
      '    if (info.sub.cancel_at_period_end !== true) return null;',
      'M1: a plan picked up again keeps an old player count'),
     ('test-self-serve-restart.js', 'venueplay/app/billing.html',
@@ -25397,6 +25397,10 @@ MUTATIONS = [
      '    if (wrong) await vpbRestartPlanAlert(',
      '    if (false) await vpbRestartPlanAlert(',
      'B2: a plan that could not be put right tells nobody'),
+    ('test-self-serve-restart.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
+     '    if (Number(info.quantity) === total && info',
+     '    if (Number(info.quantity) <= total && info',
+     'B3: a pub that joined while another was half done leaves the bill short'),
     # THE venueplay.com.au CANCEL PAGE ASKS THE WORKER IN JSON (31 Oct 2026, fix/no-workersdev-links-31oct): the Ozemail
     # bounce of a workers.dev cancel link. The Worker's side, through the real router, with CORS for our origin.
     ('test-prospect-free-month.js', 'venueplay-backend/worker/venueplay-api-FULL.js',
