@@ -26731,7 +26731,7 @@ async function vpbRestartFromCheckout(env, s) {
       await vpaInsert(env, 'vp_admin_audit', { actor_admin: null, actor_label: 'stripe', action: 'venue_restart_duplicate',
         target: 'venue:' + venueId, detail: { kept: f.stripe_subscription_id, duplicate: subId, customer: s.customer || null, session: s.id || null,
           cancelled_at_stripe: cancelled, charged_cents: Number(s.amount_total || 0), refund_id: (refund && refund.id) || null,
-          refund_status: (refund && (refund.status || refund.why)) || null, venue_still_off: !backOn } }, false).catch(() => {});
+          refund_status: (refund && (refund.status || refund.why)) || null, ...(backOn ? {} : { venue_still_off: true }) } }, false).catch(() => {});
       /* FYI when nothing is left to do, Action needed when a refund has to be made by hand (review r1 N1). */
       await vpaSendEmail(env, 'hello@venueplay.com.au', vpaStaffSubject(charged && !refunded ? 'action' : 'fyi', (v.name || 'A venue') + ' paid a second restart'),
         '<p>' + vpaEsc(v.name || 'A venue') + (backOn ? ' was already back on with subscription ' + vpaEsc(f.stripe_subscription_id)
