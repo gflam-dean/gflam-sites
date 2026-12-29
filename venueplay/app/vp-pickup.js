@@ -243,7 +243,7 @@
 
   /* OPEN LOBBY (AND START) ON A NIGHT THIS TABLET STILL REMEMBERS (29 Dec 2026). A tablet between rounds keeps its night, so it was
      never asked what a fresh one is (VP.confirmTakeover) and its Open lobby ended the bingo another device was calling. Resolves ""
-     (nobody else, or nobody can say in 3 seconds: go on), "yes" or "no". starting: the words for this game. */
+     (nobody else, or nobody can say in 3 seconds: go on), "closed" (this night is over and nothing else is on), "yes" or "no". starting: the words for this game. */
   var opening = null;   // a second tap gets the first one's answer, never a second box
   function openHere(sessionId, cid, format, starting){
     if (!opening) opening = openHereOnce(sessionId, cid, format, starting).then(function(w){ opening = null; return w; });
@@ -253,7 +253,7 @@
     if (!(root.VP && root.VP.nightHold && root.VP.askOnPage)) return Promise.resolve("");
     var by = "", on = [];
     return root.VP.nightHold(sessionId, { cid: cid, format: format, ask: true, saw: function(j){ by = j.by; on = Array.isArray(j.on) ? j.on : []; } }).then(function(h){
-      if (h !== "other" && h !== "new_night" && !on.length) return "";
+      if (h !== "other" && h !== "new_night" && !on.length) return h === "closed" ? "closed" : "";
       var N = { trivia: "trivia", musical: "musical bingo", bingo: "bingo", raffle: "the raffle" }, many = on.length > 1;
       var what = on.map(function(r){ return N[r] || "a game"; }).join(" and ") || N[by] || "a game";
       what = what.charAt(0).toUpperCase() + what.slice(1);
