@@ -1368,6 +1368,31 @@
   "made_at",
   "made_by"
  ],
+ "vp_monthly_email_sends": [
+  "id",
+  "month",
+  "email",
+  "subscriber_id",
+  "claimed_by",
+  "accepted",
+  "sent_at",
+  "created_at"
+ ],
+ "vp_monthly_emails": [
+  "id",
+  "month",
+  "subject",
+  "body",
+  "status",
+  "saved_by",
+  "saved_at",
+  "approved_by",
+  "approved_at",
+  "finished_at",
+  "sent_count",
+  "created_at",
+  "updated_at"
+ ],
  "vp_monthly_news": [
   "month",
   "items",
